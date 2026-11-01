@@ -277,8 +277,10 @@ async function api(req, res, p) {
     if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });
   }
   if (m === 'GET' && p === '/api/cts') return send(res, 200, db.prepare('SELECT * FROM cts ORDER BY id').all().map(r => maskCTS(r, req)));
-  if (m === 'GET' && p === '/api/meta') return send(res, 200, Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value])));
-  if (m === 'POST' && p === '/api/sync/tasks') return send(res, 200, { tasks: await syncTasks() });
+  if (m === 'POST' && p === '/api/sync/tasks') { // nút làm mới: lỗi chi tiết chỉ ghi log / hiện ở Quản trị, người dùng nhận thông báo chung
+    try { return send(res, 200, { tasks: await syncTasks() }); }
+    catch (e) { log('Lỗi cập nhật nhiệm vụ:', e.message); return send(res, 502, { error: 'Chưa cập nhật được dữ liệu nhiệm vụ mới. Vui lòng thử lại sau.' }); }
+  }
 
   if (p === '/api/import/cts' && m === 'POST') {   // import file Excel: bổ sung mã token / mã CTS / mật khẩu cho chứng thư chờ cấp phát
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });

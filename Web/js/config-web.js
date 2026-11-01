@@ -12,7 +12,7 @@ const CONFIG = {
 
   PRIORITIES: ['Rất cao', 'Cao', 'Thường', 'Thấp'],
 
-  // Danh sách chọn cho chứng thư số (lấy từ sheet "Dropdown")
+  // Danh sách chọn cho chứng thư số
   DROPDOWNS: {
     issuer: ['VĂN PHÒNG TỈNH ỦY', 'CỤC CHỨNG THỰC SỐ VÀ BẢO MẬT THÔNG TIN'],
     type: ['CTS TỔ CHỨC', 'CTS CÁ NHÂN', 'SIMPKI', 'CTS MẬT TỔ CHỨC', 'CTS MẬT CÁ NHÂN'],

@@ -33,7 +33,7 @@ class Api {
   async me() { return (await this.req('GET', '/api/auth/me')).user; }
   async logout() { try { await this.req('POST', '/api/auth/logout', {}); } catch {} location.replace('login.html?out=1'); }
 
-  // ===== Nhiệm vụ: nội dung đồng bộ từ Google Sheet. Ưu tiên, Danh mục (field), Reject là dữ liệu của web (sửa được trên web) =====
+  // ===== Nhiệm vụ: nội dung cập nhật tự động. Ưu tiên, Danh mục (field), Reject sửa được trên web =====
   async getTaskTracker() {
     if (CONFIG.DEMO) {
       this._tasks ||= Mock.tasks().map((t, i) => ({ ...t, id: i + 1 }));

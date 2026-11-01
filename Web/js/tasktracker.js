@@ -55,7 +55,7 @@ class TaskTracker {
     this.tasks = this.all.filter(t => (!owner || t.ownerKey === owner) && (!dept || this.deptOf(t) === dept));
     this.multi = new Set(this.tasks.map(t => t.ownerKey)).size > 1; // đang xem nhiều người → hiện tên người chủ trì
     const info = document.getElementById('scopeInfo'); if (info) info.textContent = `${this.tasks.length} nhiệm vụ`;
-    // STT hiển thị: 1 = nhiệm vụ mới nhất (STT sheet lớn nhất). STT của sheet chỉ dùng làm khóa sắp xếp.
+    // STT hiển thị: 1 = nhiệm vụ mới nhất (STT gốc lớn nhất). STT gốc chỉ dùng làm khóa sắp xếp.
     this.noOf = new Map([...this.tasks].sort((a, b) => (+b.stt || 0) - (+a.stt || 0)).map((t, i) => [t.id, i + 1]));
     this.renderAll();
   }
@@ -164,7 +164,7 @@ class TaskTracker {
   }
 
   /** Bảng Task Tracker: STT lớn nhất (mới nhất) lên đầu, có phân trang.
-   *  Ưu tiên, Lĩnh vực, Reject là dữ liệu của web (sửa trực tiếp, tự lưu); các cột còn lại đồng bộ từ sheet. */
+   *  Ưu tiên, Lĩnh vực, Reject sửa trực tiếp, tự lưu; các cột còn lại cập nhật tự động. */
   renderTasks(filter, resetPage = false) {
     if (filter) this.filter = filter;
     if (resetPage) this.page = 1;
@@ -209,7 +209,7 @@ class TaskTracker {
     d.innerHTML = `
       <div class="dlg-head">
         <div class="dlg-ico"><i class="fa-solid fa-clipboard-check"></i></div>
-        <div class="grow"><h3>Chi tiết nhiệm vụ</h3><p>Nhiệm vụ #${this.noOf.get(t.id)} · STT trong sheet ${e(t.stt)}${t.owner ? ' · Chủ trì: ' + e(t.owner) : ''}</p></div>
+        <div class="grow"><h3>Chi tiết nhiệm vụ</h3><p>Nhiệm vụ #${this.noOf.get(t.id)}${t.owner ? ' · Chủ trì: ' + e(t.owner) : ''}</p></div>
         <span class="st-pill ${ST[0]}"><i class="fa-solid ${ST[1]}"></i>${e(t.status)}</span>
         <button type="button" class="dlg-x" data-close aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
       </div>

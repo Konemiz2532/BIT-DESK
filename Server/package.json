@@ -2,6 +2,8 @@
   "name": "skhcn-quan-ly-cong-viec",
   "version": "1.0.0",
   "description": "Backend SQLite cho web Quản lý Công việc – SKHCN Ninh Bình",
+  "author": "Konemiz2532",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "start": "node server.js",
     "check-sheet": "node check-sheet.js",

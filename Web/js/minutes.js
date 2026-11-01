@@ -1,8 +1,8 @@
-// js/minutes.js — tự sinh mã biên bản bàn giao (theo công thức trong sheet), gom nhóm theo biên bản, xuất biên bản (.doc)
+// js/minutes.js — tự sinh mã biên bản bàn giao, gom nhóm theo biên bản, xuất biên bản (.doc)
 const Minutes = (() => {
   const norm = s => String(s ?? '').normalize('NFC');
-  const T = s => norm(s).replace(/ +/g, ' ').trim();   // TRIM của Google Sheets
-  const U = s => T(s).toUpperCase();                   // Sheets so sánh chuỗi không phân biệt hoa/thường
+  const T = s => norm(s).replace(/ +/g, ' ').trim();   // bỏ khoảng trắng thừa
+  const U = s => T(s).toUpperCase();                   // so sánh không phân biệt hoa/thường
   const REVOKED = ['CHỜ THU HỒI', 'ĐÃ THU HỒI'];
   const isMat = r => U(r.type).includes('MẬT');        // SEARCH("MẬT", loại thiết bị)
   const revoked = r => REVOKED.includes(U(r.hstate));

@@ -18,10 +18,10 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   loadAll();
   setInterval(loadAll, CONFIG.REFRESH_INTERVAL);
-  // Nút làm mới: trang nhiệm vụ yêu cầu server đọc lại Google Sheet trước
+  // Nút làm mới: trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước
   window.addEventListener('cts-changed', loadAll); // sau khi import chứng thư
   $('btnRefresh').addEventListener('click', async () => {
-    try { if (needTasks) await api.syncTasks(); } catch (e) { Utils.showError('Không đồng bộ được từ Google Sheet: ' + e.message); }
+    try { if (needTasks) await api.syncTasks(); } catch (e) { Utils.showError(e.message); }
     loadAll();
   });
 

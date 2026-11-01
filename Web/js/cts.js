@@ -24,7 +24,7 @@ class CTSManager {
     }
   }
 
-  /** STT hiển thị: 1 = chứng thư mới nhất (id lớn nhất). id (STT sheet) chỉ dùng làm khóa. */
+  /** STT hiển thị: 1 = chứng thư mới nhất (id lớn nhất). id chỉ dùng làm khóa. */
   rank() { this.noOf = new Map([...this.rows].sort((a, b) => b.id - a.id).map((r, i) => [r.id, i + 1])); }
 
   fd(s) { return Utils.formatDate(Utils.parseDate(s)); }
@@ -137,7 +137,7 @@ class CTSManager {
   }
 
   // ===== Chọn thiết bị để xuất biên bản =====
-  /** Giống onEdit của sheet cũ: chỉ chọn được MỘT nhóm mã biên bản tại một thời điểm.
+  /** Chỉ chọn được MỘT nhóm mã biên bản tại một thời điểm.
    *  Tick 1 thiết bị → bỏ chọn mọi nhóm cũ, chọn cả nhóm cùng mã (kể cả ở trang khác/đang bị lọc ẩn).
    *  Bỏ tick 1 thiết bị → bỏ chọn hết. Thiết bị chưa có mã biên bản không chọn được. Lưu theo ID nên không mất khi chuyển trang. */
   toggle(id, on) {

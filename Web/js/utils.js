@@ -39,7 +39,7 @@ const Utils = {
     return Math.round((dl - today) / 86400000);
   },
 
-  /** Trạng thái theo đúng công thức cột "Trạng thái" của sheet */
+  /** Trạng thái nhiệm vụ */
   calcStatus(t) {
     if (t.done || t.progress >= 1) return 'Hoàn thành';
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -49,7 +49,7 @@ const Utils = {
     return dl >= new Date() ? 'Mở' : 'Trễ';
   },
 
-  /** Cột "Ngày còn lại" của sheet: Quá hạn / Trễ 2h / Còn 3h / 5 ngày */
+  /** "Ngày còn lại": Quá hạn / Trễ 2h / Còn 3h / 5 ngày */
   remaining(t) {
     if (t.status === 'Hoàn thành' || !t.deadline) return '';
     const now = new Date(), today = new Date(); today.setHours(0, 0, 0, 0);
@@ -69,7 +69,7 @@ const Utils = {
 
   PRIORITY_NUM: { 'Rất cao': 4, 'Cao': 3, 'Thường': 2, 'Thấp': 1 },
 
-  /** Chuẩn hóa họ tên để so khớp (giống server: sheet.nameKey) */
+  /** Chuẩn hóa họ tên để so khớp (giống server) */
   nameKey: s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase(),
 
   /** Ô dropdown sửa trực tiếp. Đã chọn: mỗi giá trị 1 màu riêng (CONFIG.TONES); chưa chọn: viền cam */

@@ -1,4 +1,4 @@
-// js/mock.js — dữ liệu mẫu để chạy thử khi chưa kết nối Google Sheet
+// js/mock.js — dữ liệu mẫu để chạy thử khi chưa có server
 const Mock = (() => {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

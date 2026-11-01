@@ -31,7 +31,7 @@ window.PageInit = api => {
     for (const k of ['fullName', 'email', 'phone', 'department']) form.elements[k].value = u[k] || '';
     form.elements.position.innerHTML = Utils.positionOptions(u.position); // danh sách chức vụ cố định
     form.elements.position.disabled = u.role !== 'admin'; form.elements.position.title = u.role === 'admin' ? '' : 'Chỉ quản trị viên đổi được chức vụ';
-    form.elements.fullName.readOnly = u.role !== 'admin'; // họ tên = tên trang tính nhiệm vụ: chỉ quản trị viên đổi
+    form.elements.fullName.readOnly = u.role !== 'admin'; // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
     $('fDept').value = u.departmentName || 'Chưa thuộc phòng';
     $('pMeta').innerHTML = [['Quyền', e(ROLE_NAMES[u.role] || u.role)],
       ['Lĩnh vực', (u.duties || []).length ? u.duties.map(d => `<span class="badge duty" title="${e(d.code)}">${e(d.name)}</span>`).join(' ') : 'Chưa được phân'],
