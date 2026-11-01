@@ -1,0 +1,428 @@
+// server/server.js — chạy: node server.js  → mở http://localhost:3000
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const cfg = require('./config-server'), sheet = require('./sheet');
+const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
+const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
+const chat = require('./chat'), requests = require('./requests');
+
+const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
+
+const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+const readBody = req => new Promise((ok, no) => {
+  let s = '';
+  req.on('data', c => { s += c; if (s.length > 1e5) { no(new Error('Dữ liệu quá lớn')); req.destroy(); } });
+  req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('JSON không hợp lệ')); } });
+});
+const readRaw = (req, limit = 8e6) => new Promise((ok, no) => {   // thân yêu cầu dạng nhị phân (file Excel)
+  const chunks = []; let n = 0;
+  req.on('data', c => { n += c.length; if (n > limit) { no(new Error('File quá lớn')); req.destroy(); } else chunks.push(c); });
+  req.on('end', () => ok(Buffer.concat(chunks))); req.on('error', no);
+});
+const clean = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => {
+  const v = String(d[k] ?? '').trim();
+  return [k, k === 'manager' ? v.replace(/\s+/g, ' ') : v];
+}));
+const nkey = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();   // so tên không phân biệt hoa/thường
+// Đơn vị quản lý gõ tự do trên chứng thư: nếu chưa có trong danh mục thì tự thêm
+const ensureUnit = name => {
+  if (name && !db.prepare('SELECT name FROM units').all().some(u => nkey(u.name) === nkey(name))) db.prepare('INSERT INTO units (name) VALUES (?)').run(name);
+};
+// Quyền chỉnh sửa (thêm/sửa/xóa, import, xuất biên bản): hiện mọi quyền đều có (auth.canWrite). Người dùng đã được kiểm tra đăng nhập ở bộ xử lý chính (req.user)
+const authed = req => auth.canWrite(req.user);
+const NO_WRITE = 'Tài khoản của bạn chỉ có quyền xem, không được chỉnh sửa.';
+// Mật khẩu thiết bị (xem/sửa, xuất biên bản, import): admin hoặc người có nhiệm vụ Chứng thư số (cfg.CTS_DUTY) luôn được;
+// người khác phải nhập admin_key (auth.unlocked). Chưa được: chỉ báo có hay không có mật khẩu
+const keyed = req => auth.hasDuty(req.user, cfg.CTS_DUTY) || auth.unlocked(req.user);
+// Chức năng chứng thư số (Thống kê CTS, Chứng Thư Số, Biên bản, Danh mục đơn vị CTS, Import): admin / người phụ trách lĩnh vực CTS;
+// lãnh đạo và người có quyền xem tạm thời chỉ xem (không thêm / sửa / xóa / import / xuất biên bản)
+const ctsOk = u => auth.canSee(u, cfg.CTS_DUTY);
+const NO_CTS = 'Chức năng chứng thư số chỉ dành cho người phụ trách lĩnh vực Chứng thư số.';
+const VIEW_ONLY = 'Bạn chỉ có quyền xem lĩnh vực này, không được chỉnh sửa.';
+const CTS_PAGES = ['/ca.html', '/certs.html', '/minutes.html', '/units.html'];
+const isAdmin = u => !!u && u.role === 'admin';
+
+// ===== Danh mục nhiệm vụ theo lĩnh vực: mỗi người chỉ thấy/chọn danh mục chung + danh mục thuộc lĩnh vực mình phụ trách =====
+// Một danh mục thuộc được nhiều lĩnh vực (bảng field_duties). Danh mục chưa gắn lĩnh vực nào: chỉ admin thấy
+const dutyMap = () => new Map(auth.adb.prepare('SELECT id, code, name FROM duties').all().map(d => [d.id, d]));
+const myDutyIds = u => new Set(u.duties.map(d => d.id));
+const seeDutyIds = u => new Set([...u.duties, ...(u.viewDuties || [])].map(d => d.id)); // phụ trách + chỉ xem
+/** Map field_id → [duty_id] */
+const fieldLinks = () => { const m = new Map(); for (const r of db.prepare('SELECT field_id, duty_id FROM field_duties').all()) (m.get(r.field_id) || m.set(r.field_id, []).get(r.field_id)).push(r.duty_id); return m; };
+// Danh mục mặc định (is_default): lĩnh vực nào cũng có → ai cũng thấy, chỉ admin sửa. own = chỉ tính lĩnh vực phụ trách (chọn danh mục cho nhiệm vụ)
+const fieldVisible = (u, f, ids, own) => isAdmin(u) || !!f.is_default || ids.some(id => (own ? myDutyIds(u) : seeDutyIds(u)).has(id));
+/** Người thường chỉ sửa được danh mục mà mọi lĩnh vực của nó đều do mình phụ trách (không sửa danh mục dùng chung với lĩnh vực khác) */
+const fieldEditable = (u, f, ids) => isAdmin(u) || (!f.is_default && ids.length > 0 && ids.every(id => myDutyIds(u).has(id)));
+/** Mã các danh mục người này KHÔNG được thấy → ẩn luôn nhiệm vụ thuộc các danh mục đó */
+const hiddenFieldCodes = (u, own) => { const L = fieldLinks(); return new Set(db.prepare('SELECT id, code, is_default FROM fields').all().filter(f => !fieldVisible(u, f, L.get(f.id) || [], own)).map(f => f.code)); };
+/** Gắn lại toàn bộ lĩnh vực của một danh mục */
+const setFieldDuties = (fieldId, ids) => {
+  db.prepare('DELETE FROM field_duties WHERE field_id = ?').run(fieldId);
+  const ins = db.prepare('INSERT OR IGNORE INTO field_duties (field_id, duty_id) VALUES (?, ?)');
+  ids.forEach(d => ins.run(fieldId, d));
+};
+const maskCTS = (r, req) => keyed(req) ? r : (({ password, ...x }) => ({ ...x, password: '', hasPassword: !!password }))(r);
+const getCTS = id => db.prepare('SELECT * FROM cts WHERE id = ?').get(id);
+
+// ===== Đồng bộ nhiệm vụ: Google Sheet → SQL. Mỗi người một trang tính, tên trang tính = họ tên tài khoản (khóa: owner + stt) =====
+// Chỉ đọc trang tính trùng tên một tài khoản đang hoạt động. Trang tính lỗi / rỗng / không còn → bỏ qua, KHÔNG đụng nhiệm vụ cũ của trang đó.
+// Dữ liệu kế thừa (nội dung, căn cứ, kết quả, ghi chú, ngày, Done...) luôn cập nhật từ sheet.
+// Dữ liệu độc lập (priority, field, reject): lấy từ sheet MỘT LẦN khi nhiệm vụ vào DB nếu bắt đầu đến hết cfg.SNAPSHOT_UNTIL;
+// nhiệm vụ sau mốc vào DB với giá trị trống. Sau đó đồng bộ không bao giờ ghi đè 3 trường này.
+let syncing = null;
+const ownerOf = u => sheet.nameKey(u && u.fullName);
+function syncOwner(owner, rows) {
+  const common = ['task', 'basis', 'result', 'note', 'done', 'progress', 'start_date', 'deadline', 'dl_hour'];
+  const pick = (r, keys) => Object.fromEntries(keys.map(k => [k, r[k]]));
+  const ins = db.prepare(`INSERT INTO tasks (owner, stt, priority, field, reject, ${common.join(',')}) VALUES (@owner, @stt, @priority, @field, @reject, ${common.map(c => '@' + c).join(',')})`);
+  const upd = db.prepare(`UPDATE tasks SET ${common.map(c => `${c} = @${c}`).join(', ')} WHERE owner = @owner AND stt = @stt`);
+  const have = new Set(db.prepare('SELECT stt FROM tasks WHERE owner = ?').all(owner).map(r => r.stt)), seen = new Set();
+  let added = 0, snap = 0;
+  tx(() => {
+    for (const r of rows) {
+      if (seen.has(r.stt)) continue; seen.add(r.stt);
+      if (have.has(r.stt)) { upd.run({ owner, ...pick(r, ['stt', ...common]) }); continue; }
+      const fromSheet = !(r.start_date > cfg.SNAPSHOT_UNTIL); // ngày trống cũng coi là nhiệm vụ cũ
+      ins.run({ owner, ...pick(r, ['stt', ...common]), priority: fromSheet ? r.priority : '', field: fromSheet ? r.field : '', reject: fromSheet ? r.reject : 0 });
+      added++; if (fromSheet) snap++;
+    }
+    const del = db.prepare('DELETE FROM tasks WHERE owner = ? AND stt = ?');
+    have.forEach(stt => { if (!seen.has(stt)) del.run(owner, stt); });
+  });
+  log(`Đồng bộ "${owner}": ${seen.size} nhiệm vụ` + (added ? ` (mới ${added}, trong đó snapshot từ sheet ${snap})` : ''));
+  return seen.size;
+}
+/** Phạm vi xem nhiệm vụ: admin = tất cả; lãnh đạo phòng / lãnh đạo đơn vị = mọi người cùng phòng (theo phòng của tài khoản);
+ *  còn lại = chỉ trang tính mang họ tên mình. Trả về { keys: Set(nameKey), people: [{ key, name, departmentId, departmentName, departmentShort }] } */
+function taskScope(u) {
+  const me = ownerOf(u), admin = isAdmin(u), lead = auth.isLead(u) && u.departmentId;
+  const deps = new Map(auth.adb.prepare('SELECT id, name, short_name FROM departments').all().map(d => [d.id, d]));
+  const byKey = new Map(auth.adb.prepare("SELECT full_name, department_id FROM users WHERE full_name <> ''").all().map(x => [sheet.nameKey(x.full_name), x]));
+  const people = new Map();
+  for (const { owner } of db.prepare('SELECT DISTINCT owner FROM tasks').all()) {
+    const key = sheet.nameKey(owner), x = byKey.get(key), dep = x ? x.department_id || null : null;
+    if (people.has(key) || !(admin || key === me || (lead && dep === u.departmentId))) continue;
+    const d = deps.get(dep) || {};
+    people.set(key, { key, name: owner, departmentId: dep, departmentName: d.name || '', departmentShort: d.short_name || '' });
+  }
+  return { keys: new Set(people.keys()), people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
+}
+function syncTasks() {
+  return syncing ||= (async () => {
+    try {
+      const names = new Set(auth.adb.prepare("SELECT full_name FROM users WHERE active = 1 AND full_name <> ''").all().map(u => sheet.nameKey(u.full_name)));
+      const tabs = (await sheet.listSheets()).filter(t => names.has(sheet.nameKey(t.name)));
+      // owner lưu theo tên đã có trong DB nếu trùng (tránh tách đôi khi tên trang tính chỉ khác hoa thường / khoảng trắng)
+      const known = new Map(db.prepare('SELECT DISTINCT owner FROM tasks').all().map(r => [sheet.nameKey(r.owner), r.owner]));
+      let total = 0;
+      for (const t of tabs) {
+        try { total += syncOwner(known.get(sheet.nameKey(t.name)) || t.name, await sheet.readTasks(t)); }
+        catch (e) { log(`Bỏ qua trang tính "${t.name}": ${e.message}`); }
+      }
+      setMeta('tasks_synced_at', new Date().toISOString());
+      return total;
+    } finally { syncing = null; }
+  })();
+}
+
+// Lần chạy đầu (bảng chứng thư trống): nạp từ file cts-data.sql, không cần mạng
+function seedCTSIfEmpty() {
+  if (db.prepare('SELECT COUNT(*) AS c FROM cts').get().c > 0) return;
+  db.exec(fs.readFileSync(CTS_SQL, 'utf8'));
+  log(`Nạp ban đầu ${db.prepare('SELECT COUNT(*) AS c FROM cts').get().c} chứng thư số từ cts-data.sql`);
+}
+
+// Danh mục: nạp lần đầu (lĩnh vực từ config, đơn vị từ các chứng thư hiện có); sau đó chỉ quản lý trên web
+function seedCatalogs() {
+  if (!db.prepare('SELECT COUNT(*) AS c FROM fields').get().c) {
+    const ins = db.prepare('INSERT INTO fields (code, name, description) VALUES (?, ?, ?)');
+    tx(() => cfg.FIELDS_SEED.forEach(f => ins.run(...f)));
+  }
+  if (!db.prepare('SELECT COUNT(*) AS c FROM units').get().c) {
+    const ins = db.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
+    tx(() => db.prepare("SELECT DISTINCT manager FROM cts WHERE manager <> ''").all().forEach(r => ins.run(r.manager)));
+  }
+}
+
+// Lĩnh vực (duties, trong accounts.db) và gắn danh mục nhiệm vụ có sẵn vào lĩnh vực: chạy MỘT lần (đánh dấu trong meta)
+function seedFieldDuties() {
+  if (db.prepare("SELECT 1 FROM meta WHERE key = 'field_duties_seeded'").get()) return;
+  const ins = auth.adb.prepare('INSERT OR IGNORE INTO duties (code, name, description, created_at) VALUES (?, ?, \'\', ?)');
+  cfg.DUTY_SEED.forEach(([code, name]) => ins.run(code, name, Date.now()));
+  const byCode = new Map(auth.adb.prepare('SELECT id, code FROM duties').all().map(d => [d.code.toLowerCase(), d.id]));
+  const set = db.prepare('UPDATE fields SET duty_id = ? WHERE lower(code) = lower(?) AND duty_id IS NULL');
+  let n = 0;
+  tx(() => Object.entries(cfg.FIELD_DUTY_SEED).forEach(([f, d]) => { const id = byCode.get(d.toLowerCase()); if (id) n += set.run(id, f).changes; }));
+  setMeta('field_duties_seeded', new Date().toISOString());
+  log(`Lĩnh vực: đảm bảo ${cfg.DUTY_SEED.length} lĩnh vực, gắn ${n} danh mục nhiệm vụ vào lĩnh vực (còn lại là danh mục chung)`);
+}
+// Chuyển cách gắn cũ (fields.duty_id: một lĩnh vực, NULL = chung) sang bảng nhiều–nhiều field_duties: MỘT lần, chỉ THÊM dòng, không xóa gì.
+// Danh mục chung → gắn vào mọi lĩnh vực đang có (đúng nghĩa "lĩnh vực nào cũng có")
+function migrateFieldDutiesM2M() {
+  if (db.prepare("SELECT 1 FROM meta WHERE key = 'field_duties_m2m'").get()) return;
+  const all = auth.adb.prepare('SELECT id FROM duties').all().map(d => d.id), ins = db.prepare('INSERT OR IGNORE INTO field_duties (field_id, duty_id) VALUES (?, ?)');
+  let n = 0;
+  tx(() => {
+    for (const f of db.prepare('SELECT id, duty_id FROM fields').all()) for (const d of f.duty_id == null ? all : [f.duty_id]) n += ins.run(f.id, d).changes;
+    setMeta('field_duties_m2m', new Date().toISOString());
+  });
+  log(`Danh mục nhiệm vụ ↔ lĩnh vực: chuyển sang nhiều–nhiều (${n} liên kết; danh mục chung được gắn vào cả ${all.length} lĩnh vực)`);
+}
+// Danh mục mặc định (PGĐ, QLNN, TH, GPY): bật cờ is_default MỘT lần
+function seedDefaultFields() {
+  if (db.prepare("SELECT 1 FROM meta WHERE key = 'field_defaults_seeded'").get()) return;
+  const set = db.prepare('UPDATE fields SET is_default = 1 WHERE lower(code) = lower(?)');
+  let n = 0;
+  tx(() => { cfg.DEFAULT_FIELDS.forEach(c => { n += set.run(c).changes; }); setMeta('field_defaults_seeded', new Date().toISOString()); });
+  log(`Danh mục mặc định cho mọi lĩnh vực: ${n} danh mục (${cfg.DEFAULT_FIELDS.join(', ')})`);
+}
+// Phòng: nạp "Phòng Chuyển đổi số" lần đầu và gán các lĩnh vực chưa thuộc phòng nào vào đó
+function seedDepartments() {
+  const a = auth.adb;
+  if (a.prepare('SELECT COUNT(*) AS c FROM departments').get().c) return;
+  const id = a.prepare('INSERT INTO departments (name, created_at) VALUES (?, ?)').run(cfg.DEPARTMENT_SEED, Date.now()).lastInsertRowid;
+  const n = a.prepare('UPDATE duties SET department_id = ? WHERE department_id IS NULL').run(id).changes;
+  log(`Phòng: tạo "${cfg.DEPARTMENT_SEED}", gán ${n} lĩnh vực vào phòng này`);
+}
+
+// ===== Danh mục nhiệm vụ (fields) và đơn vị quản lý CTS (units): xem / thêm / sửa / xóa =====
+async function catalog(req, res, kind, id) {
+  const m = req.method, isField = kind === 'fields', key = isField ? 'code' : 'name', u = req.user;
+  if (m === 'GET' && !id) {
+    if (!isField) return send(res, 200, db.prepare('SELECT u.*, (SELECT COUNT(*) FROM cts c WHERE c.manager = u.name) AS used FROM units u ORDER BY u.id').all());
+    const dm = dutyMap(), L = fieldLinks();
+    return send(res, 200, db.prepare('SELECT f.id, f.code, f.name, f.description, f.is_default, (SELECT COUNT(*) FROM tasks t WHERE t.field = f.code) AS used FROM fields f ORDER BY f.id').all()
+      .filter(f => fieldVisible(u, f, L.get(f.id) || [])).map(f => {
+        const ids = (L.get(f.id) || []).filter(id => dm.has(id));
+        return { ...f, is_default: !!f.is_default, duties: f.is_default ? [] : ids.map(id => dm.get(id)).sort((a, b) => a.code.localeCompare(b.code)), editable: fieldEditable(u, f, ids) };
+      }));
+  }
+  if (!['POST', 'PATCH', 'DELETE'].includes(m)) return send(res, 404, { error: 'Không có API này' });
+  if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+  const cur = id ? db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(id) : null;
+  const curIds = isField && cur ? (fieldLinks().get(cur.id) || []) : [];
+  if (id ? !cur || (isField && !fieldVisible(u, cur, curIds)) : m !== 'POST') return send(res, 404, { error: 'Không tìm thấy mục này' });
+  // Ai cũng thêm được; chỉ admin xóa được. Danh mục nhiệm vụ: người thường chỉ sửa danh mục chỉ thuộc lĩnh vực mình phụ trách
+  if (m === 'DELETE' && !isAdmin(u)) return send(res, 403, { error: 'Chỉ quản trị viên mới được xóa.' });
+  if (isField && m === 'PATCH' && !fieldEditable(u, cur, curIds))
+    return send(res, 403, { error: cur.is_default ? 'Danh mục mặc định chỉ quản trị viên sửa được.' : 'Danh mục này dùng chung với lĩnh vực khác, chỉ quản trị viên sửa được.' });
+  if (m === 'DELETE') {
+    tx(() => {
+      if (isField) { db.prepare("UPDATE tasks SET field = '' WHERE field = ?").run(cur.code); db.prepare('DELETE FROM field_duties WHERE field_id = ?').run(id); } // nhiệm vụ đang dùng → "Chưa chọn"
+      db.prepare(`DELETE FROM ${kind} WHERE id = ?`).run(id);
+    });
+    return send(res, 200, { deleted: id });
+  }
+  const d = await readBody(req), val = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const v = { [key]: val(key in d ? d[key] : cur && cur[key]) };
+  if (!v[key]) return send(res, 400, { error: isField ? 'Mã danh mục không được để trống' : 'Tên đơn vị không được để trống' });
+  if (db.prepare(`SELECT id, ${key} FROM ${kind}`).all().some(r => r.id !== id && nkey(r[key]) === nkey(v[key])))
+    return send(res, 409, { error: (isField ? 'Đã có danh mục trùng mã' : 'Đã có đơn vị trùng tên') + ` "${v[key]}"` });
+  if (isField) {
+    v.name = val('name' in d ? d.name : cur && cur.name); v.description = String('description' in d ? d.description : (cur && cur.description) ?? '').trim();
+    // Mặc định cho mọi lĩnh vực: chỉ admin bật/tắt. Danh mục mặc định không cần chọn lĩnh vực
+    v.is_default = isAdmin(u) && 'is_default' in d ? (d.is_default ? 1 : 0) : cur ? cur.is_default : 0;
+    // Lĩnh vực của danh mục (tick nhiều): bắt buộc ít nhất một (trừ danh mục mặc định). Admin chọn bất kỳ; người khác chỉ lĩnh vực mình phụ trách
+    if ('duty_ids' in d) {
+      const dm = dutyMap();
+      v.duty_ids = [...new Set((Array.isArray(d.duty_ids) ? d.duty_ids : []).map(Number))];
+      if (v.duty_ids.some(x => !dm.has(x))) return send(res, 400, { error: 'Lĩnh vực không hợp lệ' });
+      if (!v.duty_ids.length && !v.is_default) return send(res, 400, { error: 'Hãy chọn ít nhất một lĩnh vực cho danh mục' });
+      if (!isAdmin(u) && v.duty_ids.some(x => !myDutyIds(u).has(x))) return send(res, 400, { error: 'Bạn chỉ chọn được lĩnh vực mình phụ trách' });
+    } else if (m === 'POST' && !v.is_default) return send(res, 400, { error: 'Hãy chọn ít nhất một lĩnh vực cho danh mục' });
+    if (!isAdmin(u) && !u.duties.length) return send(res, 403, { error: 'Bạn chưa được phân lĩnh vực nào nên chưa thêm được danh mục nhiệm vụ.' });
+  }
+  if (m === 'POST') {
+    let nid;
+    tx(() => {
+      nid = isField ? db.prepare('INSERT INTO fields (code, name, description, is_default) VALUES (@code, @name, @description, @is_default)').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default }).lastInsertRowid
+        : db.prepare('INSERT INTO units (name) VALUES (@name)').run(v).lastInsertRowid;
+      if (isField) setFieldDuties(nid, v.duty_ids || []);
+    });
+    return send(res, 201, db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(nid));
+  }
+  tx(() => {   // đổi mã/tên → cập nhật luôn dữ liệu đang dùng
+    if (isField) {
+      if (v.code !== cur.code) db.prepare('UPDATE tasks SET field = ? WHERE field = ?').run(v.code, cur.code);
+      db.prepare('UPDATE fields SET code = @code, name = @name, description = @description, is_default = @is_default WHERE id = @id').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default, id });
+      if (v.duty_ids) setFieldDuties(id, v.duty_ids);
+    } else {
+      if (v.name !== cur.name) db.prepare('UPDATE cts SET manager = ? WHERE manager = ?').run(v.name, cur.name);
+      db.prepare('UPDATE units SET name = @name WHERE id = @id').run({ ...v, id });
+    }
+  });
+  return send(res, 200, db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(id));
+}
+
+// ===== API =====
+async function api(req, res, p) {
+  const m = req.method;
+  if (m === 'GET' && p === '/api/tasks') {
+    const hidden = hiddenFieldCodes(req.user);
+    // Nhiệm vụ trong phạm vi xem. Danh mục bị ẩn (khác lĩnh vực) chỉ lọc trên nhiệm vụ của chính mình; chỉ sửa được nhiệm vụ của mình (admin: tất cả)
+    const me = ownerOf(req.user), { keys } = taskScope(req.user), admin = isAdmin(req.user);
+    return send(res, 200, db.prepare('SELECT * FROM tasks ORDER BY id').all().flatMap(t => {
+      const k = sheet.nameKey(t.owner), own = k === me;
+      return keys.has(k) && !(own && hidden.has(t.field)) ? [{ ...t, mine: own, editable: admin || own }] : [];
+    }));
+  }
+  if (m === 'GET' && p === '/api/tasks/people') return send(res, 200, taskScope(req.user).people); // cho bộ lọc phòng / cá nhân
+  if (m === 'GET' && p === '/api/duties') { // lĩnh vực được chọn khi thêm danh mục nhiệm vụ: admin = tất cả, người khác = lĩnh vực mình phụ trách
+    return send(res, 200, isAdmin(req.user) ? auth.adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all() : req.user.duties);
+  }
+  if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
+    if (!ctsOk(req.user)) return send(res, 403, { error: NO_CTS });
+    if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });
+  }
+  if (m === 'GET' && p === '/api/cts') return send(res, 200, db.prepare('SELECT * FROM cts ORDER BY id').all().map(r => maskCTS(r, req)));
+  if (m === 'GET' && p === '/api/meta') return send(res, 200, Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value])));
+  if (m === 'POST' && p === '/api/sync/tasks') return send(res, 200, { tasks: await syncTasks() });
+
+  if (p === '/api/import/cts' && m === 'POST') {   // import file Excel: bổ sung mã token / mã CTS / mật khẩu cho chứng thư chờ cấp phát
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);   // file import chứa mật khẩu thiết bị
+    const apply = new URL(req.url, 'http://x').searchParams.get('mode') === 'apply';
+    let fileRows; const buf = await readRaw(req);
+    try { fileRows = ctsImport.parse(buf); } catch (e) { return send(res, 400, { error: e.message }); }
+    const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+    const result = ctsImport.plan(fileRows, db.prepare('SELECT * FROM cts ORDER BY id').all(), today);
+    if (apply) {
+      tx(() => result.ready.forEach(x => {
+        const ks = Object.keys(x.set);
+        db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...x.set, id: x.id });
+      }));
+      log(`Import chứng thư: nhận về ${result.ready.length} chứng thư, bỏ qua ${result.skipped.length} dòng`);
+      auth.audit(req.user, 'cts_import', `${result.ready.length} chứng thư`, req);
+    }
+    return send(res, 200, { mode: apply ? 'apply' : 'preview', total: fileRows.length, ...result });
+  }
+
+  if (p === '/api/minutes/export' && m === 'POST') {   // xuất biên bản .docx: điền dữ liệu vào file mẫu trong templates/
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);   // biên bản có mật khẩu thiết bị
+    const d = await readBody(req), ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
+    if (!ids.length || ids.length > 500) return send(res, 400, { error: 'Chưa chọn thiết bị nào' });
+    const got = new Map(db.prepare(`SELECT * FROM cts WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids).map(r => [r.id, r]));
+    if (got.size !== ids.length) return send(res, 404, { error: 'Có thiết bị không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.' });
+    const chosen = ids.map(id => got.get(id)), now = new Date(), p2 = n => String(n).padStart(2, '0');
+    const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, blank = chosen.filter(r => !r.handover);
+    // thiết bị chưa có ngày bàn giao: lấy ngày hôm nay và tự điền vào DB
+    if (blank.length) tx(() => { const up = db.prepare("UPDATE cts SET handover = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND handover = ''"); blank.forEach(r => { up.run(today, r.id); r.handover = today; }); });
+    const out = minutesDoc.build(String(d.code || ''), chosen, now);
+    log(`Xuất biên bản ${out.filename} (${out.count} thiết bị${blank.length ? `, tự điền ngày bàn giao ${today} cho ${blank.length} thiết bị` : ''})`);
+    auth.audit(req.user, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'X-Handover-Filled': String(blank.length),
+      'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}`
+    });
+    return res.end(out.buffer);
+  }
+
+  const cm = p.match(/^\/api\/(fields|units)(?:\/(\d+))?$/);
+  if (cm) return catalog(req, res, cm[1], cm[2] && +cm[2]);
+
+  const tm = p.match(/^\/api\/tasks\/(\d+)$/);
+  if (tm && m === 'PATCH') { // sửa dữ liệu độc lập: priority, field, reject
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    const d = await readBody(req), id = +tm[1], cur = db.prepare('SELECT field, owner FROM tasks WHERE id = ?').get(id), hidden = hiddenFieldCodes(req.user);
+    const own = cur && sheet.nameKey(cur.owner) === ownerOf(req.user);
+    if (!cur || !taskScope(req.user).keys.has(sheet.nameKey(cur.owner)) || (own && hidden.has(cur.field))) return send(res, 404, { error: 'Không tìm thấy nhiệm vụ' });
+    if (!own && !isAdmin(req.user)) return send(res, 403, { error: 'Chỉ người chủ trì (hoặc quản trị viên) mới sửa được nhiệm vụ này' });
+    if (d.field && hiddenFieldCodes(req.user, true).has(d.field)) return send(res, 400, { error: 'Danh mục nhiệm vụ không hợp lệ' });
+    const set = {};
+    if ('priority' in d) { if (d.priority && !cfg.PRIORITIES.includes(d.priority)) return send(res, 400, { error: 'Ưu tiên không hợp lệ' }); set.priority = d.priority || ''; }
+    if ('field' in d) { if (d.field && !db.prepare('SELECT 1 FROM fields WHERE code = ?').get(d.field)) return send(res, 400, { error: 'Lĩnh vực không hợp lệ' }); set.field = d.field || ''; }
+    if ('reject' in d) set.reject = d.reject ? 1 : 0;
+    const ks = Object.keys(set);
+    if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
+    db.prepare(`UPDATE tasks SET ${ks.map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
+    return send(res, 200, db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
+  }
+
+  const mm = p.match(/^\/api\/cts(?:\/(\d+))?$/);
+  if (mm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    const id = mm[1] && +mm[1];
+    if (m === 'POST' && !id) {
+      const d = clean(await readBody(req));
+      if (!d.name) return send(res, 400, { error: 'Thiếu tên chứng thư số' });
+      if (d.password && !keyed(req)) return send(res, 403, auth.KEY_REQUIRED);
+      const ins = insertCTS(d); ensureUnit(d.manager);
+      if (d.password) auth.audit(req.user, 'cts_password', `Đặt mật khẩu cho chứng thư mới #${ins.lastInsertRowid} "${d.name}"`, req);
+      return send(res, 201, maskCTS(getCTS(ins.lastInsertRowid), req));
+    }
+    if (m === 'PATCH' && id) {
+      const d = clean(await readBody(req)), ks = Object.keys(d);
+      if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
+      if ('name' in d && !d.name) return send(res, 400, { error: 'Tên chứng thư số không được để trống' });
+      const old = getCTS(id);
+      if (!old) return send(res, 404, { error: 'Không tìm thấy chứng thư' });
+      if ('password' in d && d.password !== old.password) {
+        if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);
+        auth.audit(req.user, 'cts_password', `Sửa mật khẩu chứng thư #${id} "${old.name}"`, req);
+      }
+      db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...d, id });
+      if (d.manager) ensureUnit(d.manager);
+      return send(res, 200, maskCTS(getCTS(id), req));
+    }
+    if (m === 'DELETE' && id) {
+      return db.prepare('DELETE FROM cts WHERE id = ?').run(id).changes ? send(res, 200, { deleted: id }) : send(res, 404, { error: 'Không tìm thấy chứng thư' });
+    }
+  }
+  send(res, 404, { error: 'Không có API này' });
+}
+
+// Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
+const ADMIN_PAGES = ['/admin.html'];   // chỉ tài khoản admin mở được
+const isPublic = rel => rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel.startsWith('/asset/');
+const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
+
+function serveStatic(req, res, p) {
+  let rel; try { rel = decodeURIComponent(p === '/' ? '/index.html' : p); } catch { return plain(res, 400, 'Địa chỉ không hợp lệ'); }
+  const f = path.join(WEB, rel);
+  if (!f.startsWith(WEB + path.sep) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
+  const page = path.extname(f) === '.html' || !path.extname(f), user = auth.sessionUser(req, res); // không có đuôi: coi như mở trang
+  if (rel === '/login.html' && user) return redirect(res, '/');   // đã đăng nhập thì không cần thấy trang đăng nhập
+  if (!isPublic(rel)) {
+    if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan
+    if (user.mustChange && rel !== '/change-password.html') return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
+    if (ADMIN_PAGES.includes(rel) && user.role !== 'admin') return redirect(res, '/');
+    if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
+    if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
+  }
+  fs.readFile(f, (err, data) => {
+    if (err) return plain(res, 404, 'Không tìm thấy trang');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': page ? 'no-store' : 'no-cache' }); res.end(data);
+  });
+}
+
+http.createServer(async (req, res) => {
+  const p = new URL(req.url, 'http://x').pathname;
+  res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
+  try {
+    if (!p.startsWith('/api/')) return serveStatic(req, res, p);
+    if (await auth.handle(req, res, p, readBody, send)) return;   // /api/auth/*: đăng nhập, đăng xuất, tài khoản, đổi mật khẩu
+    if (!auth.csrfOk(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });
+    const user = auth.sessionUser(req, res);
+    if (!user) return send(res, 401, { error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', code: 'UNAUTHENTICATED' });
+    if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
+    req.user = user;
+    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks })) return;   // /api/admin/*: trang Quản trị
+    if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
+    if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
+    if (await chat.handle(req, res, p, user, { readBody, send, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
+    await api(req, res, p);
+  } catch (e) { log('Lỗi', req.method, p, e.message); send(res, 500, { error: e.message }); }
+}).listen(cfg.PORT, cfg.HOST, () => {
+  log(`Web chạy tại http://localhost:${cfg.PORT}`);
+});
+
+(async () => {
+  try { auth.ensureFirstAdmin(); } catch (e) { log('Không khởi tạo được tài khoản:', e.message); }
+  try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
+  try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
+  setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
+})();

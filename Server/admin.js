@@ -1,0 +1,261 @@
+// server/admin.js — API trang Quản trị (/api/admin/*), chỉ tài khoản admin: tài khoản, admin_key, phiên đăng nhập, nhật ký, hệ thống, sao lưu
+const fs = require('fs'), path = require('path'), os = require('os');
+const cfg = require('./config-server'), auth = require('./auth'), { adb } = auth;
+const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
+
+const getUser = id => adb.prepare('SELECT * FROM users WHERE id = ?').get(id);
+const activeAdmins = () => adb.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1").get().c;
+const isLastAdmin = u => u.role === 'admin' && u.active && activeAdmins() < 2;
+const row = u => ({ ...auth.publicUser(u), active: !!u.active, keyBy: u.admin_key_by || '', avatar: u.avatar || '',
+  sessions: adb.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(u.id, Date.now()).c,
+  fails: adb.prepare('SELECT COUNT(*) AS c FROM login_log WHERE ok = 0 AND at > ? AND (username = ? OR username = ?)')
+    .get(Date.now() - cfg.LOGIN_WINDOW_MIN * 60e3, u.username.toLowerCase(), 'key:' + u.username.toLowerCase()).c });
+const fileSize = f => { try { return fs.statSync(f).size + ['-wal', '-shm'].reduce((s, x) => s + (fs.existsSync(f + x) ? fs.statSync(f + x).size : 0), 0); } catch { return 0; } };
+
+/** Trả true nếu đã xử lý. me = admin đang đăng nhập (server.js đã kiểm tra đăng nhập + CSRF). db = CSDL dữ liệu (data.db) */
+async function handle(req, res, p, me, { readBody, send, db, syncTasks }) {
+  if (!p.startsWith('/api/admin/')) return false;
+  if (me.role !== 'admin') return send(res, 403, { error: 'Chỉ quản trị viên mới dùng được chức năng này.' }), true;
+  const m = req.method, A = (action, detail) => auth.audit(me, action, detail, req);
+  const ok = (code, obj) => (send(res, code, obj), true);
+
+  // ===== Tài khoản =====
+  /** department_id trong dữ liệu gửi lên: null = chưa thuộc phòng, false = không hợp lệ */
+  const deptOf = d => { const v = d.department_id; if (v === '' || v == null) return null; return adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(+v) ? +v : false; };
+  if (p === '/api/admin/users' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM users ORDER BY id').all().map(row));
+  if (p === '/api/admin/users' && m === 'POST') {
+    const d = await readBody(req), username = String(d.username || '').trim();
+    if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) return ok(400, { error: 'Tên đăng nhập 3–40 ký tự, chỉ gồm chữ không dấu, số, dấu . _ -' });
+    if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
+    if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
+    const r = auth.profileFields({ fullName: d.fullName || username, ...['email', 'phone', 'position', 'department'].reduce((o, k) => (k in d ? { ...o, [k]: d[k] } : o), {}) });
+    if (r.error) return ok(400, { error: r.error });
+    const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
+    const pw = auth.genPassword(), t = Date.now(), s = { phone: '', position: '', department: '', email: null, ...r.set };
+    const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,1,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, t).lastInsertRowid;
+    if ('duties' in d) auth.setDuties(id, d.duties);
+    if (dep != null) adb.prepare('UPDATE users SET department_id = ? WHERE id = ?').run(dep, id);
+    A('user_create', `${username} (${d.role})`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (${d.role})`);
+    return ok(201, { user: row(getUser(id)), tempPassword: pw });
+  }
+  const um = p.match(/^\/api\/admin\/users\/(\d+)(?:\/(reset-password|logout|unlock|key))?$/);
+  if (um) {
+    const u = getUser(+um[1]), act = um[2];
+    if (!u) return ok(404, { error: 'Không tìm thấy tài khoản' });
+    if (!act && m === 'PATCH') {
+      const d = await readBody(req), r = auth.profileFields(d, u.id);
+      if (r.error) return ok(400, { error: r.error });
+      const set = r.set, changes = [];
+      if ('department_id' in d) {
+        const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
+        if (dep !== (u.department_id || null)) { set.department_id = dep; changes.push(`phòng: ${dep ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(dep).name : '(không)'}`); }
+      }
+      if ('role' in d && d.role !== u.role) {
+        if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
+        if (u.id === me.id) return ok(400, { error: 'Không thể tự đổi quyền của chính mình' });
+        if (isLastAdmin(u)) return ok(400, { error: 'Đây là quản trị viên đang hoạt động duy nhất, không thể hạ quyền' });
+        set.role = d.role; changes.push(`quyền ${u.role} → ${d.role}`);
+      }
+      if ('active' in d && !!d.active !== !!u.active) {
+        if (!d.active && u.id === me.id) return ok(400, { error: 'Không thể tự vô hiệu hóa tài khoản đang dùng' });
+        if (!d.active && isLastAdmin(u)) return ok(400, { error: 'Đây là quản trị viên đang hoạt động duy nhất, không thể vô hiệu hóa' });
+        set.active = d.active ? 1 : 0; changes.push(d.active ? 'kích hoạt' : 'vô hiệu hóa');
+      }
+      auth.updateUser(u.id, set);
+      if ('duties' in d) {
+        const before = auth.dutiesOf(u.id).map(x => x.code).join(',');
+        auth.setDuties(u.id, d.duties);
+        const after = auth.dutiesOf(u.id).map(x => x.code).join(',');
+        if (before !== after) changes.push(`lĩnh vực: ${after || '(không)'}`);
+      }
+      if (set.active === 0) adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      A('user_update', `${u.username}: ${changes.concat(Object.keys(r.set).length ? ['hồ sơ'] : []).join(', ') || 'không đổi'}`);
+      return ok(200, row(getUser(u.id)));
+    }
+    if (!act && m === 'DELETE') {
+      if (u.id === me.id) return ok(400, { error: 'Không thể tự xóa tài khoản đang dùng' });
+      if (isLastAdmin(u)) return ok(400, { error: 'Đây là quản trị viên đang hoạt động duy nhất, không thể xóa' });
+      adb.prepare('DELETE FROM users WHERE id = ?').run(u.id); // phiên đăng nhập xóa theo (ON DELETE CASCADE)
+      A('user_delete', u.username); log(`Quản trị: ${me.username} xóa tài khoản ${u.username}`);
+      return ok(200, { deleted: u.id });
+    }
+    if (act === 'reset-password' && m === 'POST') {
+      const pw = auth.genPassword();
+      adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), Date.now(), u.id);
+      adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(u.username.toLowerCase());
+      A('user_reset_password', u.username);
+      return ok(200, { tempPassword: pw });
+    }
+    if (act === 'logout' && m === 'POST') {
+      const n = adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id).changes;
+      A('user_logout', `${u.username} (${n} phiên)`);
+      return ok(200, { closed: n });
+    }
+    if (act === 'unlock' && m === 'POST') {
+      adb.prepare('DELETE FROM login_log WHERE ok = 0 AND (username = ? OR username = ?)').run(u.username.toLowerCase(), 'key:' + u.username.toLowerCase());
+      A('user_unlock', u.username);
+      return ok(200, { ok: true });
+    }
+    if (act === 'key' && m === 'POST') { // cấp mới (thay key cũ): key chỉ hiện MỘT lần, server chỉ lưu băm; mở khóa một lần là hết hiệu lực (auth.js)
+      if (u.role === 'admin') return ok(400, { error: 'Quản trị viên không cần admin_key.' });
+      const key = auth.genKey(), now = Date.now();
+      adb.prepare('UPDATE users SET admin_key_hash = ?, admin_key_at = ?, admin_key_by = ?, admin_key_used_at = NULL, updated_at = ? WHERE id = ?')
+        .run(auth.keyHash(key), now, me.username, now, u.id);
+      adb.prepare('UPDATE sessions SET unlock_until = 0 WHERE user_id = ?').run(u.id); // key cũ hết hiệu lực ngay
+      A('key_issue', u.username); log(`Quản trị: ${me.username} cấp admin_key cho ${u.username}`);
+      return ok(200, { key, user: row(getUser(u.id)) });
+    }
+    if (act === 'key' && m === 'DELETE') {
+      adb.prepare('UPDATE users SET admin_key_hash = NULL, admin_key_at = NULL, admin_key_by = NULL, admin_key_used_at = NULL, updated_at = ? WHERE id = ?').run(Date.now(), u.id);
+      adb.prepare('UPDATE sessions SET unlock_until = 0 WHERE user_id = ?').run(u.id);
+      A('key_revoke', u.username);
+      return ok(200, row(getUser(u.id)));
+    }
+  }
+
+  // ===== Lĩnh vực (duty) =====
+  if (p === '/api/admin/duties' && m === 'GET') {
+    const users = adb.prepare('SELECT ud.duty_id, u.id, u.username, u.full_name FROM user_duties ud JOIN users u ON u.id = ud.user_id ORDER BY u.full_name').all();
+    const links = db.prepare('SELECT fd.duty_id, f.id, f.code, f.name FROM field_duties fd JOIN fields f ON f.id = fd.field_id WHERE f.is_default = 0 ORDER BY f.id').all();
+    const defaults = db.prepare('SELECT id, code, name FROM fields WHERE is_default = 1 ORDER BY id').all();
+    const deps = new Map(adb.prepare('SELECT id, name FROM departments').all().map(x => [x.id, x.name]));
+    return ok(200, adb.prepare('SELECT * FROM duties ORDER BY code').all().map(x => ({ ...x, department_name: deps.get(x.department_id) || '', shared: x.department_id == null,
+      users: users.filter(r => r.duty_id === x.id).map(({ duty_id, ...r }) => r),
+      fields: links.filter(f => f.duty_id === x.id).map(({ duty_id, ...f }) => f), defaults })));
+  }
+  const dm = p.match(/^\/api\/admin\/duties(?:\/(\d+))?$/);
+  if (dm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
+    const id = dm[1] && +dm[1], cur = id ? adb.prepare('SELECT * FROM duties WHERE id = ?').get(id) : null;
+    if (id ? !cur : m !== 'POST') return ok(404, { error: 'Không tìm thấy lĩnh vực' });
+    if (m === 'DELETE') {
+      const n = db.prepare('SELECT COUNT(*) AS c FROM field_duties fd JOIN fields f ON f.id = fd.field_id WHERE fd.duty_id = ? AND f.is_default = 0').get(id).c;
+      if (n) return ok(400, { error: `Còn ${n} danh mục nhiệm vụ đang gắn vào lĩnh vực "${cur.code}". Bỏ tick hết danh mục (nút Sửa) rồi mới xóa được.` });
+      adb.prepare('DELETE FROM duties WHERE id = ?').run(id); // phân công theo lĩnh vực này xóa theo (ON DELETE CASCADE)
+      db.prepare('DELETE FROM field_duties WHERE duty_id = ?').run(id); // chỉ còn liên kết thừa với danh mục mặc định
+      A('duty_delete', cur.code); return ok(200, { deleted: id });
+    }
+    const d = await readBody(req), val = (k, max) => String(k in d ? d[k] ?? '' : cur ? cur[k] : '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const v = { code: val('code', 30), name: val('name', 120), description: val('description', 500) };
+    if (!v.code) return ok(400, { error: 'Mã lĩnh vực không được để trống' });
+    if (!v.name) return ok(400, { error: 'Tên lĩnh vực không được để trống' });
+    if (adb.prepare('SELECT 1 FROM duties WHERE code = ? AND id <> ?').get(v.code, id || 0)) return ok(409, { error: `Đã có lĩnh vực mã "${v.code}"` });
+    if (cur && cur.code.toLowerCase() === cfg.CTS_DUTY.toLowerCase() && v.code.toLowerCase() !== cur.code.toLowerCase())
+      return ok(400, { error: `Không đổi được mã "${cur.code}": hệ thống dùng mã này cho chức năng chứng thư số (CTS_DUTY trong config-server.js).` });
+    // Thuộc phòng nào; để trống (NULL) = thuộc Sở: dùng chung, phòng nào cũng thấy và chọn được
+    v.department_id = 'department_id' in d ? (d.department_id === '' || d.department_id == null ? null : +d.department_id) : cur ? cur.department_id : null;
+    if (v.department_id != null && !adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(v.department_id)) return ok(400, { error: 'Phòng không hợp lệ' });
+    // Danh mục nhiệm vụ của lĩnh vực (tick thêm / bớt): chỉ đổi liên kết của lĩnh vực này, danh mục và liên kết với lĩnh vực khác giữ nguyên
+    let fieldIds = null;
+    if ('field_ids' in d) {
+      const valid = new Set(db.prepare('SELECT id FROM fields WHERE is_default = 0').all().map(f => f.id)); // danh mục mặc định không cần tick
+      fieldIds = [...new Set((Array.isArray(d.field_ids) ? d.field_ids : []).map(Number))].filter(x => valid.has(x));
+    }
+    let did = id;
+    if (m === 'POST') did = adb.prepare('INSERT INTO duties (code, name, description, department_id, created_at) VALUES (@code, @name, @description, @department_id, @t)').run({ ...v, t: Date.now() }).lastInsertRowid;
+    else adb.prepare('UPDATE duties SET code = @code, name = @name, description = @description, department_id = @department_id WHERE id = @id').run({ ...v, id });
+    let changed = '';
+    if (fieldIds) {
+      const codes = () => db.prepare('SELECT f.code FROM field_duties fd JOIN fields f ON f.id = fd.field_id WHERE fd.duty_id = ? AND f.is_default = 0 ORDER BY f.code').all(did).map(r => r.code).join(',');
+      const before = codes();
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM field_duties WHERE duty_id = ? AND field_id IN (SELECT id FROM fields WHERE is_default = 0)').run(did); // liên kết với danh mục mặc định giữ nguyên
+        const ins = db.prepare('INSERT INTO field_duties (field_id, duty_id) VALUES (?, ?)');
+        fieldIds.forEach(f => ins.run(f, did));
+        db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      const after = codes(); if (before !== after) changed = ` • danh mục: ${after || '(không)'}`;
+    }
+    A(m === 'POST' ? 'duty_create' : 'duty_update', `${v.code} — ${v.name}${changed}`);
+    return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM duties WHERE id = ?').get(did));
+  }
+
+  // ===== Phòng (lĩnh vực thuộc phòng) =====
+  if (p === '/api/admin/departments' && m === 'GET')
+    return ok(200, adb.prepare('SELECT d.*, (SELECT COUNT(*) FROM duties x WHERE x.department_id = d.id) AS duties, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS users FROM departments d ORDER BY d.sort_order, d.id').all());
+  const pm = p.match(/^\/api\/admin\/departments(?:\/(\d+))?$/);
+  if (pm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
+    const id = pm[1] && +pm[1], cur = id ? adb.prepare('SELECT * FROM departments WHERE id = ?').get(id) : null;
+    if (id ? !cur : m !== 'POST') return ok(404, { error: 'Không tìm thấy phòng' });
+    if (m === 'DELETE') {
+      const n = adb.prepare('SELECT COUNT(*) AS c FROM duties WHERE department_id = ?').get(id).c;
+      const nu = adb.prepare('SELECT COUNT(*) AS c FROM users WHERE department_id = ?').get(id).c;
+      if (nu) return ok(400, { error: `Phòng "${cur.name}" còn ${nu} tài khoản, hãy chuyển họ sang phòng khác trước` });
+      if (n) return ok(400, { error: `Còn ${n} lĩnh vực thuộc "${cur.name}". Chuyển các lĩnh vực sang phòng khác rồi mới xóa được.` });
+      adb.prepare('DELETE FROM departments WHERE id = ?').run(id); A('department_delete', cur.name); return ok(200, { deleted: id });
+    }
+    const body = await readBody(req);
+    if (cur && (body.move === 'up' || body.move === 'down')) { // đổi chỗ với phòng liền trên / dưới
+      const all = adb.prepare('SELECT id FROM departments ORDER BY sort_order, id').all().map(x => x.id), i = all.indexOf(id), j = body.move === 'up' ? i - 1 : i + 1;
+      if (j >= 0 && j < all.length) { [all[i], all[j]] = [all[j], all[i]]; const set = adb.prepare('UPDATE departments SET sort_order = ? WHERE id = ?'); all.forEach((x, k) => set.run(k + 1, x)); }
+      return ok(200, { ok: true });
+    }
+    const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
+    const short = String('short_name' in body ? body.short_name ?? '' : cur ? cur.short_name : '').replace(/\s+/g, ' ').trim().slice(0, 40); // tên viết tắt hiện ở thanh bên
+    if (!name) return ok(400, { error: 'Tên phòng không được để trống' });
+    if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND id <> ?').get(name, id || 0)) return ok(409, { error: `Đã có phòng "${name}"` });
+    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, created_at, sort_order) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, Date.now()).lastInsertRowid
+      : (adb.prepare('UPDATE departments SET name = ?, short_name = ? WHERE id = ?').run(name, short, id), id);
+    A(m === 'POST' ? 'department_create' : 'department_update', name + (short ? ` (${short})` : ''));
+    return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
+  }
+
+  // ===== Phiên đăng nhập =====
+  if (p === '/api/admin/sessions' && m === 'GET') return ok(200, auth.sessionList('').all(Date.now()).map(s => ({ ...s, current: s.id === me.sid })));
+  const sm = p.match(/^\/api\/admin\/sessions\/(\d+)$/);
+  if (sm && m === 'DELETE') {
+    const s = adb.prepare('SELECT s.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?').get(+sm[1]);
+    if (!s) return ok(404, { error: 'Phiên không còn tồn tại' });
+    adb.prepare('DELETE FROM sessions WHERE id = ?').run(s.id);
+    A('session_close', `${s.username} (phiên #${s.id})`);
+    return ok(200, { deleted: s.id });
+  }
+
+  // ===== Nhật ký =====
+  const lim = Math.min(1000, Math.max(1, +new URL(req.url, 'http://x').searchParams.get('limit') || 300));
+  if (p === '/api/admin/login-log' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM login_log ORDER BY at DESC LIMIT ?').all(lim));
+  if (p === '/api/admin/audit' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM audit_log ORDER BY at DESC LIMIT ?').all(lim));
+
+  // ===== Hệ thống =====
+  if (p === '/api/admin/system' && m === 'GET') {
+    const c = (d, sql) => d.prepare(sql).get().c, meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));
+    return ok(200, {
+      counts: {
+        users: c(adb, 'SELECT COUNT(*) AS c FROM users'), activeUsers: c(adb, 'SELECT COUNT(*) AS c FROM users WHERE active = 1'),
+        admins: activeAdmins(), withKey: c(adb, "SELECT COUNT(*) AS c FROM users WHERE admin_key_hash IS NOT NULL AND role <> 'admin'"),
+        sessions: adb.prepare('SELECT COUNT(*) AS c FROM sessions WHERE expires_at > ?').get(Date.now()).c,
+        cts: c(db, 'SELECT COUNT(*) AS c FROM cts'), tasks: c(db, 'SELECT COUNT(*) AS c FROM tasks'),
+        fields: c(db, 'SELECT COUNT(*) AS c FROM fields'), units: c(db, 'SELECT COUNT(*) AS c FROM units')
+      },
+      tasksSyncedAt: meta.tasks_synced_at || null,
+      files: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB) },
+      dataDir: cfg.DATA_DIR, node: process.version, platform: `${os.type()} ${os.release()}`, uptime: Math.round(process.uptime()),
+      config: { host: cfg.HOST, port: cfg.PORT, sessionMaxHours: cfg.SESSION_MAX_HOURS, sessionGraceMin: cfg.SESSION_GRACE_MIN, sessionIdleMin: cfg.SESSION_IDLE_MIN, loginMaxFails: cfg.LOGIN_MAX_FAILS,
+        loginWindowMin: cfg.LOGIN_WINDOW_MIN, keyUnlockMin: cfg.KEY_UNLOCK_MIN, syncMinutes: cfg.SYNC_MINUTES, sheetId: cfg.SHEET_ID }
+    });
+  }
+  if (p === '/api/admin/sync' && m === 'POST') { const n = await syncTasks(); A('sync_tasks', `${n} nhiệm vụ`); return ok(200, { tasks: n }); }
+  if (p === '/api/admin/sessions/cleanup' && m === 'POST') {
+    const n = adb.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now()).changes;
+    return ok(200, { deleted: n });
+  }
+
+  // Sao lưu: VACUUM INTO ra file tạm (bản chụp nhất quán kể cả khi đang ghi) rồi tải xuống
+  const bm = p.match(/^\/api\/admin\/backup\/(data|accounts)$/);
+  if (bm && m === 'GET') {
+    const which = bm[1], src = which === 'data' ? db : adb, d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const name = `${which}_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}.db`;
+    const tmp = path.join(os.tmpdir(), `qlcv_${process.pid}_${Date.now()}_${name}`);
+    src.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    A('backup', `${which}.db`);
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${name}"` });
+    const rs = fs.createReadStream(tmp); rs.pipe(res);
+    rs.on('close', () => fs.unlink(tmp, () => {}));
+    return true;
+  }
+  return ok(404, { error: 'Không có API này' });
+}
+
+module.exports = { handle };

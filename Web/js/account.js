@@ -1,0 +1,331 @@
+// js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
+const ROLE_NAMES = { admin: 'Quản trị viên', specialist: 'Chuyên viên', dept_lead: 'Lãnh đạo phòng', unit_lead: 'Lãnh đạo đơn vị' };
+const Fmt = {
+  time: t => t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
+  /** "Chrome trên Windows" từ chuỗi User-Agent */
+  ua(s) {
+    s = String(s || ''); if (!s) return 'Không rõ';
+    const b = /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /Firefox\//.test(s) ? 'Firefox' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : 'Trình duyệt khác';
+    const o = /Windows/.test(s) ? 'Windows' : /Android/.test(s) ? 'Android' : /iPhone|iPad/.test(s) ? 'iOS' : /Mac OS/.test(s) ? 'macOS' : /Linux/.test(s) ? 'Linux' : '';
+    return b + (o ? ' trên ' + o : '');
+  }
+};
+
+/** Nhóm mục trên thanh bên (chỉ admin và lãnh đạo, xem Account.navGroups) */
+const NAV_GROUPS = [
+  { key: 'cts', label: 'Chứng thư chữ ký số', icon: 'fa-certificate', duty: 'cts', pages: ['ca.html', 'certs.html', 'minutes.html'] },
+  { key: 'pkg', label: 'Đấu thầu', icon: 'fa-gavel', duty: 'pkg', pages: ['packages.html'] },
+  { key: 'cat', label: 'Danh mục', icon: 'fa-folder-tree', pages: ['fields.html', 'units.html'] }   // nằm dưới tiêu đề "Danh mục" như cũ
+];
+
+const Account = {
+  user: null,
+  /** Avatar: ảnh đã tải lên, không có thì chữ cái đầu của họ tên trên nền màu cố định theo tên đăng nhập */
+  avatar(u, size = 32) {
+    const box = document.createElement('span');
+    box.className = 'avatar'; box.style.width = box.style.height = size + 'px'; box.style.fontSize = Math.round(size * .42) + 'px';
+    if (u && u.avatar) { const img = document.createElement('img'); img.src = u.avatar; img.alt = ''; box.append(img); return box; }
+    const name = String((u && (u.fullName || u.username)) || '?').trim(), words = name.split(/\s+/);
+    box.textContent = (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+    let h = 0; for (const c of String(u && u.username || name)) h = (h * 31 + c.charCodeAt(0)) % 360;
+    box.style.background = `hsl(${h} 55% 45%)`;
+    return box;
+  },
+
+  /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Sở). Nhớ lần trước để không nháy chữ khi tải trang */
+  brand(u) {
+    const t = u ? (u.departmentShort || (u.departmentName ? u.departmentName.toUpperCase() : CONFIG.ORG_SHORT)) : (() => { try { return localStorage.getItem('brand'); } catch { return null; } })();
+    if (!t) return;
+    document.querySelectorAll('.brand-dept').forEach(el => { el.textContent = t; el.title = u && u.departmentName || ''; });
+    this.fitBrand();
+    if (u) try { localStorage.setItem('brand', t); } catch { /* bỏ qua */ }
+    if (!this.fitBound && window.ResizeObserver) { // chỗ trống đổi (máy tính ↔ điện thoại, thanh bên hiện thanh cuộn...) → tính lại cỡ chữ
+      this.fitBound = true; const ro = new ResizeObserver(() => this.fitBrand()); document.querySelectorAll('.brand-dept').forEach(el => ro.observe(el));
+    }
+  },
+  /** Tên dài: thu nhỏ cỡ chữ cho vừa thanh bên (không cắt chữ); nhỏ tới 10px vẫn không vừa (tên phòng đầy đủ, chưa có tên viết tắt) thì cho xuống dòng */
+  fitBrand() {
+    document.querySelectorAll('.brand-dept').forEach(el => {
+      el.style.fontSize = el.style.whiteSpace = el.style.lineHeight = '';
+      const over = () => el.scrollWidth > el.clientWidth;
+      for (let fs = parseFloat(getComputedStyle(el).fontSize); over() && fs > 10; fs -= 0.5) el.style.fontSize = fs - 0.5 + 'px';
+      if (over()) { el.style.whiteSpace = 'normal'; el.style.fontSize = '11px'; el.style.lineHeight = '1.2'; }
+    });
+  },
+  /** Thanh bên của admin và lãnh đạo (nhiều mục): gom các mục cùng chức năng thành nhóm, bấm tiêu đề nhóm để mở / thu.
+   *  Nhóm đang chứa trang mở thì luôn mở; còn lại nhớ trạng thái lần trước. Người khác giữ thanh bên như cũ */
+  navGroups(u) {
+    const nav = document.querySelector('.app-sidebar nav'); if (!nav) return;
+    const want = ['admin', 'dept_lead', 'unit_lead'].includes(u.role);
+    for (const g of NAV_GROUPS) {
+      let box = nav.querySelector(`.nav-group[data-group="${g.key}"]`);
+      if (!want) { if (box) { box.replaceWith(...box.querySelector('.nav-sub').children); } continue; }
+      if (box) continue;
+      const links = g.pages.map(h => nav.querySelector(`a[href="${h}"]`)).filter(Boolean);
+      if (!links.length) continue;
+      const store = 'nav:' + g.key, active = links.some(a => a.classList.contains('active'));
+      let open = active; try { open = open || localStorage.getItem(store) === '1'; } catch { /* bỏ qua */ }
+      box = document.createElement('div'); box.className = 'nav-group' + (active ? ' has-active' : ''); box.dataset.group = g.key;
+      if (g.duty) box.dataset.duty = g.duty;
+      const btn = document.createElement('button'), sub = document.createElement('div');
+      btn.type = 'button'; btn.className = 'nav-group-btn'; btn.setAttribute('aria-expanded', open);
+      btn.innerHTML = `<i class="fa-solid ${g.icon}"></i> <span></span><i class="fa-regular nav-tog ${open ? 'fa-square-minus' : 'fa-square-plus'}"></i>`;
+      btn.querySelector('span').textContent = g.label;
+      sub.className = 'nav-sub'; sub.hidden = !open;
+      btn.addEventListener('click', () => {
+        sub.hidden = !sub.hidden; btn.setAttribute('aria-expanded', !sub.hidden);
+        btn.querySelector('.nav-tog').className = `fa-regular nav-tog ${sub.hidden ? 'fa-square-plus' : 'fa-square-minus'}`;
+        try { localStorage.setItem(store, sub.hidden ? '0' : '1'); } catch { /* bỏ qua */ }
+      });
+      links[0].before(box); box.append(btn, sub); links.forEach(a => sub.append(a));
+    }
+  },
+  /** Lấy lại tài khoản từ server rồi vẽ lại (sau khi admin đổi phòng / tên viết tắt) */
+  async refresh() { try { this.set(await this.api.me()); } catch { /* bỏ qua */ } },
+
+  init(api) {
+    this.api = api; this.brand();
+    const $ = id => document.getElementById(id), btn = $('btnAccount'), menu = $('accountMenu');
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation(); menu.hidden = !menu.hidden;
+      ['noticeMenu', 'chatMenu'].forEach(id => { const m = $(id); if (m) m.hidden = true; }); // chỉ mở một bảng xổ xuống
+    });
+    document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    if (CONFIG.DEMO) { document.body.dataset.role = 'admin'; menu.replaceChildren(el('div', '', 'Chế độ dữ liệu mẫu'), el('div', 'muted', 'Mở qua máy chủ (node server.js) để đăng nhập.')); return; }
+    api.me().then(u => {
+      this.set(u); KeyGate.sync(u.unlockMs || 0);
+      const page = location.pathname.split('/').pop() || 'index.html';
+      const item = (icon, text, href, onClick) => {
+        const a = el(href ? 'a' : 'button', 'acc-item'); if (href) a.href = href; else a.type = 'button';
+        a.innerHTML = `<i class="fa-solid ${icon}"></i> `; a.append(text);
+        if (onClick) a.addEventListener('click', onClick);
+        return a;
+      };
+      const head = el('div', 'acc-head'), info = el('div', 'acc-info');
+      info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (ROLE_NAMES[u.role] || u.role)));
+      head.append(this.avatar(u, 40), info);
+      menu.replaceChildren(head, el('hr', 'acc-sep'),
+        item('fa-id-card', 'Thông tin tài khoản', 'profile.html'),
+        ...(u.role === 'admin' ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
+        item('fa-key', 'Đổi mật khẩu', 'change-password.html?next=' + encodeURIComponent(page)),
+        el('hr', 'acc-sep'),
+        item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
+      menu.lastChild.classList.add('danger');
+      // Thanh bên: thêm mục Quản trị cho admin
+      const nav = document.querySelector('.app-sidebar nav');
+      if (u.role === 'admin' && nav && !nav.querySelector('a[href="admin.html"]')) {
+        const a = el('a', 'sidebar-link' + (page === 'admin.html' ? ' active' : '')); a.href = 'admin.html';
+        a.innerHTML = '<i class="fa-solid fa-screwdriver-wrench"></i> '; a.append('Quản trị');
+        nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);
+      }
+      SessionGuard.start(api, u.session); Inbox.start();
+      if (typeof MiniChat !== 'undefined') MiniChat.start(u);
+      window.dispatchEvent(new CustomEvent('account-ready', { detail: u }));
+    });
+  },
+
+  /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
+  set(u) {
+    this.user = window.__user = u; document.body.dataset.role = u.role; this.brand(u); this.navGroups(u);
+    // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
+    // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa
+    const cl = document.body.classList, see = [...(u.duties || []), ...(u.viewDuties || [])];
+    [...cl].filter(c => c.startsWith('duty-') || c.startsWith('ro-')).forEach(c => cl.remove(c));
+    see.forEach(d => cl.add('duty-' + d.code.toLowerCase()));
+    (u.viewDuties || []).forEach(d => cl.add('ro-' + d.code.toLowerCase()));
+    // Gói thầu: admin, lãnh đạo, hoặc phụ trách / được xem lĩnh vực Kế toán / Đấu thầu → hiện mục có data-duty="pkg"
+    const pkg = u.role === 'admin' || u.role === 'dept_lead' || u.role === 'unit_lead' || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase()));
+    document.body.classList.toggle('duty-pkg', pkg);
+    const btn = document.getElementById('btnAccount'), name = document.createElement('span');
+    name.className = 'acc-btn-name'; name.textContent = u.fullName;
+    btn.replaceChildren(this.avatar(u, 28), name);
+    btn.title = u.fullName + ' (' + u.username + ')';
+    const head = document.querySelector('#accountMenu .acc-head');
+    if (head) { head.firstChild.replaceWith(this.avatar(u, 40)); head.querySelector('.acc-name').textContent = u.fullName; }
+  }
+};
+
+/** admin_key: mở khóa mật khẩu thiết bị cho phiên hiện tại trong vài phút (server quyết định thời hạn).
+ *  Phát sự kiện 'key-change' (detail: true = đang mở khóa) để các trang tải lại dữ liệu. */
+const KeyGate = {
+  until: 0, timer: null,
+  /** Admin hoặc được phân nhiệm vụ Chứng thư số: mật khẩu thiết bị luôn hiện, không cần admin_key */
+  byDuty() { const u = Account.user; return !!u && (u.role === 'admin' || (u.duties || []).some(d => d.code.toLowerCase() === CONFIG.CTS_DUTY.toLowerCase())); },
+  unlocked() { return CONFIG.DEMO || this.byDuty() || this.until > Date.now(); },
+  remainText() { const s = Math.max(0, Math.round((this.until - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
+  sync(ms) {
+    const was = this.unlocked();
+    this.until = ms > 0 ? Date.now() + ms : 0;
+    clearTimeout(this.timer);
+    if (ms > 0) this.timer = setTimeout(() => this.sync(0), ms + 500);
+    if (was !== this.unlocked()) window.dispatchEvent(new CustomEvent('key-change', { detail: this.unlocked() }));
+  },
+  async lock() { await Account.api.req('POST', '/api/auth/lock', {}); this.sync(0); },
+
+  /** Hiện hộp nhập admin_key. Trả về true nếu mở khóa thành công, false nếu người dùng hủy. */
+  prompt(reason) {
+    if (CONFIG.DEMO) return Promise.resolve(true);
+    return new Promise(resolve => {
+      const d = document.createElement('dialog'); d.className = 'key-dlg';
+      d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
+        <form><h3><i class="fa-solid fa-user-shield"></i> Nhập admin_key</h3>
+        <p class="hint"></p>
+        <label class="key-field">admin_key<input name="key" type="password" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40" required></label>
+        <p class="key-err" role="alert" hidden></p>
+        <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn"><i class="fa-solid fa-lock-open"></i> Mở khóa</button></div></form>`;
+      d.querySelector('.hint').textContent = (reason ? reason + ' ' : '') + 'admin_key do quản trị viên cấp riêng cho tài khoản của bạn, chỉ dùng được một lần.'
+        + ' Sau khi mở khóa, mật khẩu thiết bị hiện trong một khoảng thời gian rồi tự khóa lại.';
+      document.body.append(d);
+      let ok = false;
+      const done = () => { d.close(); };
+      d.addEventListener('close', () => { d.remove(); resolve(ok); });
+      d.querySelectorAll('[data-close]').forEach(b => { b.onclick = done; });
+      const err = d.querySelector('.key-err'), input = d.querySelector('input'), submit = d.querySelector('form .btn:not(.ghost)');
+      d.querySelector('form').onsubmit = async ev => {
+        ev.preventDefault(); err.hidden = true; submit.disabled = true;
+        try {
+          const r = await Account.api.req('POST', '/api/auth/unlock', { key: input.value });
+          ok = true; this.sync(r.unlockMs); done();
+          Utils.toast(`Đã mở khóa mật khẩu thiết bị trong ${Math.round(r.unlockMs / 60000)} phút`);
+        } catch (e) { err.textContent = e.message; err.hidden = false; input.select(); submit.disabled = false; }
+      };
+      d.showModal(); input.focus();
+    });
+  }
+};
+
+/** Phiên đăng nhập: tối đa 3 giờ (đang thao tác ở cuối thì server gia hạn thêm 15 phút, một lần), không thao tác 60 phút thì tự đăng xuất (thời lượng do server gửi).
+ *  Thao tác = bấm, gõ, cuộn, rê chuột; dùng chung giữa các tab qua localStorage. Báo trước 5 phút bằng thanh nhắc ở dưới màn hình. */
+const SessionGuard = {
+  KEY: 'qlcv:lastAct', WARN_MS: 5 * 60e3, lastAct: Date.now(), lastPing: Date.now(), s: null, at: 0, leaving: false,
+  start(api, s) {
+    if (this.s || !s) return;
+    this.api = api; this.set(s); this.mark(true);
+    ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove'].forEach(ev => document.addEventListener(ev, () => this.mark(), { passive: true, capture: true }));
+    document.addEventListener('scroll', () => this.mark(), { passive: true, capture: true });
+    setInterval(() => this.tick(), 1000);
+  },
+  /** s: thông tin phiên server gửi (thời gian còn lại tính bằng ms) */
+  set(s) { this.s = s; this.at = Date.now(); },
+  endAt() { return this.at + this.s.endsInMs; },
+  hardAt() { return this.at + this.s.hardInMs + (this.s.extended ? this.s.graceMs : 0); },
+  mark(force) {
+    const n = Date.now(); if (!force && n - this.lastAct < 5000) return;
+    this.lastAct = n; try { localStorage.setItem(this.KEY, String(n)); } catch { /* bỏ qua */ }
+  },
+  last() { let t = this.lastAct; try { t = Math.max(t, +localStorage.getItem(this.KEY) || 0); } catch { /* bỏ qua */ } return t; },
+  /** Vừa thao tác trong 1 phút → yêu cầu gửi kèm X-Activity */
+  active() { return Date.now() - this.last() < 60e3; },
+  async ping() {
+    this.lastPing = Date.now();
+    try {
+      const r = await fetch('/api/auth/ping', { method: 'POST', cache: 'no-store', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/json', ...(this.active() ? { 'X-Activity': '1' } : {}) }, body: '{}' });
+      if (r.status === 401) return this.out(Date.now() - this.last() >= this.s.idleMs ? 'idle' : 'timeout', true);
+      if (r.ok) this.set((await r.json()).session);
+    } catch { /* mất mạng: thử lại lần sau */ }
+  },
+  out(why, gone) {
+    if (this.leaving) return; this.leaving = true;
+    const page = location.pathname.split('/').pop() || 'index.html', go = () => location.replace(`login.html?${why}=1`); // đăng nhập lại thì về Tổng quan
+    if (gone) return go();
+    fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {}).finally(go);
+  },
+  tick() {
+    if (!this.s || this.leaving) return;
+    const n = Date.now(), idleLeft = this.last() + this.s.idleMs - n, hardLeft = this.hardAt() - n;
+    if (idleLeft <= 0) return this.out('idle');
+    if (n >= this.endAt() - 1000) { if (n - this.lastPing > 3000) this.ping(); return; } // hết giờ theo tính toán: hỏi lại server (có thể vừa được gia hạn)
+    if (this.last() > this.lastPing && n - this.lastPing > 120e3) this.ping(); // đang thao tác → báo server mỗi 2 phút (để tính gia hạn, giữ phiên)
+    const mm = ms => { const sec = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+    let msg = '';
+    if (hardLeft <= this.WARN_MS && hardLeft <= idleLeft) msg = `Phiên đăng nhập sẽ kết thúc sau <b>${mm(hardLeft)}</b>. Hãy lưu lại việc đang làm.`;
+    else if (idleLeft <= this.WARN_MS) msg = `Bạn sẽ tự động đăng xuất sau <b>${mm(idleLeft)}</b> vì không thao tác. <button type="button" class="btn small" data-stay>Tôi vẫn đang làm</button>`;
+    this.warn(msg);
+  },
+  warn(html) {
+    let bar = document.getElementById('sessWarn');
+    if (!html) { if (bar) bar.hidden = true; return; }
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'sessWarn'; bar.className = 'sess-warn'; bar.setAttribute('role', 'status'); document.body.append(bar);
+      bar.addEventListener('click', ev => { if (ev.target.closest('[data-stay]')) { this.mark(true); this.ping(); } });
+    }
+    const body = `<i class="fa-solid fa-clock"></i><span>${html}</span>`;
+    if (bar.dataset.html !== body) { bar.innerHTML = body; bar.dataset.html = body; }
+    bar.hidden = false;
+  }
+};
+
+/** Thanh trên cùng: nút Tin nhắn (số tin 1–1 / nhóm chưa đọc) và nút Thông báo (thông báo hệ thống + yêu cầu cần phê duyệt, bấm mở danh sách).
+ *  Hỏi server định kỳ (không tính là thao tác, không gia hạn phiên).
+ *  Có thông báo hệ thống mới (vd yêu cầu xem lĩnh vực vừa được duyệt / thu hồi) → lấy lại tài khoản để hiện / ẩn chức năng ngay */
+const Inbox = {
+  last: null, timer: null,
+  start() {
+    if (this.timer || CONFIG.DEMO) return;
+    this.check(); this.timer = setInterval(() => { if (!document.hidden) this.check(); }, 30e3);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
+    const btn = document.getElementById('btnNotice'), menu = document.getElementById('noticeMenu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      ['chatMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });
+      if (menu.hidden) this.openMenu(); else menu.hidden = true;
+    });
+    document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
+  },
+  async get(method, url) {
+    const r = await fetch(CONFIG.API_BASE + url, { method, cache: 'no-store', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Lỗi máy chủ (${r.status})`);
+    return r.json();
+  },
+  async check() { try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
+  show(d) {
+    if (this.last && d.notice > this.last.notice) Account.refresh();
+    this.last = d;
+    const set = (id, n) => { const b = document.querySelector(`#${id} .hdr-badge`); if (b) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } };
+    set('btnChat', d.total - d.notice - d.approval); set('btnNotice', d.notice + d.approval);
+    window.dispatchEvent(new CustomEvent('inbox', { detail: d }));
+  },
+  /** Danh sách thông báo gần nhất; mở ra là coi như đã đọc */
+  async openMenu() {
+    const menu = document.getElementById('noticeMenu'), e = Utils.esc;
+    menu.innerHTML = '<div class="nm-head"><b>Thông báo</b></div><div class="nm-empty">Đang tải…</div>'; menu.hidden = false;
+    try {
+      const r = await this.get('GET', '/api/chat/notices'), all = r.chats.notice;
+      const when = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString();
+        return same ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : Fmt.time(t); };
+      menu.innerHTML = `<div class="nm-head"><b>Thông báo</b>${r.chats.approval ? `<a href="messages.html#c=${r.chats.approval}">Yêu cầu cần duyệt</a>` : ''}<a href="messages.html${all ? '#c=' + all : ''}">Xem tất cả</a></div>
+        <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="messages.html#c=${x.chatId}">
+          <span class="avatar chat-ic ${x.kind}"><i class="fa-solid ${x.kind === 'approval' ? 'fa-clipboard-check' : 'fa-bell'}"></i></span>
+          <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span></a>`).join('')
+          || '<div class="nm-empty">Chưa có thông báo nào</div>'}</div>`;
+      if (r.items.some(x => x.unread)) { await this.get('POST', '/api/chat/notices/read'); this.check(); }
+    } catch (err) { menu.innerHTML = `<div class="nm-empty">${e(err.message)}</div>`; }
+  }
+};
+
+/** Yêu cầu xem lĩnh vực tạm thời: nhãn trạng thái, thời hạn, thẻ hiện trong tin nhắn (chat.js) */
+const DutyReq = {
+  ST: { pending: ['Chờ duyệt', 's-warn'], active: ['Đang được xem', 's-ok'], expired: ['Đã hết hạn', 's-info'], rejected: ['Bị từ chối', 's-bad'],
+    cancelled: ['Đã hủy', 's-info'], revoked: ['Đã thu hồi', 's-bad'] },
+  hours: h => h % 24 ? `${h} giờ` : `${h / 24} ngày`,
+  badge(st) { const [t, c] = this.ST[st] || [st, 's-info']; return `<span class="badge ${c}">${t}</span>`; },
+  /** Thẻ yêu cầu: c = dữ liệu từ server (null: yêu cầu không còn), text = nội dung tin nhắn dự phòng */
+  card(c, text) {
+    const e = Utils.esc;
+    if (!c) return `<div class="req-card gone"><i class="fa-solid fa-clipboard-check"></i> ${e(text || 'Yêu cầu')} <small>(yêu cầu không còn)</small></div>`;
+    const done = c.state === 'rejected' ? `Từ chối bởi ${e(c.decidedName)} lúc ${Fmt.time(c.decidedAt)}${c.note ? ': ' + e(c.note) : ''}`
+      : c.decidedAt ? `Duyệt bởi ${e(c.decidedName)} lúc ${Fmt.time(c.decidedAt)}` : '';
+    const rows = [['Người xin', `${e(c.userName)}${c.userDept ? ` <span class="muted-s">· ${e(c.userDept)}</span>` : ''}`],
+      ['Lĩnh vực', `<b>${e(c.dutyCode)}</b> – ${e(c.dutyName)} <span class="muted-s">· ${e(c.dutyDept)}</span>`],
+      ['Thời hạn', this.hours(c.hours) + (c.state === 'active' ? ` · đến ${Fmt.time(c.expiresAt)}` : '')], ['Lý do', e(c.reason)], ['Gửi lúc', Fmt.time(c.createdAt)],
+      ...(done ? [['Xử lý', done]] : []), ...(c.state === 'revoked' || (c.state === 'cancelled' && c.decidedAt) ? [['Kết thúc', Fmt.time(c.endedAt) + (c.state === 'revoked' && c.note ? ': ' + e(c.note) : '')]] : [])];
+    const acts = c.canDecide ? '<button type="button" class="btn ghost small" data-req="reject">Từ chối</button><button type="button" class="btn small" data-req="approve"><i class="fa-solid fa-check"></i> Duyệt</button>'
+      : c.canRevoke ? '<button type="button" class="btn danger small" data-req="revoke"><i class="fa-solid fa-ban"></i> Thu hồi</button>' : '';
+    return `<div class="req-card ${c.state}" data-rid="${c.id}"><div class="rc-head"><i class="fa-solid fa-clipboard-check"></i> Yêu cầu xem lĩnh vực ${this.badge(c.state)}</div>
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${acts ? `<div class="rc-acts">${acts}</div>` : ''}</div>`;
+  }
+};

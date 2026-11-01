@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý gói thầu</title>
+  <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body data-page="packages">
+
+  <aside class="app-sidebar">
+    <div>
+      <a class="brand" href="index.html" aria-label="Về trang Tổng quan">
+        <img class="brand-logo" src="asset/logo_cds.png" alt="Chuyển đổi số" />
+        <h1><b class="brand-dept">SỞ KH&amp;CN</b><span>Sở Khoa học và Công nghệ</span></h1>
+      </a>
+      <nav>
+        <div class="sidebar-sep">Tổng hợp</div>
+        <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
+        <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
+        <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
+        <a href="packages.html" class="sidebar-link active" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+        <div class="sidebar-sep">Danh mục</div>
+        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
+      <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+      <div class="sidebar-footer">DB: SQLite</div>
+    </div>
+  </aside>
+
+  <div class="app-main-wrap">
+    <div class="topbar">
+      <header class="app-header">
+        <div class="header-left">
+          <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
+          <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div class="title">QUẢN LÝ GÓI THẦU</div>
+        <div class="header-right">
+          <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden>
+            <div class="muted">Đang tải thông tin tài khoản…</div>
+          </div>
+        </div>
+      </header>
+      <div id="errBanner" class="error-banner" role="alert" hidden></div>
+    </div>
+    <main>
+
+      <section id="page-packages" class="page active">
+        <div id="pkgKpis" class="kpi-grid pkg-kpis"></div>
+        <div class="toolbar">
+          <input id="pkgSearch" type="search" placeholder="Tìm theo tên gói thầu, dự án, mã TBMT, nhà thầu, số HĐ, số QĐ..." aria-label="Tìm gói thầu" />
+          <select id="pkgDept" aria-label="Lọc theo phòng" hidden><option value="">Tất cả phòng</option></select>
+          <select id="pkgStage" aria-label="Lọc giai đoạn"><option value="">Tất cả giai đoạn</option></select>
+          <select id="pkgYear" aria-label="Lọc năm kế hoạch"><option value="">Tất cả các năm</option></select>
+          <select id="pkgCat" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
+          <button id="pkgAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm gói thầu</button>
+          <button id="pkgCsv" class="btn ghost" title="Xuất danh sách đang lọc ra file CSV (mở bằng Excel)"><i class="fa-solid fa-file-csv"></i> Xuất Excel</button>
+        </div>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Mỗi gói thầu thuộc một <b>phòng</b>: bạn xem và sửa gói thầu của phòng mình (quản trị viên, lãnh đạo đơn vị xem được tất cả).
+          <b>Giai đoạn</b> tự tính theo các mốc ngày đã nhập; <b>cảnh báo</b> hiện khi hợp đồng / bảo lãnh sắp hết hạn (30 ngày) hoặc có đợt thanh toán quá ngày dự kiến.</p>
+        <div class="table-wrap"><table id="pkgTable">
+          <thead><tr><th>TT</th><th>Tên gói thầu</th><th>Hình thức LCNT</th><th class="r">Giá gói thầu</th><th>Nhà thầu</th><th class="r">Giá trị HĐ</th><th>Giải ngân</th><th>Giai đoạn</th><th>Thao tác</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="pkgTotal"></span><nav class="pager" id="pkgPager" aria-label="Phân trang"></nav></div>
+        <dialog id="pkgDialog"></dialog>
+        <dialog id="pkgForm"></dialog>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author">Konemiz2532</span></div>
+      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong>v8.15.3</strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
+    </footer>
+  </div>
+
+  <script src="js/config-web.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/cts.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/packages.js"></script>
+  <script src="js/import.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+// js/utils.js
+const Utils = {
+  esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+
+  /** Khổ điện thoại (cùng mốc 860px với layout.css) */
+  isMobile() { return matchMedia('(max-width: 860px)').matches; },
+
+  formatDate(d) {
+    if (!d) return '';
+    return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  },
+
+  /** Hỗ trợ dd/mm/yyyy (locale Việt Nam) và yyyy-mm-dd */
+  parseDate(s) {
+    if (!s) return null;
+    s = String(s).trim();
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    const d = new Date(s);
+    return isNaN(d) ? null : d;
+  },
+
+  /** Date hoặc chuỗi → 'YYYY-MM-DD' (dùng cho input type=date và lưu SQL) */
+  iso(d) {
+    if (!d) return '';
+    if (typeof d === 'string') return d.slice(0, 10);
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  },
+
+  daysLeft(deadline) {
+    if (!deadline) return null;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const dl = new Date(deadline); dl.setHours(0, 0, 0, 0);
+    return Math.round((dl - today) / 86400000);
+  },
+
+  /** Trạng thái theo đúng công thức cột "Trạng thái" của sheet */
+  calcStatus(t) {
+    if (t.done || t.progress >= 1) return 'Hoàn thành';
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    if (t.start && t.start > today) return 'Lên lịch';
+    if (!t.deadline) return 'Thường xuyên';
+    const dl = new Date(t.deadline); dl.setHours(t.dlHour, 0, 0, 0);
+    return dl >= new Date() ? 'Mở' : 'Trễ';
+  },
+
+  /** Cột "Ngày còn lại" của sheet: Quá hạn / Trễ 2h / Còn 3h / 5 ngày */
+  remaining(t) {
+    if (t.status === 'Hoàn thành' || !t.deadline) return '';
+    const now = new Date(), today = new Date(); today.setHours(0, 0, 0, 0);
+    const dl = new Date(t.deadline); dl.setHours(0, 0, 0, 0);
+    if (dl < today) return 'Quá hạn';
+    if (dl.getTime() === today.getTime()) return t.dlHour <= now.getHours() ? `Trễ ${now.getHours() - t.dlHour}h` : `Còn ${t.dlHour - now.getHours()}h`;
+    return Math.round((dl - today) / 86400000) + ' ngày';
+  },
+
+  /** Cột "Số ngày thực hiện": từ ngày bắt đầu đến ngày kết thúc (hoặc đến hôm nay nếu chưa có) */
+  workDays(t) {
+    if (!t.start) return '';
+    const a = new Date(t.start); a.setHours(0, 0, 0, 0);
+    const b = t.deadline ? new Date(t.deadline) : new Date(); b.setHours(0, 0, 0, 0);
+    return Math.round((b - a) / 86400000) + 1;
+  },
+
+  PRIORITY_NUM: { 'Rất cao': 4, 'Cao': 3, 'Thường': 2, 'Thấp': 1 },
+
+  /** Chuẩn hóa họ tên để so khớp (giống server: sheet.nameKey) */
+  nameKey: s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase(),
+
+  /** Ô dropdown sửa trực tiếp. Đã chọn: mỗi giá trị 1 màu riêng (CONFIG.TONES); chưa chọn: viền cam */
+  select(field, cur, list, disabled = false) {
+    const opts = list.slice(); if (cur && !opts.includes(cur)) opts.push(cur);
+    return `<select class="cell-select ${cur ? 'tone' : 'unset'}"${cur ? Utils.tone(field, cur) : ''} data-field="${field}" aria-label="${field}"${disabled ? ' disabled title="Chỉ người chủ trì sửa được"' : ''}><option value=""></option>` +
+      opts.map(o => `<option${o === cur ? ' selected' : ''}>${Utils.esc(o)}</option>`).join('') + '</select>';
+  },
+
+  /** Thuộc tính style màu cho giá trị của 1 danh mục (giá trị lạ → xám) */
+  tone(field, value) {
+    const t = (CONFIG.TONES[field] || {})[value];
+    return typeof t === 'number' ? ` style="--h:${Math.round(t)}"` : ' style="--h:0;--s:0%"';
+  },
+
+  /** Bỏ dấu + hạ chữ thường: so khớp gợi ý không phân biệt hoa/thường, có dấu hay không */
+  fold: s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim(),
+
+  /** Gợi ý khi gõ: hiện các mục BẮT ĐẦU bằng chữ đã gõ (không phân biệt hoa/thường). Vẫn cho gõ tự do. */
+  suggest(input, getList, onChange) {
+    const box = document.createElement('div'); box.className = 'suggest'; box.hidden = true; input.parentNode.appendChild(box);
+    input.autocomplete = 'off';
+    let items = [], on = -1;
+    const draw = () => { box.innerHTML = items.map((n, i) => `<div class="opt${i === on ? ' on' : ''}" data-i="${i}">${Utils.esc(n)}</div>`).join(''); box.hidden = !items.length; };
+    const pick = i => { input.value = items[i]; box.hidden = true; onChange && onChange(); };
+    input.addEventListener('input', () => {
+      const q = Utils.fold(input.value);
+      items = q ? getList().filter(n => Utils.fold(n).startsWith(q)).slice(0, 8) : []; on = -1; draw(); onChange && onChange();
+    });
+    input.addEventListener('keydown', e => {
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown') { on = Math.min(on + 1, items.length - 1); draw(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { on = Math.max(on - 1, 0); draw(); e.preventDefault(); }
+      else if (e.key === 'Enter' && on >= 0) { pick(on); e.preventDefault(); }
+      else if (e.key === 'Escape') { box.hidden = true; e.preventDefault(); }
+    });
+    box.addEventListener('mousedown', e => { const o = e.target.closest('.opt'); if (o) { e.preventDefault(); pick(+o.dataset.i); } });
+    input.addEventListener('blur', () => { box.hidden = true; });
+  },
+
+  /** Số dòng mỗi trang: 20 / 50 / 100, nhớ lựa chọn lần trước (mặc định 20) */
+  pageSize() { try { const n = +localStorage.getItem('pageSize'); return CONFIG.PAGE_SIZES.includes(n) ? n : 20; } catch { return 20; } },
+  setPageSize(n) { try { localStorage.setItem('pageSize', n); } catch { /* bỏ qua */ } },
+
+  /** Cắt trang: trả về {items, page, pages} */
+  paginate(arr, page, size) {
+    const pages = Math.max(1, Math.ceil(arr.length / size)), p = Math.min(Math.max(1, page || 1), pages);
+    return { items: arr.slice((p - 1) * size, p * size), page: p, pages };
+  },
+
+  /** Vẽ thanh phân trang « ‹ 1 2 3 … n › » vào thẻ <nav> (có nút về trang đầu / trang cuối) */
+  pager(nav, page, pages, go) {
+    if (pages <= 1) { nav.innerHTML = ''; return; }
+    const set = pages <= 7 ? Array.from({ length: pages }, (_, i) => i + 1)
+      : [...new Set([1, 2, page - 1, page, page + 1, pages - 1, pages])].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+    const btn = (p, label, aria, off) => `<button data-p="${p}" aria-label="${aria}"${off ? ' disabled' : ''}>${label}</button>`;
+    let html = btn(1, '«', 'Trang đầu', page === 1) + btn(page - 1, '‹', 'Trang trước', page === 1), prev = 0;
+    for (const n of set) {
+      if (n - prev > 1) html += '<span class="dots">…</span>';
+      html += `<button data-p="${n}"${n === page ? ' class="active" aria-current="page"' : ''}>${n}</button>`; prev = n;
+    }
+    nav.innerHTML = html + btn(page + 1, '›', 'Trang sau', page === pages) + btn(pages, '»', 'Trang cuối', page === pages);
+    nav.onclick = e => { const b = e.target.closest('button[data-p]'); if (b && !b.disabled) go(+b.dataset.p); };
+  },
+
+  count: (arr, fn) => arr.filter(fn).length,
+
+  groupBy(arr, fn) {
+    return arr.reduce((a, x) => { const k = fn(x) || 'Khác'; a[k] = (a[k] || 0) + 1; return a; }, {});
+  },
+
+  kpiCard(label, value, cls = '') {
+    return `<div class="kpi-card ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div></div>`;
+  },
+
+  /** Thông báo ngắn (xanh) ở giữa phía dưới, tự tắt sau vài giây */
+  toast(msg) {
+    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+    setTimeout(() => t.remove(), 4500);
+  },
+
+  showError(msg) {
+    const b = document.getElementById('errBanner');
+    b.textContent = msg; b.hidden = !msg;
+  }
+};
+
+/** Hộp thoại giữa màn hình thay cho confirm / alert / prompt của trình duyệt. Trả về Promise:
+ *  Dlg.confirm(msg) → true / false, Dlg.alert(msg) → khi đóng, Dlg.prompt(msg) → chuỗi đã nhập hoặc null nếu hủy.
+ *  opts: { title, ok, cancel, danger, placeholder, value }. Câu hỏi xóa / thu hồi / vô hiệu hóa... tự dùng nút đỏ */
+const Dlg = {
+  open(kind, msg, o = {}) {
+    return new Promise(resolve => {
+      const e = Utils.esc, d = document.createElement('dialog');
+      const danger = o.danger ?? (kind === 'confirm' && /^\s*(xóa|thu hồi|vô hiệu|rời|mời .* ra|đăng xuất|cấp lại)/i.test(msg));
+      const title = o.title || (kind === 'alert' ? 'Thông báo' : kind === 'prompt' ? 'Nhập thông tin' : 'Xác nhận');
+      const icon = kind === 'alert' ? 'fa-circle-info' : danger ? 'fa-triangle-exclamation' : kind === 'prompt' ? 'fa-pen' : 'fa-circle-question';
+      d.className = 'ui-dlg' + (danger ? ' danger' : '');
+      d.innerHTML = `<form method="dialog"><div class="ui-dlg-body"><span class="ui-dlg-ic"><i class="fa-solid ${icon}"></i></span>
+        <div class="ui-dlg-main"><h3>${e(title)}</h3><p>${e(msg)}</p>
+        ${kind === 'prompt' ? `<textarea rows="2" maxlength="500" placeholder="${e(o.placeholder || '')}">${e(o.value || '')}</textarea>` : ''}</div></div>
+        <div class="ui-dlg-acts">${kind === 'alert' ? '' : `<button type="button" class="btn ghost" data-no>${e(o.cancel || 'Hủy')}</button>`}
+        <button class="btn${danger ? ' danger' : ''}" data-yes>${e(o.ok || (kind === 'alert' ? 'Đóng' : 'Đồng ý'))}</button></div></form>`;
+      document.body.append(d);
+      let result = kind === 'confirm' ? false : kind === 'prompt' ? null : undefined;
+      const ta = d.querySelector('textarea');
+      d.querySelector('[data-no]')?.addEventListener('click', () => d.close());
+      d.querySelector('form').addEventListener('submit', () => { result = kind === 'confirm' ? true : kind === 'prompt' ? ta.value.trim() : undefined; });
+      if (ta) ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); d.querySelector('form').requestSubmit(); } });
+      d.addEventListener('close', () => { d.remove(); resolve(result); });
+      d.showModal();
+      (ta || d.querySelector('[data-yes]')).focus();
+    });
+  },
+  confirm(msg, o) { return this.open('confirm', msg, o); },
+  alert(msg, o) { return this.open('alert', msg, o); },
+  prompt(msg, o) { return this.open('prompt', msg, o); }
+};
+
+/** Ô chọn chức vụ (CONFIG.POSITIONS). cur không có trong danh sách (chức vụ gõ tay trước đây) → vẫn giữ làm một lựa chọn */
+Utils.positionOptions = cur => {
+  const e = Utils.esc, list = CONFIG.POSITIONS || [], std = list.find(x => x.toLowerCase() === String(cur || '').toLowerCase());
+  return `<option value="">— Chưa chọn —</option>${cur && !std ? `<option value="${e(cur)}" selected>${e(cur)} (chức vụ cũ)</option>` : ''}`
+    + list.map(x => `<option${x === std ? ' selected' : ''}>${e(x)}</option>`).join('');
+};

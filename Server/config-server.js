@@ -1,0 +1,71 @@
+// server/config-server.js — cấu hình của SERVER (mật khẩu admin, ID Google Sheet, cổng...)
+const path = require('path'), fs = require('fs');
+// Thư mục chứa DỮ LIỆU (data.db, accounts.db, mẫu biên bản, cấu hình riêng). Tách khỏi Server/ để chép/ghi đè code không ảnh hưởng dữ liệu; không đưa lên git.
+// Mặc định: thư mục Data/ nằm cạnh Server/ và Web/. Muốn đặt chỗ khác: biến môi trường DATA_DIR.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'Data');
+// Thông tin riêng (mã Google Sheet...) để trong Data/config.json, không ghi trong code: { "SHEET_ID": "...", "LEGACY_TASK_OWNER": "..." }
+const LOCAL = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8')); } catch { return {}; } })();
+module.exports = {
+  DATA_DIR,
+  TEMPLATES_DIR: path.join(DATA_DIR, 'templates'),   // mẫu biên bản .docx (có thông tin người bàn giao)
+
+  SHEET_ID: process.env.SHEET_ID || LOCAL.SHEET_ID || '',
+  // Nhiệm vụ: mỗi người một trang tính, TÊN TRANG TÍNH = HỌ VÀ TÊN tài khoản (không phân biệt hoa thường / khoảng trắng thừa).
+  // Server chỉ đọc các trang tính trùng tên một tài khoản đang hoạt động; mỗi tài khoản chỉ xem nhiệm vụ của trang tính mang tên mình.
+  // Chứng thư số KHÔNG đọc từ sheet nữa (lưu offline trong SQL).
+  LEGACY_TASK_OWNER: LOCAL.LEGACY_TASK_OWNER || '',   // nhiệm vụ đã có từ trước (sheet "Task Tracker" cũ) được gán cho trang tính này — MỘT lần khi nâng cấp
+
+  PORT: process.env.PORT || 3000,
+  HOST: process.env.HOST || '127.0.0.1',   // chỉ máy này truy cập được. Muốn cho máy khác trong mạng vào: đặt '0.0.0.0'
+  SYNC_MINUTES: 5,
+
+  // ===== Đăng nhập & tài khoản =====
+  // CSDL tài khoản (users, sessions, login_log) là file RIÊNG, nằm trong Data/ cạnh data.db. Đổi chỗ: biến môi trường ACCOUNTS_DB.
+  ACCOUNTS_DB: process.env.ACCOUNTS_DB || path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'Data'), 'accounts.db'),
+  // Phiên đăng nhập: dài tối đa SESSION_MAX_HOURS giờ kể từ lúc đăng nhập (đang thao tác trong SESSION_GRACE_MIN phút cuối thì gia hạn thêm
+  // SESSION_GRACE_MIN phút, một lần); không thao tác SESSION_IDLE_MIN phút thì tự đăng xuất. Tự làm mới dữ liệu định kỳ không tính là thao tác.
+  SESSION_MAX_HOURS: +process.env.SESSION_MAX_HOURS || 3,
+  SESSION_GRACE_MIN: +process.env.SESSION_GRACE_MIN || 15,
+  SESSION_IDLE_MIN: +process.env.SESSION_IDLE_MIN || 60,
+  LOGIN_MAX_FAILS: 5,         // sai quá số lần này (cùng tên đăng nhập + cùng máy) trong LOGIN_WINDOW_MIN phút → tạm khóa đến hết cửa sổ đó
+  LOGIN_WINDOW_MIN: 15,
+  TRUST_PROXY: process.env.TRUST_PROXY === '1',   // =1 chỉ khi server nằm sau nginx/IIS...: lấy IP thật từ X-Forwarded-For, nhận biết HTTPS
+  // Quyền: admin = quản trị viên (toàn quyền + trang Quản trị); specialist = chuyên viên, dept_lead = lãnh đạo phòng, unit_lead = lãnh đạo đơn vị
+  // (hiện 3 quyền này như nhau: xem + thêm/sửa/xóa + import + xuất biên bản, không có quyền quản trị). Nhiệm vụ phân công (duty) quản lý ở trang Quản trị.
+  // Xem nhiệm vụ: admin = của mọi người (lọc theo phòng, cá nhân); lãnh đạo phòng / lãnh đạo đơn vị = mọi người cùng phòng (phòng do admin gán);
+  // chuyên viên = chỉ của mình. Chỉ người chủ trì (và admin) sửa được Ưu tiên / Danh mục / Reject. Họ tên tài khoản chỉ admin đổi.
+  // Mật khẩu thiết bị: mặc định hiện ******. Muốn xem/sửa mật khẩu, xuất biên bản, import phải nhập admin_key (admin cấp riêng cho từng tài khoản ở trang Quản trị).
+  // Key của tài khoản thường cố định (dùng lại được đến khi bị cấp lại/thu hồi); key của tài khoản admin chỉ dùng được MỘT lần.
+  KEY_UNLOCK_MIN: 15,         // nhập đúng admin_key → phiên đó được mở khóa trong số phút này
+  REQUEST_HOURS: [4, 24, 72, 168], // các mốc thời hạn khi xin quyền xem tạm thời một lĩnh vực (giờ)
+  POSITIONS: ['Giám đốc', 'Phó Giám đốc', 'Trưởng phòng', 'Phó Trưởng phòng', 'Chuyên viên', 'Kế toán', 'Chi cục trưởng', 'Phó Chi cục trưởng', 'Chánh Văn phòng', 'Phó Chánh Văn phòng'], // chức vụ chọn trong danh sách (giống POSITIONS ở Web/js/config-web.js)
+  PKG_DUTIES: ['KT', 'ĐT'],   // mã lĩnh vực được dùng trang Gói thầu (Kế toán, Đấu thầu); admin và lãnh đạo (phòng / đơn vị) luôn được
+  CTS_DUTY: 'CTS',            // mã lĩnh vực "Chứng thư số": chỉ admin và người phụ trách lĩnh vực này thấy các chức năng chứng thư số (luôn thấy mật khẩu thiết bị)
+  // Lĩnh vực (duty) nạp lần đầu nếu chưa có: [mã, tên]. Sau đó quản lý ở trang Quản trị → Lĩnh vực.
+  DUTY_SEED: [['CTS', 'Chứng thư số'], ['BMNN', 'Bí mật nhà nước'], ['NBS', 'Ninhbinh-S'], ['EPAY', 'Giao dịch điện tử'], ['IOC', 'IOC'], ['TiCu', 'Tỉnh cũ']],
+  // Gắn danh mục nhiệm vụ có sẵn vào lĩnh vực (chạy MỘT lần). Danh mục không có ở đây (PGĐ, QLNN, TH, GPY) là chung cho mọi lĩnh vực.
+  DEFAULT_FIELDS: ['PGĐ', 'QLNN', 'TH', 'GPY'],   // danh mục nhiệm vụ mặc định của MỌI lĩnh vực (bật cờ một lần; sau đó admin bật/tắt ở trang Danh mục nhiệm vụ)
+  DEPARTMENT_SEED: 'Phòng Chuyển đổi số',
+  // Tên viết tắt của phòng (hiện ở thanh bên, trên dòng "Sở Khoa học và Công nghệ"): điền MỘT lần khi thêm cột, theo tên phòng; sau đó sửa ở Quản trị → Phòng
+  DEPARTMENT_SHORT_SEED: { 'Văn phòng Sở': 'VĂN PHÒNG', 'Phòng Khoa Học': 'KHOA HỌC NB', 'Phòng Chuyển đổi số': 'CHUYỂN ĐỔI SỐ NB',
+    'Phòng Kế hoạch - Tài chính': 'KH-TC', 'Phòng Công nghệ - Chuyên ngành': 'CN-CN', 'Phòng Đổi mới sáng tạo': 'ĐMST NB',
+    'Phòng Hạ tầng Khoa học công nghệ - Thông tin': 'HẠ TẦNG NB', 'Chi cục Tiêu chuẩn, Đo lường và Chất lượng': 'CHI CỤC TĐC',
+    'Trung tâm Khoa học công nghệ, Đổi mới sáng tạo và Chuyển đổi số': 'TT KĐC' },   // phòng nạp lần đầu; các lĩnh vực chưa thuộc phòng nào được gán vào đây (một lần)
+  FIELD_DUTY_SEED: { CKS: 'CTS', CKSTT: 'CTS', MKTB: 'CTS', CKSCC: 'CTS', PhD: 'CTS', BMNN: 'BMNN', 'NB-S': 'NBS', EPAY: 'EPAY', IOC: 'IOC', HNM: 'TiCu' },
+
+  // Mốc snapshot: nhiệm vụ có "Bắt đầu" từ mốc này trở về trước → Ưu tiên, Lĩnh vực, Reject lấy từ sheet MỘT LẦN (lần đầu nhiệm vụ vào DB).
+  // Sau mốc: để trống, nhập trên web. Từ đó 3 trường này chỉ do web ghi, đồng bộ không bao giờ ghi đè.
+  SNAPSHOT_UNTIL: '2026-10-24',
+  PRIORITIES: ['Rất cao', 'Cao', 'Thường', 'Thấp'],
+  // Danh mục lĩnh vực nạp lần đầu (sau đó quản lý trên web, trang "Danh mục nhiệm vụ"): [mã, tên, mô tả]
+  FIELDS_SEED: [
+    ['CKS', 'Chữ ký số', ''], ['CKSTT', 'Chữ ký số thủ tục', ''], ['BMNN', 'Bí mật nhà nước', ''], ['MKTB', 'Mở khóa thiết bị', ''],
+    ['HNM', 'Hà Nam', ''], ['PGĐ', 'Phó Giám đốc', ''], ['CKSCC', 'Chữ ký số Công cộng', ''], ['QLNN', 'Quản lý nhà nước', ''],
+    ['IOC', 'IOC', ''], ['NB-S', 'Ninhbinh-S', ''], ['TH', 'Tổng hợp', ''], ['PhD', 'Phê duyệt', ''],
+    ['EPAY', 'Giao dịch điện tử', ''], ['GPY', 'Góp ý', '']
+  ],
+
+  // Cột của trang tính nhiệm vụ (giống nhau ở mọi trang tính; 0-indexed: A=0)
+  COL: { STT: 0, TASK: 1, PRIORITY: 3, FIELD: 4, BASIS: 5, RESULT: 6, NOTE: 7,
+         REJECT: 8, DONE: 9, PROGRESS: 10, START: 12, DEADLINE: 13, DEADLINE_HOUR: 14 }
+};

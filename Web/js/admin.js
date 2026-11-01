@@ -1,0 +1,370 @@
+// js/admin.js — trang "Quản trị hệ thống" (admin.html): tài khoản, admin_key, phiên đăng nhập, nhật ký, hệ thống
+const AUDIT_NAMES = {
+  key_unlock: 'Mở khóa admin_key', key_fail: 'Nhập sai admin_key', key_issue: 'Cấp admin_key', key_revoke: 'Thu hồi admin_key',
+  duty_request: 'Xin quyền xem lĩnh vực', duty_approve: 'Duyệt quyền xem lĩnh vực', duty_reject: 'Từ chối quyền xem lĩnh vực',
+  duty_revoke: 'Thu hồi quyền xem lĩnh vực', duty_cancel: 'Hủy / thôi xem lĩnh vực',
+  minutes_export: 'Xuất biên bản', cts_import: 'Import chứng thư', cts_password: 'Đặt/sửa mật khẩu thiết bị',
+  user_create: 'Tạo tài khoản', user_update: 'Sửa tài khoản', user_delete: 'Xóa tài khoản', user_reset_password: 'Cấp lại mật khẩu',
+  user_logout: 'Đăng xuất mọi nơi', user_unlock: 'Gỡ khóa đăng nhập', session_close: 'Đóng phiên', sync_tasks: 'Đồng bộ Task Tracker', backup: 'Sao lưu CSDL',
+  duty_create: 'Thêm lĩnh vực', duty_update: 'Sửa lĩnh vực', duty_delete: 'Xóa lĩnh vực',
+  department_create: 'Thêm phòng', department_update: 'Đổi tên phòng', department_delete: 'Xóa phòng'
+};
+const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu', no_user: 'Không có tài khoản', inactive: 'Tài khoản bị vô hiệu', locked: 'Bị chặn do sai nhiều lần',
+  pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key' };
+/** Thứ tự trong danh sách tài khoản: lãnh đạo Sở → trưởng phòng → phó trưởng phòng → chuyên viên (chức vụ trống: theo quyền) */
+const POSITION_RANK = { 'giám đốc': 0, 'phó giám đốc': 1, 'trưởng phòng': 2, 'chi cục trưởng': 2, 'phó trưởng phòng': 3, 'phó chi cục trưởng': 3, 'chánh văn phòng': 2, 'phó chánh văn phòng': 3, 'chuyên viên': 4, 'kế toán': 4 };
+const ROLE_RANK = { unit_lead: 1, dept_lead: 2, admin: 4, specialist: 4 };
+const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
+
+window.PageInit = api => {
+  const $ = id => document.getElementById(id), e = Utils.esc, dlg = $('admDialog');
+  const S = { users: [], duties: [], departments: [], sessions: [], logins: [], audit: [], tab: 'users', loaded: {} };
+  const meId = () => Account.user && Account.user.id;
+  const fold = s => Utils.fold ? Utils.fold(s) : String(s || '').toLowerCase();
+  const fail = err => Utils.showError(err.message);
+  const roleBadge = r => `<span class="badge ${{ admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info' }[r] || 's-ok'}">${e(ROLE_NAMES[r] || r)}</span>`;
+  const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
+  const userCell = u => { const a = Account.avatar({ ...u, fullName: u.fullName || u.full_name }, 34).outerHTML;
+    return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
+
+  // ===== Tabs =====
+  const LOADERS = { users: loadUsers, duties: loadUsers, keys: loadUsers, sessions: loadSessions, logins: loadLogins, audit: loadAudit, system: loadSystem };
+  const show = tab => {
+    S.tab = tab;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    tabSel.value = tab;
+    document.querySelectorAll('.tab-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+    history.replaceState(null, '', '#' + tab);
+    LOADERS[tab]().catch(fail);
+  };
+  // Điện thoại: hàng thẻ gom thành một ô chọn (tên + số đếm lấy theo nút thẻ, tự cập nhật khi số đếm đổi)
+  const tabsNav = document.querySelector('.tabs'), tabSel = document.createElement('select');
+  tabSel.className = 'tab-select'; tabSel.setAttribute('aria-label', 'Chọn chức năng quản trị');
+  const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
+  tabsNav.after(tabSel); syncTabSel();
+  new MutationObserver(syncTabSel).observe(tabsNav, { subtree: true, childList: true, characterData: true });
+  tabSel.addEventListener('change', () => show(tabSel.value));
+  document.querySelector('.tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+  $('btnRefresh').addEventListener('click', () => LOADERS[S.tab]().catch(fail));
+
+  // ===== Tài khoản =====
+  S.openGroups = new Set((() => { try { return JSON.parse(localStorage.getItem('admin:openGroups') || '["admin"]'); } catch { return ['admin']; } })());
+  async function loadUsers() {
+    [S.users, S.duties, S.departments] = await Promise.all([api.req('GET', '/api/admin/users'), api.req('GET', '/api/admin/duties'), api.req('GET', '/api/admin/departments')]);
+    $('cUsers').textContent = S.users.length; $('cKeys').textContent = S.users.filter(u => u.hasKey && u.role !== 'admin').length; $('cDuties').textContent = S.duties.length;
+    const sel = $('uDuty'), cur = sel.value; sel.length = 1;
+    S.duties.forEach(d => sel.add(new Option(`${d.code} — ${d.name}`, d.id))); sel.value = cur;
+    renderUsers(); renderDuties(); renderDepartments(); renderKeys(); Utils.showError('');
+  }
+  function renderUsers() {
+    const q = fold($('uSearch').value.trim()), r = $('uRole').value, st = $('uState').value, du = +$('uDuty').value;
+    const list = S.users.filter(u => (!q || fold([u.username, u.fullName, u.email, u.phone, u.position, u.department, u.departmentName, ...u.duties.map(d => d.code + ' ' + d.name)].join(' ')).includes(q))
+      && (!r || u.role === r) && (!st || String(+u.active) === st) && (!du || u.duties.some(d => d.id === du)));
+    // Nhóm theo phòng: lãnh đạo Sở (lãnh đạo đơn vị, Giám đốc / Phó Giám đốc) vào nhóm Sở; trong nhóm: lãnh đạo trên, chuyên viên dưới
+    const posRank = u => POSITION_RANK[String(u.position || '').trim().toLowerCase()] ?? ROLE_RANK[u.role] ?? 5;
+    const isSo = u => u.role === 'unit_lead' || posRank(u) <= 1;
+    // Quản trị viên luôn là nhóm riêng trên cùng, dù được gán vào phòng nào
+    const groupOf = u => u.role === 'admin' ? 'admin' : isSo(u) ? 'so' : u.departmentId || 'none';
+    const groups = [{ key: 'admin', name: 'Quản trị viên', icon: 'fa-user-shield' }, { key: 'so', name: CONFIG.ORG_NAME, icon: 'fa-landmark' },
+      ...S.departments.map(d => ({ key: d.id, name: d.name, icon: 'fa-building' })), { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
+      .map(g => ({ ...g, users: list.filter(u => groupOf(u) === g.key)
+        .sort((a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi')) }))
+      .filter(g => g.users.length);
+    // Nhóm thu gọn mặc định (nhớ nhóm đang mở); đang tìm / lọc thì mở hết để thấy kết quả
+    const filtering = !!(q || r || st || du), open = g => filtering || S.openGroups.has(String(g.key));
+    $('uTable').querySelector('tbody').innerHTML = groups.map(g => `<tr class="grp-row${open(g) ? ' open' : ''}" data-grp="${g.key}"><td colspan="9">
+        <i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid ${g.icon}"></i> ${e(g.name)} <span class="grp-n">${g.users.length}</span></td></tr>`
+      + (open(g) ? g.users.map(u => `<tr data-id="${u.id}">
+      <td>${userCell(u)}</td>
+      <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
+      <td>${e(u.position) || ''}${u.departmentName ? `<br><b>${e(u.departmentName)}</b>` : isSo(u) ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
+      <td>${roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
+      <td>${u.active ? '<span class="badge s-ok">Hoạt động</span>' : '<span class="badge s-bad">Vô hiệu hóa</span>'}
+        ${u.mustChange ? '<br><small class="muted-s">Chờ đổi mật khẩu</small>' : ''}${u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
+      <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
+      <td><div class="row-actions">
+        <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
+        <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
+        ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
+        <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
+        <button type="button" class="icon-act danger" data-act="del" title="Xóa tài khoản"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>
+      </div></td></tr>`).join('') : '')).join('') || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
+  }
+  ['uSearch', 'uRole', 'uState', 'uDuty'].forEach(id => $(id).addEventListener('input', renderUsers));
+
+  const openDialog = (html, onSubmit) => {
+    dlg.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>${html}`;
+    dlg.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => dlg.close(); });
+    const f = dlg.querySelector('form');
+    if (f && onSubmit) f.onsubmit = async ev => {
+      ev.preventDefault(); const b = f.querySelector('button:not([type=button])'); if (b) b.disabled = true;
+      const d = Object.fromEntries(new FormData(f)); delete d.duty;   // ô tick lĩnh vực: gom thành mảng id
+      if (f.querySelector('[name="duty"]')) d.duties = [...f.querySelectorAll('[name="duty"]:checked')].map(x => +x.value);
+      try { await onSubmit(d, f); } catch (err) { Dlg.alert(err.message); }
+      if (b) b.disabled = false;
+    };
+    dlg.showModal();
+    // Form tài khoản: chỉ hiện lĩnh vực của phòng đang chọn + lĩnh vực chung của Sở (lĩnh vực đã tick của phòng khác vẫn hiện để bỏ tick)
+    const dep = f && f.querySelector('select[name="department_id"]');
+    if (dep && f.querySelector('.user-duties')) {
+      const sync = () => f.querySelectorAll('.user-duties label[data-dept]').forEach(l => {
+        const mineDept = l.dataset.dept === '' || l.dataset.dept === dep.value, on = l.querySelector('input').checked;
+        l.hidden = !mineDept && !on; l.classList.toggle('other', !mineDept && on);
+      });
+      dep.addEventListener('change', sync); f.querySelector('.user-duties').addEventListener('change', sync); sync();
+    }
+  };
+  /** Hiện bí mật (mật khẩu tạm / admin_key) MỘT lần, có nút sao chép */
+  const showSecret = (title, intro, secret, outro) => {
+    openDialog(`<h3>${title}</h3><p class="note">${intro}</p><div class="secret" id="secretVal"></div><p class="note">${outro}</p>
+      <div class="form-actions"><button type="button" class="btn ghost" id="secretCopy"><i class="fa-solid fa-copy"></i> Sao chép</button><button type="button" class="btn" data-close>Đã lưu lại, đóng</button></div>`);
+    $('secretVal').textContent = secret;
+    $('secretCopy').onclick = async () => { try { await navigator.clipboard.writeText(secret); Utils.toast('Đã sao chép'); } catch { getSelection().selectAllChildren($('secretVal')); } };
+  };
+  const userForm = u => {
+    const roles = Object.entries(ROLE_NAMES).map(([k, v]) => `<option value="${k}"${(u ? u.role : 'specialist') === k ? ' selected' : ''}>${v}</option>`).join('');
+    const mine = new Set(u ? u.duties.map(d => d.id) : []);
+    const duties = S.duties.length ? S.duties.map(d => `<label class="chk" title="${e(d.description)}" data-dept="${d.shared ? '' : d.department_id}"><input type="checkbox" name="duty" value="${d.id}"${mine.has(d.id) ? ' checked' : ''}>
+      <b>${e(d.code)}</b> ${e(d.name)}${d.shared ? ' <small class="badge s-ok">Sở</small>' : ''}</label>`).join('') : '<span class="muted-s">Chưa có lĩnh vực nào — thêm ở tab "Lĩnh vực".</span>';
+    return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
+      <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
+      ${PROFILE_FORM.map(([k, l]) => k === 'position' ? `<label>${l}<select name="position">${Utils.positionOptions(u ? u.position : '')}</select></label>`
+        : `<label>${l}<input name="${k}" value="${e(u ? u[k] : '')}"${k === 'email' ? ' type="email"' : ''}></label>`).join('')}
+      <label>Thuộc phòng<select name="department_id"><option value="">— Chưa thuộc phòng —</option>${S.departments.map(x => `<option value="${x.id}"${u && u.departmentId === x.id ? ' selected' : ''}>${e(x.name)}</option>`).join('')}</select></label>
+      <label>Quyền<select name="role"${u && u.id === meId() ? ' disabled title="Không tự đổi quyền của mình"' : ''}>${roles}</select></label>
+      <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Sở)</small></legend>${duties}</fieldset></div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> ${u ? 'Đổi quyền có hiệu lực ngay.' : 'Mật khẩu tạm tự sinh, hiện một lần sau khi tạo. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.'}
+        Quản trị viên: toàn quyền + trang Quản trị, xem nhiệm vụ của mọi người • Lãnh đạo phòng, Lãnh đạo đơn vị: xem nhiệm vụ của mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình.
+        Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Không có quyền quản trị ngoài Quản trị viên.</p>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${u ? 'Lưu' : 'Tạo tài khoản'}</button></div></form>`;
+  };
+  $('uAdd').addEventListener('click', () => openDialog(userForm(null), async d => {
+    const r = await api.req('POST', '/api/admin/users', d);
+    await loadUsers();
+    showSecret('Đã tạo tài khoản', `Tài khoản <b>${e(r.user.username)}</b> (${e(ROLE_NAMES[r.user.role])}). Mật khẩu tạm:`, r.tempPassword,
+      'Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần.');
+  }));
+
+  const userAct = async (act, u) => {
+    const base = '/api/admin/users/' + u.id;
+    if (act === 'edit') return openDialog(userForm(u), async d => {
+      await api.req('PATCH', base, d); dlg.close(); await loadUsers(); Utils.toast('Đã lưu tài khoản ' + u.username);
+      if (u.id === meId()) Account.refresh(); // tự đổi phòng của mình → thanh bên đổi theo
+    });
+    if (act === 'reset') {
+      if (!await Dlg.confirm(`Cấp lại mật khẩu tạm cho "${u.username}"?\nTài khoản sẽ bị đăng xuất mọi nơi và phải đổi mật khẩu khi đăng nhập lại.`)) return;
+      const r = await api.req('POST', base + '/reset-password');
+      await loadUsers();
+      return showSecret('Đã cấp lại mật khẩu', `Mật khẩu tạm mới của <b>${e(u.username)}</b>:`, r.tempPassword, 'Mật khẩu này chỉ hiện một lần.');
+    }
+    if (act === 'logout') {
+      if (!await Dlg.confirm(`Đăng xuất "${u.username}" khỏi mọi thiết bị?`)) return;
+      const r = await api.req('POST', base + '/logout'); Utils.toast(`Đã đóng ${r.closed} phiên`);
+      if (u.id === meId()) return api.logout();
+    }
+    if (act === 'unlock') { await api.req('POST', base + '/unlock'); Utils.toast('Đã gỡ khóa ' + u.username); }
+    if (act === 'toggle') {
+      if (u.active && !await Dlg.confirm(`Vô hiệu hóa "${u.username}"? Tài khoản bị đăng xuất ngay và không đăng nhập được nữa.`)) return;
+      await api.req('PATCH', base, { active: !u.active });
+    }
+    if (act === 'del') {
+      if (!await Dlg.confirm(`XÓA tài khoản "${u.username}" (${u.fullName})?\nThao tác này không hoàn tác được. Nếu chỉ muốn chặn đăng nhập, hãy dùng Vô hiệu hóa.`)) return;
+      await api.req('DELETE', base);
+    }
+    await loadUsers();
+  };
+  $('uTable').addEventListener('click', ev => {
+    const g = ev.target.closest('tr.grp-row');
+    if (g) { // bấm tiêu đề nhóm: mở / thu gọn
+      const k = g.dataset.grp; if (S.openGroups.has(k)) S.openGroups.delete(k); else S.openGroups.add(k);
+      try { localStorage.setItem('admin:openGroups', JSON.stringify([...S.openGroups])); } catch { /* bỏ qua */ }
+      return renderUsers();
+    }
+    const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+    userAct(b.dataset.act, S.users.find(u => u.id === +b.closest('tr').dataset.id)).catch(fail);
+  });
+
+  // ===== Lĩnh vực (duty) =====
+  function renderDuties() {
+    const q = fold($('dSearch').value.trim());
+    const list = S.duties.filter(d => !q || fold([d.code, d.name, d.description, d.department_name, ...d.fields.map(f => f.code + ' ' + f.name), ...d.users.map(u => u.full_name + ' ' + u.username)].join(' ')).includes(q));
+    $('dTable').querySelector('tbody').innerHTML = list.map(d => `<tr data-id="${d.id}">
+      <td><span class="badge duty">${e(d.code)}</span></td><td><b>${e(d.name)}</b>${d.description ? `<br><small class="muted-s">${e(d.description)}</small>` : ''}</td>
+      <td>${d.shared ? `<span class="badge s-ok" title="Phòng nào cũng thấy và chọn được">${e(CONFIG.ORG_NAME)} · mọi phòng</span>` : e(d.department_name)}</td>
+      <td>${d.fields.map(f => `<span class="badge tone"${Utils.tone('field', f.code)} title="${e(f.name)}">${e(f.code)}</span>`).join(' ')}
+        ${d.defaults.length ? `<span class="muted-s" title="Danh mục mặc định, lĩnh vực nào cũng có: ${e(d.defaults.map(f => f.code).join(', '))}">+ ${d.defaults.length} mặc định</span>` : ''}</td>
+      <td>${d.users.length ? d.users.map(u => `<span class="badge s-info" title="${e(u.username)}">${e(u.full_name || u.username)}</span>`).join(' ') : '<span class="muted-s">Chưa phân cho ai</span>'}</td>
+      <td class="actions"><button type="button" class="icon-act" data-dact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act danger" data-dact="del" title="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+      || `<tr><td colspan="6" class="empty">${S.duties.length ? 'Không có lĩnh vực phù hợp' : 'Chưa có lĩnh vực nào — bấm "Thêm lĩnh vực"'}</td></tr>`;
+  }
+  $('dSearch').addEventListener('input', renderDuties);
+  const dutyForm = async d => {
+    let fields; try { fields = await api.req('GET', '/api/fields'); } catch (err) { return fail(err); } // admin thấy mọi danh mục
+    const mine = new Set(d ? d.fields.map(f => f.id) : []);
+    const deps = `<option value=""${d && d.shared ? ' selected' : ''}>${e(CONFIG.ORG_NAME)} — dùng chung cho mọi phòng</option>` +
+      S.departments.map(x => `<option value="${x.id}"${(d ? d.department_id : S.departments[0] && S.departments[0].id) === x.id ? ' selected' : ''}>${e(x.name)}</option>`).join('');
+    const picks = fields.map(f => {
+      if (f.is_default) return `<label class="chk" title="${e(f.name)} • danh mục mặc định, lĩnh vực nào cũng có"><input type="checkbox" checked disabled>
+        <span class="badge tone"${Utils.tone('field', f.code)}>${e(f.code)}</span> ${e(f.name)} <small class="muted-s">(mặc định)</small></label>`;
+      const other = (f.duties || []).filter(x => !d || x.id !== d.id).map(x => x.code);
+      return `<label class="chk" title="${e(f.name)}${other.length ? ' • cũng thuộc: ' + e(other.join(', ')) : ''}"><input type="checkbox" name="field" value="${f.id}"${mine.has(f.id) ? ' checked' : ''}>
+        <span class="badge tone"${Utils.tone('field', f.code)}>${e(f.code)}</span> ${e(f.name)}</label>`;
+    }).join('') || '<span class="muted-s">Chưa có danh mục nhiệm vụ nào.</span>';
+    openDialog(`<form><h3>${d ? 'Sửa lĩnh vực ' + e(d.code) : 'Thêm lĩnh vực'}</h3><div class="form-grid">
+      <label>Mã lĩnh vực *<input name="code" value="${e(d ? d.code : '')}" maxlength="30" required placeholder="VD: CTS"></label>
+      <label>Tên lĩnh vực *<input name="name" value="${e(d ? d.name : '')}" maxlength="120" required placeholder="VD: Chứng thư số"></label>
+      <label class="wide">Thuộc<select name="department_id">${deps}</select>
+        <small class="muted-s">Chọn ${e(CONFIG.ORG_NAME)} cho lĩnh vực phòng nào cũng có (VD: Đấu thầu): mọi phòng đều thấy và phân được cho người của mình.</small></label>
+      <label class="wide">Mô tả<textarea name="description" rows="2" maxlength="500">${e(d ? d.description : '')}</textarea></label>
+      <fieldset class="wide duty-pick field-pick"><legend>Danh mục nhiệm vụ của lĩnh vực <a href="#" data-all>tick hết</a> · <a href="#" data-none>bỏ hết</a></legend>${picks}</fieldset></div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Người phụ trách lĩnh vực này sẽ thấy và chọn được các danh mục được tick. Một danh mục có thể thuộc nhiều lĩnh vực (rê chuột để xem).</p>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${d ? 'Lưu' : 'Thêm'}</button></div></form>`, async (v, f) => {
+      delete v.field; v.field_ids = [...f.querySelectorAll('[name="field"]:checked')].map(x => +x.value);
+      await api.req(d ? 'PATCH' : 'POST', '/api/admin/duties' + (d ? '/' + d.id : ''), v);
+      dlg.close(); await loadUsers(); Utils.toast(d ? 'Đã lưu lĩnh vực' : 'Đã thêm lĩnh vực');
+    });
+    const tick = on => ev => { ev.preventDefault(); dlg.querySelectorAll('[name="field"]').forEach(x => { x.checked = on; }); };
+    dlg.querySelector('[data-all]').onclick = tick(true); dlg.querySelector('[data-none]').onclick = tick(false);
+  };
+  $('dAdd').addEventListener('click', () => dutyForm(null));
+
+  // ===== Phòng =====
+  function renderDepartments() {
+    $('pTable').querySelector('tbody').innerHTML = S.departments.map(x => `<tr data-id="${x.id}"><td><b>${e(x.name)}</b></td><td>${x.short_name ? `<span class="badge s-info">${e(x.short_name)}</span>` : '<span class="muted-s">—</span>'}</td><td class="c">${x.duties}</td><td class="c">${x.users}</td>
+      <td class="actions"><button type="button" class="icon-act" data-pact="up" title="Lên trên"${x === S.departments[0] ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
+        <button type="button" class="icon-act" data-pact="down" title="Xuống dưới"${x === S.departments.at(-1) ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>
+        <button type="button" class="icon-act" data-pact="edit" title="Đổi tên"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act danger" data-pact="del" title="Xóa"${x.duties || x.users ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+      || '<tr><td colspan="5" class="empty">Chưa có phòng nào</td></tr>';
+  }
+  const depForm = x => openDialog(`<form><h3>${x ? 'Sửa phòng' : 'Thêm phòng'}</h3><div class="form-grid">
+      <label class="wide">Tên phòng *<input name="name" value="${e(x ? x.name : '')}" maxlength="150" required placeholder="VD: Phòng Chuyển đổi số"></label>
+      <label class="wide">Tên viết tắt (hiện ở thanh bên)<input name="short_name" value="${e(x ? x.short_name : '')}" maxlength="40" placeholder="VD: CHUYỂN ĐỔI SỐ NB">
+        <small class="muted-s">Người thuộc phòng này thấy tên này ở góc trên bên trái, trên dòng "${e(CONFIG.ORG_NAME)}". Để trống thì hiện tên phòng.</small></label></div>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${x ? 'Lưu' : 'Thêm'}</button></div></form>`, async v => {
+    await api.req(x ? 'PATCH' : 'POST', '/api/admin/departments' + (x ? '/' + x.id : ''), v);
+    dlg.close(); await loadUsers(); Account.refresh(); // tên viết tắt phòng của mình đổi → thanh bên đổi theo
+  });
+  $('pAdd').addEventListener('click', () => depForm(null));
+  $('pTable').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-pact]'); if (!b || b.disabled) return;
+    const x = S.departments.find(r => r.id === +b.closest('tr').dataset.id);
+    if (b.dataset.pact === 'edit') return depForm(x);
+    if (b.dataset.pact === 'up' || b.dataset.pact === 'down') { try { await api.req('PATCH', '/api/admin/departments/' + x.id, { move: b.dataset.pact }); await loadUsers(); } catch (err) { fail(err); } return; }
+    if (!await Dlg.confirm(`Xóa phòng "${x.name}"?`)) return;
+    try { await api.req('DELETE', '/api/admin/departments/' + x.id); await loadUsers(); } catch (err) { fail(err); }
+  });
+  $('dTable').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-dact]'); if (!b) return;
+    const d = S.duties.find(x => x.id === +b.closest('tr').dataset.id);
+    if (b.dataset.dact === 'edit') return dutyForm(d);
+    if (!await Dlg.confirm(`Xóa lĩnh vực "${d.code} — ${d.name}"?` + (d.users.length ? `\n${d.users.length} tài khoản đang phụ trách lĩnh vực này sẽ bị gỡ.` : ''))) return;
+    try { await api.req('DELETE', '/api/admin/duties/' + d.id); await loadUsers(); } catch (err) { fail(err); }
+  });
+
+  // ===== admin_key =====
+  function renderKeys() {
+    $('kTable').querySelector('tbody').innerHTML = S.users.filter(u => u.role !== 'admin').map(u => `<tr data-id="${u.id}"${u.active ? '' : ' style="opacity:.55"'}>
+      <td>${userCell(u)}</td><td>${roleBadge(u.role)}</td>
+      <td>${u.hasKey ? '<span class="badge s-ok"><i class="fa-solid fa-check"></i> Chưa dùng</span>'
+        : u.keyUsedAt ? '<span class="badge s-info">Đã dùng</span>' : '<span class="badge s-warn">Chưa cấp</span>'}</td>
+      <td>${u.keyAt ? Fmt.time(u.keyAt) : '—'}</td><td>${e(u.keyBy) || '—'}</td><td>${u.keyUsedAt ? Fmt.time(u.keyUsedAt) : '—'}</td>
+      <td><div class="row-actions">
+        <button type="button" class="btn small" data-key="issue"><i class="fa-solid fa-key"></i> ${u.hasKey ? 'Cấp lại' : 'Cấp key'}</button>
+        ${u.hasKey ? '<button type="button" class="btn ghost small" data-key="revoke">Thu hồi</button>' : ''}</div></td></tr>`).join('')
+      || '<tr><td colspan="7" class="empty">Chưa có tài khoản</td></tr>';
+  }
+  $('kTable').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-key]'); if (!b) return;
+    const u = S.users.find(x => x.id === +b.closest('tr').dataset.id), url = `/api/admin/users/${u.id}/key`;
+    try {
+      if (b.dataset.key === 'revoke') {
+        if (!await Dlg.confirm(`Thu hồi admin_key của "${u.username}"? Tài khoản này sẽ không xem được mật khẩu thiết bị nữa.`)) return;
+        await api.req('DELETE', url); await loadUsers(); return Utils.toast('Đã thu hồi admin_key của ' + u.username);
+      }
+      if (u.hasKey && !await Dlg.confirm(`Cấp lại admin_key cho "${u.username}"? Key cũ mất hiệu lực ngay.`)) return;
+      const r = await api.req('POST', url);
+      await loadUsers();
+      if (u.id === meId()) KeyGate.sync(0); // key của chính mình đổi → phiên này khóa lại
+      showSecret('admin_key mới', `admin_key <b>dùng một lần</b> của <b>${e(u.username)}</b> (${e(u.fullName)}):`, r.key,
+        'Key chỉ mở khóa được <b>một lần</b>, dùng xong là hết hiệu lực. Key chỉ hiện ở đây một lần — máy chủ chỉ lưu bản băm.');
+    } catch (err) { fail(err); }
+  });
+
+  // ===== Phiên đăng nhập =====
+  async function loadSessions() {
+    S.sessions = await api.req('GET', '/api/admin/sessions'); $('cSess').textContent = S.sessions.length; renderSessions(); Utils.showError('');
+  }
+  function renderSessions() {
+    const q = fold($('sSearch').value.trim()), now = Date.now();
+    const list = S.sessions.filter(s => !q || fold([s.username, s.full_name, s.ip, s.user_agent].join(' ')).includes(q));
+    $('sTable').querySelector('tbody').innerHTML = list.map(s => `<tr data-id="${s.id}">
+      <td>${userCell(s)}</td><td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}</td>
+      <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td><td>${Fmt.time(s.expires_at)}</td>
+      <td>${s.unlock_until > now ? `<span class="badge s-warn"><i class="fa-solid fa-lock-open"></i> đến ${new Date(s.unlock_until).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>` : '<span class="muted-s">Khóa</span>'}</td>
+      <td>${s.current ? '' : '<button type="button" class="btn ghost small" data-close-s>Đóng phiên</button>'}</td></tr>`).join('')
+      || '<tr><td colspan="8" class="empty">Không có phiên phù hợp</td></tr>';
+  }
+  $('sSearch').addEventListener('input', renderSessions);
+  $('sTable').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-close-s]'); if (!b) return;
+    try { await api.req('DELETE', '/api/admin/sessions/' + b.closest('tr').dataset.id); await loadSessions(); } catch (err) { fail(err); }
+  });
+
+  // ===== Nhật ký đăng nhập =====
+  async function loadLogins() { S.logins = await api.req('GET', '/api/admin/login-log?limit=500'); renderLogins(); Utils.showError(''); }
+  function renderLogins() {
+    const q = fold($('lSearch').value.trim()), ok = $('lOk').value;
+    const list = S.logins.filter(l => (!q || fold(`${l.username} ${l.ip}`).includes(q)) && (!ok || String(l.ok) === ok));
+    $('lTable').querySelector('tbody').innerHTML = list.map(l => `<tr><td>${Fmt.time(l.at)}</td><td>${e(String(l.username || '').replace(/^key:/, ''))}</td><td>${e(l.ip)}</td>
+      <td>${l.ok === 1 ? '<span class="badge s-ok">Thành công</span>' : l.ok === -1 ? '<span class="badge s-bad">Bị chặn</span>' : '<span class="badge s-warn">Thất bại</span>'}</td>
+      <td>${e(LOGIN_REASONS[l.reason] || l.reason || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Không có bản ghi</td></tr>';
+  }
+  ['lSearch', 'lOk'].forEach(id => $(id).addEventListener('input', renderLogins));
+
+  // ===== Nhật ký hoạt động =====
+  async function loadAudit() {
+    S.audit = await api.req('GET', '/api/admin/audit?limit=1000');
+    const sel = $('aAction'), cur = sel.value; sel.length = 1;
+    [...new Set(S.audit.map(a => a.action))].forEach(a => sel.add(new Option(AUDIT_NAMES[a] || a, a))); sel.value = cur;
+    renderAudit(); Utils.showError('');
+  }
+  function renderAudit() {
+    const q = fold($('aSearch').value.trim()), act = $('aAction').value;
+    const list = S.audit.filter(a => (!q || fold(`${a.username} ${a.detail}`).includes(q)) && (!act || a.action === act));
+    $('aTable').querySelector('tbody').innerHTML = list.map(a => `<tr><td>${Fmt.time(a.at)}</td><td>${e(a.username || '—')}</td>
+      <td><span class="badge ${/fail|delete|revoke/.test(a.action) ? 's-bad' : /key|password/.test(a.action) ? 's-warn' : 's-info'}">${e(AUDIT_NAMES[a.action] || a.action)}</span></td>
+      <td>${e(a.detail || '')}</td><td>${e(a.ip || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Chưa có hoạt động nào</td></tr>';
+  }
+  ['aSearch', 'aAction'].forEach(id => $(id).addEventListener('input', renderAudit));
+
+  // ===== Hệ thống =====
+  const size = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+  async function loadSystem() {
+    const s = await api.req('GET', '/api/admin/system'), c = s.counts, cf = s.config;
+    $('sysStats').innerHTML = [['Tài khoản hoạt động', `${c.activeUsers}/${c.users}`], ['Quản trị viên', c.admins], ['Đã cấp admin_key', c.withKey], ['Phiên đang mở', c.sessions],
+      ['Chứng thư số', c.cts], ['Nhiệm vụ', c.tasks]].map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${e(v)}</div></div>`).join('');
+    const up = s.uptime, upText = `${Math.floor(up / 86400)} ngày ${Math.floor(up % 86400 / 3600)} giờ ${Math.floor(up % 3600 / 60)} phút`;
+    $('sysConfig').innerHTML = [['Địa chỉ', `${cf.host}:${cf.port}`], ['Thư mục dữ liệu', s.dataDir], ['Phiên đăng nhập', `tối đa ${cf.sessionMaxHours} giờ (đang thao tác thì gia hạn ${cf.sessionGraceMin} phút)`],
+      ['Tự đăng xuất', `sau ${cf.sessionIdleMin} phút không thao tác`], ['Chặn dò mật khẩu', `${cf.loginMaxFails} lần sai / ${cf.loginWindowMin} phút`], ['Mở khóa admin_key', cf.keyUnlockMin + ' phút'],
+      ['Đồng bộ sheet', `mỗi ${cf.syncMinutes} phút (mỗi tài khoản một trang tính mang họ tên mình)`], ['Node.js', s.node], ['Hệ điều hành', s.platform], ['Đã chạy', upText]]
+      .map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('');
+    $('sysSync').textContent = 'Lần gần nhất: ' + (s.tasksSyncedAt ? Fmt.time(Date.parse(s.tasksSyncedAt)) : 'chưa đồng bộ');
+    $('sysData').textContent = `Nhiệm vụ, chứng thư, danh mục • ${size(s.files.data)}`;
+    $('sysAcc').textContent = `Tài khoản, phiên, nhật ký (mật khẩu chỉ lưu dạng băm) • ${size(s.files.accounts)}`;
+    $('sysFields').textContent = `${c.fields} danh mục`; $('sysUnits').textContent = `${c.units} đơn vị`;
+    Utils.showError('');
+  }
+  $('sysSyncBtn').addEventListener('click', async ev => {
+    const b = ev.currentTarget; b.disabled = true;
+    try { const r = await api.req('POST', '/api/admin/sync'); Utils.toast(`Đã đồng bộ ${r.tasks} nhiệm vụ`); await loadSystem(); } catch (err) { fail(err); }
+    b.disabled = false;
+  });
+
+  window.addEventListener('account-ready', () => { if (S.users.length) { renderUsers(); renderKeys(); } }); // đánh dấu "bạn" khi đã biết tài khoản đang dùng
+  const start = location.hash.slice(1);
+  show(LOADERS[start] ? start : 'users');
+  if (start !== 'sessions') loadSessions().catch(() => {}); // để hiện số phiên trên tab
+};

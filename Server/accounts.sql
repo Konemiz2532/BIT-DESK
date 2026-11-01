@@ -1,0 +1,103 @@
+-- server/accounts.sql — cấu trúc CSDL TÀI KHOẢN (file riêng accounts.db trong thư mục Data/). Server tự chạy file này khi khởi động.
+-- Thời điểm dùng để tính toán (phiên, khóa đăng nhập) lưu dạng số mili-giây (epoch ms).
+
+-- Tài khoản. Mật khẩu KHÔNG lưu thẳng: chỉ lưu băm scrypt (kèm salt riêng) dạng "scrypt$N$r$p$salt$hash".
+-- role: admin = quản trị viên (toàn quyền + trang Quản trị) | specialist = chuyên viên | dept_lead = lãnh đạo phòng | unit_lead = lãnh đạo đơn vị.
+--       Hiện tại 3 quyền ngoài admin như nhau: xem + thêm/sửa/xóa, không có quyền quản trị. Chức năng theo lĩnh vực phụ trách: bảng duties / user_duties.
+CREATE TABLE IF NOT EXISTS users (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  username             TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email                TEXT UNIQUE COLLATE NOCASE,            -- có thể để trống (NULL); đăng nhập được bằng tên đăng nhập hoặc email
+  full_name            TEXT NOT NULL DEFAULT '',
+  password_hash        TEXT NOT NULL,
+  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('admin', 'specialist', 'dept_lead', 'unit_lead')),
+  active               INTEGER NOT NULL DEFAULT 1,            -- 0 = vô hiệu hóa (không đăng nhập được, phiên đang mở mất hiệu lực)
+  must_change_password INTEGER NOT NULL DEFAULT 0,            -- 1 = bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp
+  password_changed_at  INTEGER,
+  last_login_at        INTEGER,
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL
+);
+-- Các cột thêm sau (auth.js tự ALTER TABLE cho CSDL cũ): phone, position (chức vụ), department (phòng/đơn vị),
+-- avatar (ảnh đại diện dạng data:image/...;base64, đã thu nhỏ ở trình duyệt),
+-- admin_key_hash (SHA-256 của admin_key — khóa ngẫu nhiên quản trị viên cấp cho từng tài khoản để xem/sửa mật khẩu thiết bị, xuất biên bản),
+-- admin_key_at, admin_key_by (ai cấp), admin_key_used_at. Bảng sessions có thêm unlock_until: phiên đã nhập đúng admin_key đến thời điểm này.
+
+-- Phiên đăng nhập. Trình duyệt giữ mã ngẫu nhiên trong cookie HttpOnly; ở đây chỉ lưu băm SHA-256 của mã đó.
+CREATE TABLE IF NOT EXISTS sessions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  last_seen  INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  remember   INTEGER NOT NULL DEFAULT 0,
+  ip         TEXT,
+  user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- Nhật ký đăng nhập: vừa để tra cứu, vừa để chặn dò mật khẩu. ok: 1 = thành công, 0 = thất bại, -1 = bị chặn do thử quá nhiều
+CREATE TABLE IF NOT EXISTS login_log (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  at       INTEGER NOT NULL,
+  username TEXT,
+  ip       TEXT,
+  ok       INTEGER NOT NULL,
+  reason   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_login_log_at ON login_log(at);
+
+-- Nhật ký hoạt động: mở khóa admin_key, xuất biên bản, sửa mật khẩu thiết bị, thao tác quản trị tài khoản...
+CREATE TABLE IF NOT EXISTS audit_log (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  at       INTEGER NOT NULL,
+  user_id  INTEGER,
+  username TEXT,
+  action   TEXT NOT NULL,
+  detail   TEXT,
+  ip       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
+
+-- Lĩnh vực (duty): do quản trị viên quản lý; một người phụ trách được nhiều lĩnh vực.
+-- Mỗi chức năng gắn với lĩnh vực: tài khoản chỉ thấy các chức năng / danh mục nhiệm vụ thuộc lĩnh vực mình phụ trách.
+CREATE TABLE IF NOT EXISTS duties (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  code        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_duties (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  duty_id INTEGER NOT NULL REFERENCES duties(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, duty_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_duties_duty ON user_duties(duty_id);
+
+-- Phòng (đơn vị trực thuộc Sở): mỗi lĩnh vực thuộc một phòng (cột duties.department_id, auth.js tự ALTER); department_id NULL = thuộc Sở, mọi phòng dùng chung. Nạp lần đầu: Phòng Chuyển đổi số
+CREATE TABLE IF NOT EXISTS departments (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at INTEGER NOT NULL
+);
+
+-- Xin quyền XEM tạm thời một lĩnh vực mình không phụ trách (Server/requests.js): chỉ xem, không sửa; mật khẩu thiết bị vẫn cần admin_key.
+-- status: pending (chờ duyệt) | approved (hiệu lực đến expires_at) | rejected | cancelled (người xin hủy / tự kết thúc sớm) | revoked (người duyệt thu hồi)
+CREATE TABLE IF NOT EXISTS duty_requests (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  duty_id      INTEGER NOT NULL REFERENCES duties(id) ON DELETE CASCADE,
+  hours        INTEGER NOT NULL,
+  reason       TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  decided_at   INTEGER,
+  decided_by   INTEGER,
+  decided_name TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  expires_at   INTEGER,
+  ended_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_duty_requests_user ON duty_requests(user_id, status);

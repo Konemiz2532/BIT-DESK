@@ -1,0 +1,13 @@
+{
+  "name": "skhcn-quan-ly-cong-viec",
+  "version": "1.0.0",
+  "description": "Backend SQLite cho web Quản lý Công việc – SKHCN Ninh Bình",
+  "scripts": {
+    "start": "node server.js",
+    "check-sheet": "node check-sheet.js",
+    "import-cts": "node import-cts.js",
+    "users": "node users.js"
+  },
+  "engines": { "node": ">=18" },
+  "optionalDependencies": { "better-sqlite3": "^11.0.0" }
+}
