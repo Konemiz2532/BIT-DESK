@@ -3,13 +3,17 @@ const path = require('path'), fs = require('fs');
 // Thư mục chứa DỮ LIỆU (data.db, accounts.db, mẫu biên bản, cấu hình riêng). Tách khỏi Server/ để chép/ghi đè code không ảnh hưởng dữ liệu; không đưa lên git.
 // Mặc định: thư mục Data/ nằm cạnh Server/ và Web/. Muốn đặt chỗ khác: biến môi trường DATA_DIR.
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'Data');
-// Thông tin riêng (mã Google Sheet...) để trong Data/config.json, không ghi trong code: { "SHEET_ID": "...", "LEGACY_TASK_OWNER": "..." }
+// Thông tin riêng (mã Google Sheet...) để trong Data/config.json, không ghi trong code:
+// { "SHEET_ID": "...", "LEGACY_TASK_OWNER": "...", "SHEET_WRITE_URL": "<URL ứng dụng web Apps Script>", "SHEET_WRITE_TOKEN": "<mã bí mật>" }
 const LOCAL = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8')); } catch { return {}; } })();
 module.exports = {
   DATA_DIR,
   TEMPLATES_DIR: path.join(DATA_DIR, 'templates'),   // mẫu biên bản .docx (có thông tin người bàn giao)
 
   SHEET_ID: process.env.SHEET_ID || LOCAL.SHEET_ID || '',
+  // Ghi ngược Ưu tiên / Danh mục / Reject vào sheet qua Apps Script (Server/apps-script/Code.gs, Server/sheet-write.js). Để trống = tắt
+  SHEET_WRITE_URL: LOCAL.SHEET_WRITE_URL || '',
+  SHEET_WRITE_TOKEN: LOCAL.SHEET_WRITE_TOKEN || '',
   // Nhiệm vụ: mỗi người một trang tính, TÊN TRANG TÍNH = HỌ VÀ TÊN tài khoản (không phân biệt hoa thường / khoảng trắng thừa).
   // Server chỉ đọc các trang tính trùng tên một tài khoản đang hoạt động; mỗi tài khoản chỉ xem nhiệm vụ của trang tính mang tên mình.
   // Chứng thư số KHÔNG đọc từ sheet nữa (lưu offline trong SQL).

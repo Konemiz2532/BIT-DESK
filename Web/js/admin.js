@@ -1,6 +1,6 @@
 // js/admin.js — trang "Quản trị hệ thống" (admin.html): tài khoản, admin_key, phiên đăng nhập, nhật ký, hệ thống
 const AUDIT_NAMES = {
-  key_unlock: 'Mở khóa admin_key', key_fail: 'Nhập sai admin_key', key_issue: 'Cấp admin_key', key_revoke: 'Thu hồi admin_key',
+  key_unlock: 'Mở khóa admin_key', key_fail: 'Nhập sai admin_key', key_issue: 'Cấp admin_key', sheet_write_all: 'Ghi toàn bộ lên Google Sheet', key_revoke: 'Thu hồi admin_key',
   duty_request: 'Xin quyền xem lĩnh vực', duty_approve: 'Duyệt quyền xem lĩnh vực', duty_reject: 'Từ chối quyền xem lĩnh vực',
   duty_revoke: 'Thu hồi quyền xem lĩnh vực', duty_cancel: 'Hủy / thôi xem lĩnh vực',
   minutes_export: 'Xuất biên bản', cts_import: 'Import chứng thư', cts_password: 'Đặt/sửa mật khẩu thiết bị',
@@ -77,7 +77,7 @@ window.PageInit = api => {
       + (open(g) ? g.users.map(u => `<tr data-id="${u.id}">
       <td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
-      <td>${e(u.position) || ''}${u.departmentName ? `<br><b>${e(u.departmentName)}</b>` : isSo(u) ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
+      <td>${e(u.position) || ''}${u.departmentName ? `<br><b>${e(u.departmentName)}</b>` : isSo(u) || u.role === 'admin' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
       <td>${roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
       <td>${u.active ? '<span class="badge s-ok">Hoạt động</span>' : '<span class="badge s-bad">Vô hiệu hóa</span>'}
         ${u.mustChange ? '<br><small class="muted-s">Chờ đổi mật khẩu</small>' : ''}${u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
@@ -352,11 +352,26 @@ window.PageInit = api => {
       ['Đồng bộ sheet', `mỗi ${cf.syncMinutes} phút (mỗi tài khoản một trang tính mang họ tên mình)`], ['Node.js', s.node], ['Hệ điều hành', s.platform], ['Đã chạy', upText]]
       .map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('');
     $('sysSync').textContent = 'Lần gần nhất: ' + (s.tasksSyncedAt ? Fmt.time(Date.parse(s.tasksSyncedAt)) : 'chưa đồng bộ');
+    const w = s.sheetWrite; // ghi ngược lên Google Sheet qua Apps Script
+    $('sysWriteBtn').hidden = !w.enabled;
+    $('sysWrite').innerHTML = !w.enabled ? 'Đang tắt — điền SHEET_WRITE_URL và SHEET_WRITE_TOKEN trong Data/config.json (hướng dẫn trong Server/apps-script/Code.gs)'
+      : [`Ghi xong gần nhất: ${w.lastOkAt ? e(Fmt.time(Date.parse(w.lastOkAt))) : 'chưa có'}`, w.pending ? `đang chờ ghi ${w.pending} nhiệm vụ` : 'không còn gì chờ ghi',
+        w.failed ? `<span style="color:#c0392b">${w.failed} nhiệm vụ không khớp dòng trên sheet</span>` : '',
+        w.lastError && w.pending ? `<br><span style="color:#c0392b">Lỗi: ${e(w.lastError.replace(/^\S+ /, ''))}</span>` : '',
+        w.failedList.length ? '<br>' + w.failedList.slice(0, 8).map(x => `${e(x.owner)} • STT ${e(x.stt)}: ${e(x.last_error)}`).join('<br>') : '']
+        .filter(Boolean).join(' • ');
     $('sysData').textContent = `Nhiệm vụ, chứng thư, danh mục • ${size(s.files.data)}`;
     $('sysAcc').textContent = `Tài khoản, phiên, nhật ký (mật khẩu chỉ lưu dạng băm) • ${size(s.files.accounts)}`;
     $('sysFields').textContent = `${c.fields} danh mục`; $('sysUnits').textContent = `${c.units} đơn vị`;
     Utils.showError('');
   }
+  $('sysWriteBtn').addEventListener('click', async ev => {
+    const b = ev.currentTarget; // lấy trước khi await: sau đó currentTarget = null
+    if (!await Dlg.confirm('Ghi Ưu tiên, Danh mục và Reject của mọi nhiệm vụ lên Google Sheet (cột D, E, I)? Chỉ ghi vào dòng khớp đúng STT và nội dung nhiệm vụ.', { title: 'Ghi toàn bộ lên sheet', ok: 'Ghi' })) return;
+    b.disabled = true;
+    try { const r = await api.req('POST', '/api/admin/sheet-write'); Utils.toast(`Đã đưa ${r.queued} nhiệm vụ vào hàng đợi ghi lên sheet`); await loadSystem(); } catch (err) { fail(err); }
+    b.disabled = false;
+  });
   $('sysSyncBtn').addEventListener('click', async ev => {
     const b = ev.currentTarget; b.disabled = true;
     try { const r = await api.req('POST', '/api/admin/sync'); Utils.toast(`Đã đồng bộ ${r.tasks} nhiệm vụ`); await loadSystem(); } catch (err) { fail(err); }

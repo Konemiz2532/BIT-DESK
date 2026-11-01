@@ -35,7 +35,7 @@
     <div class="sidebar-bottom">
       <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
       <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
-      <div class="sidebar-footer">DB: SQLite</div>
+      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author">Konemiz2532</span></div>
     </div>
   </aside>
 
@@ -150,6 +150,7 @@
             <div>
               <div class="panel"><h2><i class="fa-solid fa-screwdriver-wrench"></i> Công cụ</h2>
                 <div class="key-box"><div class="grow"><b>Đồng bộ Task Tracker</b><div class="muted-s" id="sysSync"></div></div><button type="button" class="btn small" id="sysSyncBtn"><i class="fa-solid fa-rotate"></i> Đồng bộ ngay</button></div>
+                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Ghi Ưu tiên / Danh mục / Reject lên sheet</b><div class="muted-s" id="sysWrite"></div></div><button type="button" class="btn small" id="sysWriteBtn"><i class="fa-solid fa-upload"></i> Ghi toàn bộ</button></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu dữ liệu</b><div class="muted-s" id="sysData"></div></div><a class="btn small" href="/api/admin/backup/data"><i class="fa-solid fa-download"></i> data.db</a></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu tài khoản</b><div class="muted-s" id="sysAcc"></div></div><a class="btn small" href="/api/admin/backup/accounts"><i class="fa-solid fa-download"></i> accounts.db</a></div>
               </div>
@@ -165,7 +166,6 @@
     </main>
 
     <footer class="app-footer">
-      <div><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author">Konemiz2532</span></div>
       <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong>v8.15.3</strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
     </footer>
   </div>

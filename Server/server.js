@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
-const chat = require('./chat'), requests = require('./requests');
+const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write');
 
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -338,6 +338,7 @@ async function api(req, res, p) {
     const ks = Object.keys(set);
     if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
     db.prepare(`UPDATE tasks SET ${ks.map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
+    sheetWrite.enqueue(id); // ghi ngược lên Google Sheet (chạy nền, nếu đã cấu hình)
     return send(res, 200, db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
   }
 
@@ -410,7 +411,7 @@ http.createServer(async (req, res) => {
     if (!user) return send(res, 401, { error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', code: 'UNAUTHENTICATED' });
     if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
     req.user = user;
-    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks })) return;   // /api/admin/*: trang Quản trị
+    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite })) return;   // /api/admin/*: trang Quản trị
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await chat.handle(req, res, p, user, { readBody, send, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
@@ -425,4 +426,5 @@ http.createServer(async (req, res) => {
   try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
+  sheetWrite.start();
 })();

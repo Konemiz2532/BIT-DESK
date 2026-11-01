@@ -5,8 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const tracker = new TaskTracker(api), cts = new CTSManager(api);
   window.__tracker = tracker; window.__cts = cts; // debug
 
-  document.querySelector('.sidebar-footer').textContent = CONFIG.DEMO
-    ? 'Chế độ dữ liệu mẫu (mở bằng file, chưa có server)' : 'DB: SQLite • Nhiệm vụ đồng bộ từ Google Sheet';
+  if (CONFIG.DEMO) document.querySelector('.sidebar-footer').textContent = 'Chế độ dữ liệu mẫu (mở bằng file, chưa có server)'; // bình thường: dòng "Phát triển bởi" có sẵn trong HTML
   $('footerYear').textContent = new Date().getFullYear();
 
   const needTasks = $('kpiGrid') || $('taskTable') || $('soonTable');

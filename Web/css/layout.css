@@ -864,7 +864,7 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
 
 
 /* Quản trị: thanh tab (và ô chọn tab trên điện thoại) đứng yên ở đầu vùng nội dung khi cuộn */
-#page-admin .tabs, #page-admin .tab-select { position: sticky; top: -16px; z-index: 20; background: #f4f6fa; }
+#page-admin .tabs, #page-admin .tab-select { position: sticky; top: -16px; z-index: 10;   /* dưới thanh tiêu đề (z 20) để menu tài khoản / tin nhắn / thông báo không bị che */ background: #f4f6fa; }
 #page-admin .tabs { margin: -16px -16px 16px; padding: 8px 16px 0; }
 @media (max-width: 860px) { #page-admin .tab-select { top: 92px; box-shadow: 0 0 0 6px #f4f6fa; } }
 /* Quản trị › Tài khoản: tiêu đề nhóm phòng nổi rõ (dải màu, vạch xanh bên trái, cách nhau một khoảng) */
@@ -894,3 +894,5 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
   background: #e0ecff; color: #1d4ed8; font-size: 12px; line-height: 18px; white-space: nowrap; user-select: none; overflow: hidden; }
 .vd-drop summary b, .vd-drop .vd-n { flex-shrink: 0; } .vd-drop summary i { margin-left: auto; flex-shrink: 0; }
 .kv .vd-drop { margin: 0; }   /* bỏ margin-top 20px chung của <details> → ngang hàng chữ "Được xem" */
+.app-footer { justify-content: flex-end; }   /* chỉ còn phiên bản ("Phát triển bởi" chuyển xuống cuối thanh bên) */
+.sidebar-footer .author { font-weight: 600; color: #94a3b8; }

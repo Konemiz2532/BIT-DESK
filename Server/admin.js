@@ -13,7 +13,7 @@ const row = u => ({ ...auth.publicUser(u), active: !!u.active, keyBy: u.admin_ke
 const fileSize = f => { try { return fs.statSync(f).size + ['-wal', '-shm'].reduce((s, x) => s + (fs.existsSync(f + x) ? fs.statSync(f + x).size : 0), 0); } catch { return 0; } };
 
 /** Trả true nếu đã xử lý. me = admin đang đăng nhập (server.js đã kiểm tra đăng nhập + CSRF). db = CSDL dữ liệu (data.db) */
-async function handle(req, res, p, me, { readBody, send, db, syncTasks }) {
+async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWrite }) {
   if (!p.startsWith('/api/admin/')) return false;
   if (me.role !== 'admin') return send(res, 403, { error: 'Chỉ quản trị viên mới dùng được chức năng này.' }), true;
   const m = req.method, A = (action, detail) => auth.audit(me, action, detail, req);
@@ -229,12 +229,16 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks }) {
         cts: c(db, 'SELECT COUNT(*) AS c FROM cts'), tasks: c(db, 'SELECT COUNT(*) AS c FROM tasks'),
         fields: c(db, 'SELECT COUNT(*) AS c FROM fields'), units: c(db, 'SELECT COUNT(*) AS c FROM units')
       },
-      tasksSyncedAt: meta.tasks_synced_at || null,
+      tasksSyncedAt: meta.tasks_synced_at || null, sheetWrite: sheetWrite.status(),
       files: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB) },
       dataDir: cfg.DATA_DIR, node: process.version, platform: `${os.type()} ${os.release()}`, uptime: Math.round(process.uptime()),
       config: { host: cfg.HOST, port: cfg.PORT, sessionMaxHours: cfg.SESSION_MAX_HOURS, sessionGraceMin: cfg.SESSION_GRACE_MIN, sessionIdleMin: cfg.SESSION_IDLE_MIN, loginMaxFails: cfg.LOGIN_MAX_FAILS,
         loginWindowMin: cfg.LOGIN_WINDOW_MIN, keyUnlockMin: cfg.KEY_UNLOCK_MIN, syncMinutes: cfg.SYNC_MINUTES, sheetId: cfg.SHEET_ID }
     });
+  }
+  if (p === '/api/admin/sheet-write' && m === 'POST') { // ghi toàn bộ Ưu tiên / Danh mục / Reject lên sheet
+    if (!sheetWrite.enabled()) return ok(400, { error: 'Chưa cấu hình SHEET_WRITE_URL và SHEET_WRITE_TOKEN trong Data/config.json' });
+    const n = sheetWrite.enqueueAll(); A('sheet_write_all', `${n} nhiệm vụ`); return ok(200, { queued: n });
   }
   if (p === '/api/admin/sync' && m === 'POST') { const n = await syncTasks(); A('sync_tasks', `${n} nhiệm vụ`); return ok(200, { tasks: n }); }
   if (p === '/api/admin/sessions/cleanup' && m === 'POST') {

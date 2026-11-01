@@ -183,3 +183,14 @@ CREATE TABLE IF NOT EXISTS chat_pins (
   at         INTEGER NOT NULL,
   PRIMARY KEY (chat_id, message_id)
 );
+
+-- Hàng đợi ghi NGƯỢC Ưu tiên / Danh mục / Reject lên Google Sheet (Server/sheet-write.js). Mỗi nhiệm vụ một dòng, ghi xong thì xóa.
+-- failed = 1: đã thử nhiều lần mà không khớp dòng trên sheet (hiện ở Quản trị › Hệ thống)
+CREATE TABLE IF NOT EXISTS sheet_outbox (
+  task_id    INTEGER PRIMARY KEY,
+  queued_at  INTEGER NOT NULL,
+  next_at    INTEGER NOT NULL,
+  tries      INTEGER NOT NULL DEFAULT 0,
+  failed     INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT ''
+);
