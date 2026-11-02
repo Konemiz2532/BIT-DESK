@@ -346,7 +346,7 @@ body:not([data-role="admin"]) .admin-only { display: none !important; }
 .owner-tag { display: block; margin-top: 3px; font-size: 11px; color: #3c78d8; font-weight: 600; }
 .cell-select:disabled, .reject-cb:disabled { cursor: not-allowed; opacity: .75; }
 /* Chỉ admin + lãnh đạo (xem nhiệm vụ của nhiều người): cột Chủ trì, lọc theo người, thống kê theo người chủ trì */
-body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_lead"]) .lead-only { display: none !important; }
+body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_lead"]):not([data-role="sub_lead"]) .lead-only { display: none !important; }
 .owner-cell { white-space: nowrap; font-weight: 600; color: #3c78d8; }
 
 /* ===== Điện thoại: logo + tên ở trên, menu thành thanh biểu tượng dưới đáy ===== */
@@ -927,3 +927,18 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
 .scope-quick { margin: 10px 0 2px; font-size: 12.5px; } .scope-quick a { color: #2563eb; text-decoration: none; } .scope-quick a:hover { text-decoration: underline; }
 .scope-sec h4 i { color: #57606f; margin-right: 2px; font-size: 11px; }
 .scope-list .chk.full { grid-column: 1 / -1; }   /* dòng "Ban lãnh đạo đơn vị" chiếm cả hàng */
+
+/* Nhiệm vụ nhập trên web: nhãn nguồn, form thêm / sửa, thùng rác */
+.src-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #eef1f5; color: #57606f; font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
+dialog.task-form { width: min(760px, 95vw); max-height: 92vh; overflow-y: auto; }
+dialog.task-form textarea { resize: vertical; font: inherit; }
+dialog.task-trash { width: min(900px, 95vw); }
+.danger-text { color: #c0392b; } .danger-text:hover { background: #fdecea; }
+
+/* Thanh trên cùng: ngày cập nhật + nút làm mới (yêu cầu server đồng bộ Google Sheet) chỉ dành cho admin — ẩn cả lúc chưa biết quyền.
+   Người khác thấy nút "Thêm nhiệm vụ" (nếu phòng nhập nhiệm vụ trên web) */
+body:not([data-role="admin"]) .app-header .updated, body:not([data-role="admin"]) #btnRefresh { display: none !important; }
+.app-header .hdr-add { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: #fff2; border: 1px solid #fff4;
+  color: #fff; font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.app-header .hdr-add:hover { background: #fff3; }
+.app-header .hdr-add:focus-visible { outline: 2px solid #facc15; outline-offset: 2px; }

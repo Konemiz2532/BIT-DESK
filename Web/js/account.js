@@ -37,7 +37,7 @@ const Account = {
   /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Sở). Nhớ lần trước để không nháy chữ khi tải trang */
   brand(u) {
     const t = u ? (u.departmentShort || (u.departmentName ? u.departmentName.toUpperCase() : CONFIG.ORG_SHORT)) : (() => { try { return localStorage.getItem('brand'); } catch { return null; } })();
-    if (!t) return;
+    if (!t) return this.fitBrand(); // lần đầu (chưa nhớ tên): vẫn thu nhỏ chữ mặc định trong HTML cho vừa một dòng
     document.querySelectorAll('.brand-dept').forEach(el => { el.textContent = t; el.title = u && u.departmentName || ''; });
     this.fitBrand();
     if (u) try { localStorage.setItem('brand', t); } catch { /* bỏ qua */ }
@@ -128,6 +128,21 @@ const Account = {
     });
   },
 
+  /** Thanh trên cùng của người không phải admin: thay ngày cập nhật + nút làm mới (ẩn bằng CSS) bằng nút "Thêm nhiệm vụ" —
+   *  chỉ khi được thêm nhiệm vụ trên web (phòng dùng Google Sheet không có). Bấm: sang trang Nhiệm vụ và mở form thêm */
+  addTaskButton(u) {
+    const host = document.querySelector('.app-header .header-left');
+    if (!host || u.role === 'admin' || CONFIG.DEMO || this.addTaskAsked) return;
+    this.addTaskAsked = true;
+    this.api.req('GET', '/api/tasks/meta').then(m => {
+      if (!m || !m.canCreate) return;
+      const a = document.createElement('a');
+      a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
+      a.addEventListener('click', ev => { const b = document.getElementById('taskAdd'); if (b && !b.hidden) { ev.preventDefault(); b.click(); } }); // đang ở trang Nhiệm vụ: mở form luôn
+      host.append(a);
+    }).catch(() => { this.addTaskAsked = false; });
+  },
+
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   set(u) {
     this.user = window.__user = u; document.body.dataset.role = u.role; this.brand(u); this.navGroups(u);
@@ -140,6 +155,7 @@ const Account = {
     // Gói thầu: admin, lãnh đạo, hoặc phụ trách / được xem lĩnh vực Kế toán / Đấu thầu → hiện mục có data-duty="pkg"
     const pkg = u.role === 'admin' || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase()));
     document.body.classList.toggle('duty-pkg', pkg);
+    this.addTaskButton(u);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
     name.className = 'acc-btn-name'; name.textContent = u.fullName;
     btn.replaceChildren(this.avatar(u, 28), name);

@@ -232,9 +232,12 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     }
     if (children && kind !== 'donvi') return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc, phải giữ loại "Đơn vị trực thuộc"` });
     if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND parent_id IS ? AND id <> ?').get(name, parent, id || 0)) return ok(409, { error: `Cùng cấp này đã có "${name}"` });
-    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, created_at, sort_order) VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, Date.now()).lastInsertRowid
-      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ? WHERE id = ?').run(name, short, kind, parent, id), id);
-    A(m === 'POST' ? 'department_create' : 'department_update', (auth.deptLabel(nid) || name) + (short ? ` (${short})` : ''));
+    // Nguồn nhiệm vụ: 'sheet' | 'web'; phòng của đơn vị được để trống (= theo đơn vị). Trực thuộc Sở mà để trống → web
+    let src = 'task_source' in body ? body.task_source : cur ? cur.task_source : null;
+    src = src === 'sheet' || src === 'web' ? src : parent != null ? null : 'web';
+    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, task_source, created_at, sort_order) VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, src, Date.now()).lastInsertRowid
+      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ?, task_source = ? WHERE id = ?').run(name, short, kind, parent, src, id), id);
+    A(m === 'POST' ? 'department_create' : 'department_update', (auth.deptLabel(nid) || name) + (short ? ` (${short})` : '') + ` • nhiệm vụ: ${auth.taskSource(nid) === 'sheet' ? 'Google Sheet' : 'nhập trên web'}${src ? '' : ' (theo đơn vị)'}`);
     return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
   }
 

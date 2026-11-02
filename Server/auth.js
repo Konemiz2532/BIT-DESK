@@ -47,6 +47,13 @@ if (/\bUNIQUE\b/i.test((adb.prepare("SELECT sql FROM sqlite_master WHERE type = 
       COMMIT;`);
   } catch (e) { try { adb.exec('ROLLBACK'); } catch { /* đã rollback */ } throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
 }
+// Nguồn nhiệm vụ của phòng: 'sheet' (kéo từ Google Sheet) | 'web' (nhập trên web) | NULL (phòng của đơn vị: theo đơn vị). Chỉ quản trị viên đổi.
+// Lần đầu thêm cột: phòng thuộc Sở tên cfg.DEPARTMENT_SEED (Phòng Chuyển đổi số) → sheet, phòng / đơn vị thuộc Sở khác → web
+if (!colsOf('departments').includes('task_source')) {
+  adb.exec('ALTER TABLE departments ADD COLUMN task_source TEXT');
+  adb.exec("UPDATE departments SET task_source = 'web' WHERE parent_id IS NULL");
+  adb.prepare("UPDATE departments SET task_source = 'sheet' WHERE parent_id IS NULL AND lower(trim(name)) = lower(trim(?))").run(cfg.DEPARTMENT_SEED);
+}
 // Lần đầu thêm cột: tài khoản nào ghi "Phòng / đơn vị công tác" trùng tên một phòng thì gán luôn (chỉ ghi vào cột mới).
 if (!colsOf('users').includes('department_id')) {
   adb.exec('ALTER TABLE users ADD COLUMN department_id INTEGER');
@@ -200,11 +207,12 @@ function setDuties(userId, ids) {
   for (const id of new Set((Array.isArray(ids) ? ids : []).map(Number))) if (valid.has(id)) ins.run(userId, id);
 }
 // ===== Cây tổ chức =====
-/** Mọi phòng / đơn vị theo thứ tự cây (cha rồi tới các con), kèm depth (0 = trực thuộc Sở, 1 = phòng của đơn vị) và label (tên kèm đơn vị cha) */
+/** Mọi phòng / đơn vị theo thứ tự cây (cha rồi tới các con), kèm depth (0 = trực thuộc Sở, 1 = phòng của đơn vị), label (tên kèm đơn vị cha)
+ *  và tasks_from (nguồn nhiệm vụ thực tế: 'sheet' | 'web' — phòng con không đặt riêng thì theo đơn vị) */
 function deptTree() {
   const all = adb.prepare('SELECT * FROM departments ORDER BY sort_order, id').all(), ids = new Set(all.map(d => d.id)), out = [];
   const walk = (pid, depth, parent) => all.filter(d => (ids.has(d.parent_id) ? d.parent_id : null) === pid).forEach(d => {
-    out.push({ ...d, depth, label: parent ? `${d.name} – ${parent.short_name || parent.name}` : d.name });
+    out.push({ ...d, depth, label: parent ? `${d.name} – ${parent.short_name || parent.name}` : d.name, tasks_from: d.task_source || (parent && parent.task_source) || 'web' });
     if (depth < 1) walk(d.id, depth + 1, d);
   });
   walk(null, 0, null);
@@ -213,6 +221,8 @@ function deptTree() {
 /** id phòng / đơn vị và các phòng con (lãnh đạo đơn vị xem được cả phòng con). Cây chỉ 2 cấp */
 const deptSubtree = id => id ? [id, ...adb.prepare('SELECT id FROM departments WHERE parent_id = ?').all(id).map(r => r.id)] : [];
 const deptParentId = id => id ? (adb.prepare('SELECT parent_id FROM departments WHERE id = ?').get(id) || {}).parent_id || null : null;
+/** Nguồn nhiệm vụ của một phòng: 'sheet' | 'web'. Không thuộc phòng (cấp Sở) → web */
+const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_from || 'web' : 'web';
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
 const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
@@ -445,4 +455,4 @@ function cleanup() {
 cleanup(); setInterval(cleanup, 36e5).unref();
 
 module.exports = { adb, ROLES, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
-  genKey, keyHash, audit, ipOf, isHttps, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel };
+  genKey, keyHash, audit, ipOf, isHttps, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };

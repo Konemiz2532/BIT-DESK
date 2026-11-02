@@ -36,8 +36,16 @@ if (!cols('tasks').includes('owner')) {
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   console.log(`Nhiệm vụ: gán các nhiệm vụ đã có cho trang tính "${LEGACY_TASK_OWNER}"`);
 }
+// Nhiệm vụ nhập trên web (phòng không dùng Google Sheet): nguồn, phòng lúc tạo, người chủ trì / giao / tạo (id tài khoản), thời điểm, xóa mềm.
+// Nhiệm vụ đang có → nguồn 'sheet'
+for (const [c, def] of [['source', "TEXT NOT NULL DEFAULT 'sheet'"], ['department_id', 'INTEGER'], ['owner_id', 'INTEGER'], ['assigned_by', 'INTEGER'],
+  ['created_by', 'INTEGER'], ['created_at', 'INTEGER'], ['updated_at', 'INTEGER'], ['deleted_at', 'INTEGER'], ['deleted_by', 'INTEGER']])
+  if (!cols('tasks').includes(c)) db.exec(`ALTER TABLE tasks ADD COLUMN ${c} ${def}`);
+// Khóa: nhiệm vụ sheet = (tên trang tính, stt) — đồng bộ dựa vào đây; nhiệm vụ web = (người chủ trì, stt). Hai nguồn không đụng nhau
 db.exec('DROP INDEX IF EXISTS idx_tasks_stt');
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_owner_stt ON tasks(owner, stt)');
+db.exec('DROP INDEX IF EXISTS idx_tasks_owner_stt');
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_sheet_key ON tasks(owner, stt) WHERE source = 'sheet'");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_web_key ON tasks(owner_id, stt) WHERE source = 'web'");
 const tx = fn => { db.exec('BEGIN'); try { fn(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } };
 const setMeta = (k, v) => db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, v);
 

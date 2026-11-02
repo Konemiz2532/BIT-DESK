@@ -8,8 +8,10 @@ class TaskTracker {
   async load() {
     try {
       await this.api.loadFields(); // danh mục nhiệm vụ được thấy (mã, tên, màu)
-      const [raw, people] = await Promise.all([this.api.getTaskTracker(), this.api.taskPeople()]);
+      const onTasks = !!document.getElementById('taskTable');
+      const [raw, people, meta] = await Promise.all([this.api.getTaskTracker(), this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
       this.people = new Map(people.map(p => [p.key, p]));
+      if (onTasks) this.applyMeta(meta || { canCreate: false, assignees: [] });
       this.all = raw.map(t => ({ ...t, ownerKey: Utils.nameKey(t.owner), daysLeft: Utils.daysLeft(t.deadline), status: Utils.calcStatus(t) }));
       this.renderScope();
       this.applyScope();
@@ -22,7 +24,8 @@ class TaskTracker {
   }
 
   // ===== Phạm vi xem: admin lọc theo phòng + cá nhân, lãnh đạo lọc theo cá nhân trong phòng (server đã giới hạn ai được xem gì) =====
-  deptOf(t) { const p = this.people.get(t.ownerKey); return p && p.departmentId ? String(p.departmentId) : '0'; }
+  // Nhiệm vụ nhập trên web thuộc phòng lúc tạo; nhiệm vụ Google Sheet theo phòng hiện tại của người chủ trì
+  deptOf(t) { if (t.departmentId) return String(t.departmentId); const p = this.people.get(t.ownerKey); return p && p.departmentId ? String(p.departmentId) : '0'; }
   // Ô lọc: trang Nhiệm vụ có sẵn trong thanh công cụ; trang Tổng quan / Tới hạn thì chèn thanh riêng. Chỉ admin + lãnh đạo thấy (CSS .lead-only)
   renderScope() {
     const host = document.querySelector('main section.page.active'); if (!host) return;
@@ -41,6 +44,7 @@ class TaskTracker {
       }));
     }
     const depts = new Map(); this.people.forEach(p => depts.set(p.departmentId ? String(p.departmentId) : '0', p.departmentName || '(Chưa thuộc phòng)'));
+    this.all.forEach(t => { if (t.departmentId && !depts.has(String(t.departmentId))) depts.set(String(t.departmentId), t.departmentName); });
     if (this.scope.dept && !depts.has(this.scope.dept)) this.scope = {};
     const ds = document.getElementById('scopeDept'), ps = document.getElementById('scopePerson'), e = Utils.esc;
     ds.innerHTML = '<option value="">Tất cả phòng</option>' + [...depts].map(([id, n]) => `<option value="${id}">${e(n)}</option>`).join('');
@@ -54,6 +58,7 @@ class TaskTracker {
     const { dept, owner } = this.scope;
     this.tasks = this.all.filter(t => (!owner || t.ownerKey === owner) && (!dept || this.deptOf(t) === dept));
     this.multi = new Set(this.tasks.map(t => t.ownerKey)).size > 1; // đang xem nhiều người → hiện tên người chủ trì
+    this.mixed = new Set(this.tasks.map(t => t.source)).size > 1;    // có cả nhiệm vụ Google Sheet lẫn nhập trên web → gắn nhãn nguồn
     const info = document.getElementById('scopeInfo'); if (info) info.textContent = `${this.tasks.length} nhiệm vụ`;
     // STT hiển thị: 1 = nhiệm vụ mới nhất (STT gốc lớn nhất). STT gốc chỉ dùng làm khóa sắp xếp.
     this.noOf = new Map([...this.tasks].sort((a, b) => (+b.stt || 0) - (+a.stt || 0)).map((t, i) => [t.id, i + 1]));
@@ -177,7 +182,7 @@ class TaskTracker {
     const fd = d => Utils.formatDate(d), e = Utils.esc, fields = CONFIG.FIELDS.map(x => x[0]);
     document.querySelector('#taskTable tbody').innerHTML = pg.items.length ? pg.items.map(t => `
       <tr data-id="${t.id}">
-        <td class="stk-l1">${this.noOf.get(t.id)}</td><td class="stk-l2 col-task">${e(t.task)}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
+        <td class="stk-l1">${this.noOf.get(t.id)}</td><td class="stk-l2 col-task">${e(t.task)}${this.mixed && t.source === 'sheet' ? ' <span class="src-tag" title="Lấy từ Google Sheet">Sheet</span>' : ''}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
         <td>${Utils.select('priority', t.priority, CONFIG.PRIORITIES, !t.editable)}</td>
         <td>${Utils.select('field', t.field, fields, !t.editable)}</td>
         <td>${e(t.basis)}</td><td>${e(t.result)}</td><td>${e(t.note)}</td>
@@ -209,7 +214,7 @@ class TaskTracker {
     d.innerHTML = `
       <div class="dlg-head">
         <div class="dlg-ico"><i class="fa-solid fa-clipboard-check"></i></div>
-        <div class="grow"><h3>Chi tiết nhiệm vụ</h3><p>Nhiệm vụ #${this.noOf.get(t.id)}${t.owner ? ' · Chủ trì: ' + e(t.owner) : ''}</p></div>
+        <div class="grow"><h3>Chi tiết nhiệm vụ</h3><p>Nhiệm vụ #${this.noOf.get(t.id)}${t.owner ? ' · Chủ trì: ' + e(t.owner) : ''}${t.assignedBy ? ' · Giao bởi: ' + e(t.assignedBy) : ''}${t.source === 'web' ? '' : ' · Nguồn: Google Sheet'}</p></div>
         <span class="st-pill ${ST[0]}"><i class="fa-solid ${ST[1]}"></i>${e(t.status)}</span>
         <button type="button" class="dlg-x" data-close aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
       </div>
@@ -235,9 +240,99 @@ class TaskTracker {
           <span class="v">${t.note ? e(t.note) : '<span class="td-muted">Chưa có ghi chú</span>'}</span>
         </div>
       </div>
-      <div class="dlg-foot"><button type="button" class="b-primary" data-close>Đóng</button></div>`;
+      <div class="dlg-foot">${t.source === 'web' && t.deletable ? '<button type="button" class="btn ghost danger-text" data-del><i class="fa-solid fa-trash"></i> Xóa</button>' : ''}
+        ${t.source === 'web' && t.editable ? '<button type="button" class="btn ghost" data-edit><i class="fa-solid fa-pen"></i> Sửa</button>' : ''}
+        <button type="button" class="b-primary" data-close>Đóng</button></div>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+    const ed = d.querySelector('[data-edit]'), del = d.querySelector('[data-del]');
+    if (ed) ed.onclick = () => this.openForm(t);
+    if (del) del.onclick = () => this.remove(t);
     d.showModal();
+  }
+
+  // ===== Nhiệm vụ nhập trên web (phòng không dùng Google Sheet) =====
+  /** Quyền thêm nhiệm vụ của tài khoản đang dùng: hiện nút Thêm / Thùng rác, đổi dòng hướng dẫn */
+  applyMeta(meta) {
+    this.meta = meta;
+    const add = document.getElementById('taskAdd'), trash = document.getElementById('taskTrashBtn'), note = document.getElementById('taskNote');
+    add.hidden = trash.hidden = !meta.canCreate;
+    if (meta.canCreate && meta.source === 'web' && !meta.seesAll) note.innerHTML = '<i class="fa-solid fa-circle-info"></i> Nhiệm vụ của phòng bạn <b>nhập trực tiếp trên web</b>: bấm <b>Thêm nhiệm vụ</b>; bấm vào ô <b>Trạng thái</b> để xem, sửa, xóa. Ưu tiên, Danh mục, Reject sửa ngay trong bảng. Nhiệm vụ đã xóa nằm trong <b>Thùng rác</b>, khôi phục được.';
+    else if (meta.canCreate) note.innerHTML = '<i class="fa-solid fa-circle-info"></i> Nhiệm vụ <b>Google Sheet</b> (nhãn "Sheet") cập nhật tự động, chỉ sửa được Ưu tiên, Danh mục, Reject. Phòng nhập trên web: bấm <b>Thêm nhiệm vụ</b>; bấm vào ô <b>Trạng thái</b> để xem, sửa, xóa.';
+    if (!this.formBound) {
+      this.formBound = true;
+      add.addEventListener('click', () => this.openForm(null));
+      trash.addEventListener('click', () => this.openTrash());
+      const q = new URLSearchParams(location.search); // đến từ nút "Thêm nhiệm vụ" trên thanh trên cùng → mở form, bỏ ?add khỏi địa chỉ
+      if (q.has('add')) { q.delete('add'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); if (meta.canCreate) this.openForm(null); }
+    }
+  }
+  /** Form thêm / sửa nhiệm vụ web: đủ các trường như Google Sheet; lãnh đạo có ô "Giao cho" */
+  openForm(t) {
+    const d = document.getElementById('taskDialog'), e = Utils.esc, m = this.meta || { assignees: [] };
+    const ppl = m.assignees.slice();
+    if (t && t.ownerId && !ppl.some(x => x.id === t.ownerId)) ppl.unshift({ id: t.ownerId, name: t.owner, departmentName: t.departmentName }); // người chủ trì hiện tại (ngoài phạm vi giao) vẫn hiện
+    const owner = t ? t.ownerId : (Account.user && Account.user.id), one = ppl.length < 2;
+    const opt = (list, cur) => '<option value="">— Chưa chọn —</option>' + list.map(v => `<option${v === cur ? ' selected' : ''}>${e(v)}</option>`).join('');
+    const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}"${(t ? t.dlHour : 17) === h ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('');
+    d.className = 'task-form';
+    d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
+      <form><h3>${t ? 'Sửa nhiệm vụ' : 'Thêm nhiệm vụ'}</h3><div class="form-grid">
+        <label class="wide">Nội dung nhiệm vụ / văn bản chỉ đạo *<textarea name="task" rows="3" maxlength="2000" required>${e(t ? t.task : '')}</textarea></label>
+        <label class="wide"${one ? ' hidden' : ''}>Giao cho (người chủ trì)<select name="owner_id">${ppl.map(x => `<option value="${x.id}"${x.id === owner ? ' selected' : ''}>${e(x.name)}${x.departmentName ? ' — ' + e(x.departmentName) : ''}</option>`).join('')}</select></label>
+        <label>Ưu tiên<select name="priority">${opt(CONFIG.PRIORITIES, t && t.priority)}</select></label>
+        <label>Danh mục<select name="field">${opt(CONFIG.FIELDS.map(f => f[0]), t && t.field)}</select></label>
+        <label>Ngày bắt đầu<input type="date" name="start_date" value="${e(t ? t.startRaw : '')}"></label>
+        <label>Ngày kết thúc (hạn)<input type="date" name="deadline" value="${e(t ? t.deadlineRaw : '')}"></label>
+        <label>Giờ hạn<select name="dl_hour">${hours}</select></label>
+        <label>Tiến độ (%)<input type="number" name="progress" min="0" max="100" step="1" value="${t ? Math.round((t.progress || 0) * 100) : 0}"></label>
+        <label class="wide">Căn cứ<textarea name="basis" rows="2" maxlength="5000">${e(t ? t.basis : '')}</textarea></label>
+        <label class="wide">Kết quả<textarea name="result" rows="2" maxlength="5000">${e(t ? t.result : '')}</textarea></label>
+        <label class="wide">Ghi chú<textarea name="note" rows="2" maxlength="5000">${e(t ? t.note : '')}</textarea></label>
+        <label class="chk-line"><input type="checkbox" name="done"${t && t.done ? ' checked' : ''}> Đã hoàn thành (Done)</label>
+        <label class="chk-line"><input type="checkbox" name="reject"${t && t.reject ? ' checked' : ''}> Reject (từ chối hồ sơ)</label>
+      </div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Không có ngày kết thúc = nhiệm vụ thường xuyên. Ngày bắt đầu sau hôm nay = lên lịch.</p>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${t ? 'Lưu' : 'Thêm nhiệm vụ'}</button></div></form>`;
+    d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+    const f = d.querySelector('form');
+    f.onsubmit = async ev => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])');
+      v.done = f.elements.done.checked; v.reject = f.elements.reject.checked; v.owner_id = +v.owner_id; v.dl_hour = +v.dl_hour; v.progress = +v.progress;
+      b.disabled = true;
+      try {
+        if (t) await this.api.updateTask(t.id, v); else await this.api.createTask(v);
+        d.close(); Utils.toast(t ? 'Đã lưu nhiệm vụ' : 'Đã thêm nhiệm vụ'); await this.load();
+      } catch (err) { Dlg.alert(err.message); }
+      b.disabled = false;
+    };
+    if (!d.open) d.showModal();
+  }
+  async remove(t) {
+    if (!await Dlg.confirm(`Xóa nhiệm vụ "${t.task.slice(0, 120)}"?\nNhiệm vụ được chuyển vào Thùng rác, khôi phục được.`, { title: 'Xóa nhiệm vụ', ok: 'Xóa' })) return;
+    try { await this.api.deleteTask(t.id); document.getElementById('taskDialog').close(); Utils.toast('Đã chuyển vào Thùng rác'); await this.load(); }
+    catch (err) { Dlg.alert(err.message); }
+  }
+  /** Thùng rác: nhiệm vụ web đã xóa mà mình được khôi phục */
+  async openTrash() {
+    const d = document.getElementById('taskDialog'), e = Utils.esc;
+    let list; try { list = await this.api.taskTrash(); } catch (err) { return Dlg.alert(err.message); }
+    const when = x => new Date(x).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+    d.className = 'task-form task-trash';
+    d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button><h3><i class="fa-solid fa-trash-can"></i> Thùng rác nhiệm vụ</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nhiệm vụ</th><th>Chủ trì</th><th>Xóa bởi</th><th>Lúc</th><th></th></tr></thead><tbody>${list.length ? list.map(x => `<tr data-id="${x.id}">
+        <td>${e(x.task)}</td><td>${e(x.owner)}</td><td>${e(x.deleted_by_name)}</td><td>${when(x.deleted_at)}</td>
+        <td><button type="button" class="btn small" data-restore><i class="fa-solid fa-rotate-left"></i> Khôi phục</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="empty">Thùng rác trống</td></tr>'}</tbody></table></div>
+      <div class="form-actions"><button type="button" class="btn" data-close>Đóng</button></div>`;
+    d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+    d.querySelector('tbody').onclick = async ev => {
+      const b = ev.target.closest('[data-restore]'); if (!b) return;
+      b.disabled = true;
+      try { await this.api.restoreTask(+b.closest('tr').dataset.id); b.closest('tr').remove(); Utils.toast('Đã khôi phục nhiệm vụ'); await this.load(); }
+      catch (err) { b.disabled = false; Dlg.alert(err.message); }
+    };
+    if (!d.open) d.showModal();
   }
 
   bindTasks() {

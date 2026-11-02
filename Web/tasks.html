@@ -15,7 +15,7 @@
     <div>
       <a class="brand" href="index.html" aria-label="Về trang Tổng quan">
         <img class="brand-logo" src="asset/logo_cds.png" alt="Chuyển đổi số" />
-        <h1><b class="brand-dept">SỞ KH&amp;CN</b><span>Sở Khoa học và Công nghệ</span></h1>
+        <h1><b class="brand-dept">QUẢN LÝ CÔNG VIỆC</b><span>Sở Khoa học và Công nghệ</span></h1>
       </a>
       <nav>
         <div class="sidebar-sep">Tổng hợp</div>
@@ -72,8 +72,10 @@
             <option value="">Tất cả trạng thái</option>
             <option>Mở</option><option>Hoàn thành</option><option>Trễ</option><option>Lên lịch</option><option>Thường xuyên</option>
           </select>
+          <button type="button" id="taskTrashBtn" class="btn ghost" hidden><i class="fa-solid fa-trash-can-arrow-up"></i> Thùng rác</button>
+          <button type="button" id="taskAdd" class="btn" hidden><i class="fa-solid fa-plus"></i> Thêm nhiệm vụ</button>
         </div>
-        <p class="note"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ghi chú, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
+        <p class="note" id="taskNote"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ghi chú, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
         <div class="table-wrap"><table id="taskTable">
           <thead><tr><th class="stk-l1">TT</th><th class="stk-l2">ND Nhiệm vụ/VB chỉ đạo</th><th class="lead-only">Chủ trì</th><th>Ưu tiên</th><th>Danh mục</th><th>Căn cứ</th><th>Kết quả</th><th>Ghi chú</th><th class="c">Reject</th><th>Kết thúc</th><th>Ngày còn lại</th><th class="c">Trạng thái</th></tr></thead>
           <tbody></tbody></table></div>

@@ -19,7 +19,9 @@ function enqueue(ids) {
   if (!enabled()) return 0;
   const now = Date.now(), ins = db.prepare(`INSERT INTO sheet_outbox (task_id, queued_at, next_at, tries, failed, last_error) VALUES (?, ?, ?, 0, 0, '')
     ON CONFLICT(task_id) DO UPDATE SET queued_at = excluded.queued_at, next_at = excluded.next_at, tries = 0, failed = 0, last_error = ''`);
-  const list = [].concat(ids);
+  const sheetIds = new Set(db.prepare("SELECT id FROM tasks WHERE source = 'sheet'").all().map(r => r.id));
+  const list = [].concat(ids).filter(id => sheetIds.has(id)); // nhiệm vụ nhập trên web không bao giờ ghi lên sheet
+  if (!list.length) return 0;
   tx(() => list.forEach(id => ins.run(id, now, now)));
   kick();
   return list.length;
@@ -74,7 +76,7 @@ function status() {
     failedList: db.prepare(`SELECT o.task_id, o.last_error, t.owner, t.stt, t.task FROM sheet_outbox o LEFT JOIN tasks t ON t.id = o.task_id WHERE o.failed = 1 ORDER BY t.owner, CAST(t.stt AS INTEGER) LIMIT 50`).all() };
 }
 /** Đưa toàn bộ nhiệm vụ vào hàng đợi (lần đầu bật, hoặc ghi lại sau khi sửa sheet) */
-const enqueueAll = () => enqueue(db.prepare('SELECT id FROM tasks').all().map(r => r.id));
+const enqueueAll = () => enqueue(db.prepare("SELECT id FROM tasks WHERE source = 'sheet'").all().map(r => r.id));
 
 function start() {
   if (!enabled()) return;

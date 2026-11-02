@@ -40,13 +40,20 @@ class Api {
       return this._tasks.map(t => ({ ...t }));
     }
     return (await this.req('GET', '/api/tasks')).map(r => ({
-      id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
+      id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
+      departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
       reject: !!r.reject, done: !!r.done, progress: r.progress || 0,
       start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17
     }));
   }
   /** Những người có nhiệm vụ trong phạm vi xem: [{ key, name, departmentId, departmentName }] (cho bộ lọc phòng / cá nhân) */
   async taskPeople() { return CONFIG.DEMO ? [] : this.req('GET', '/api/tasks/people'); }
+  /** Thêm nhiệm vụ trên web: { canCreate, assignees: [{ id, name, departmentName }], source: 'sheet' | 'web' } */
+  async taskMeta() { return CONFIG.DEMO ? { canCreate: false, assignees: [] } : this.req('GET', '/api/tasks/meta'); }
+  async createTask(d) { return this.req('POST', '/api/tasks', d); }
+  async deleteTask(id) { return this.req('DELETE', `/api/tasks/${id}`); }
+  async taskTrash() { return CONFIG.DEMO ? [] : this.req('GET', '/api/tasks/trash'); }
+  async restoreTask(id) { return this.req('POST', `/api/tasks/${id}/restore`, {}); }
   async updateTask(id, d) {
     if (!CONFIG.DEMO) return this.req('PATCH', `/api/tasks/${id}`, d);
     Object.assign(this._tasks.find(x => x.id === id), d); return {};

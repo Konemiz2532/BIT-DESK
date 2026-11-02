@@ -21,10 +21,10 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   loadAll();
   setInterval(loadAll, CONFIG.REFRESH_INTERVAL);
-  // Nút làm mới: trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước
+  // Nút làm mới (chỉ admin thấy): trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước. Người khác: dữ liệu tự tải lại định kỳ
   window.addEventListener('cts-changed', loadAll); // sau khi import chứng thư
   $('btnRefresh').addEventListener('click', async () => {
-    try { if (needTasks) await api.syncTasks(); } catch (e) { Utils.showError(e.message); }
+    try { if (needTasks && document.body.dataset.role === 'admin') await api.syncTasks(); } catch (e) { Utils.showError(e.message); }
     loadAll();
   });
 

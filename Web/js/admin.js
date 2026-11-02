@@ -8,7 +8,8 @@ const AUDIT_NAMES = {
   user_logout: 'Đăng xuất mọi nơi', user_unlock: 'Gỡ khóa đăng nhập', session_close: 'Đóng phiên', sync_tasks: 'Đồng bộ Task Tracker', backup: 'Sao lưu CSDL',
   duty_create: 'Thêm lĩnh vực', duty_update: 'Sửa lĩnh vực', duty_delete: 'Xóa lĩnh vực',
   department_create: 'Thêm phòng / đơn vị', department_update: 'Sửa phòng / đơn vị', department_delete: 'Xóa phòng / đơn vị',
-  position_create: 'Thêm chức vụ', position_update: 'Sửa chức vụ', position_delete: 'Xóa chức vụ'
+  position_create: 'Thêm chức vụ', position_update: 'Sửa chức vụ', position_delete: 'Xóa chức vụ',
+  task_create: 'Thêm nhiệm vụ', task_assign: 'Giao lại nhiệm vụ', task_delete: 'Xóa nhiệm vụ (thùng rác)', task_restore: 'Khôi phục nhiệm vụ'
 };
 const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu', no_user: 'Không có tài khoản', inactive: 'Tài khoản bị vô hiệu', locked: 'Bị chặn do sai nhiều lần',
   pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key' };
@@ -259,14 +260,16 @@ window.PageInit = api => {
   const KIND_NAMES = { phong: 'Phòng', donvi: 'Đơn vị trực thuộc' };
   const siblings = x => S.departments.filter(d => (d.parent_id || null) === (x.parent_id || null));
   function renderDepartments() {
-    const root = `<tr class="org-root"><td><i class="fa-solid fa-landmark"></i> <b>${e(CONFIG.ORG_NAME)}</b></td><td><span class="muted-s">Cơ quan</span></td><td><span class="muted-s">—</span></td>
+    const root = `<tr class="org-root"><td><i class="fa-solid fa-landmark"></i> <b>${e(CONFIG.ORG_NAME)}</b></td><td><span class="muted-s">Cơ quan</span></td><td><span class="muted-s">—</span></td><td><span class="muted-s" title="Lãnh đạo Sở, người chưa thuộc phòng">Nhập trên web</span></td>
       <td class="c" title="Lĩnh vực chung của Sở">${S.duties.filter(d => d.shared).length}</td><td class="c" title="Tài khoản không thuộc phòng nào (cấp Sở)">${S.users.filter(u => !u.departmentId).length}</td>
       <td class="actions"><button type="button" class="icon-act" data-pact="add" title="Thêm phòng / đơn vị trực thuộc Sở"><i class="fa-solid fa-folder-plus"></i></button></td></tr>`;
     $('pTable').querySelector('tbody').innerHTML = root + S.departments.map(x => {
       const sib = siblings(x), last = sib.at(-1) === x;
       return `<tr data-id="${x.id}" class="org-d${x.depth}${last ? ' org-last' : ''}"><td><span class="org-name"><i class="fa-solid ${x.kind === 'donvi' ? 'fa-sitemap' : 'fa-building'}"></i> <b>${e(x.name)}</b>${x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span></td>
       <td>${x.kind === 'donvi' ? '<span class="badge s-warn">Đơn vị trực thuộc</span>' : `<span class="badge s-info">${x.depth ? 'Phòng của đơn vị' : 'Phòng'}</span>`}</td>
-      <td>${x.short_name ? `<span class="badge s-ok">${e(x.short_name)}</span>` : '<span class="muted-s">—</span>'}</td><td class="c">${x.duties}</td><td class="c">${x.users}</td>
+      <td>${x.short_name ? `<span class="badge s-ok">${e(x.short_name)}</span>` : '<span class="muted-s">—</span>'}</td>
+      <td>${x.tasks_from === 'sheet' ? '<span class="badge s-warn" title="Nhiệm vụ kéo từ Google Sheet">Google Sheet</span>' : '<span class="badge s-info" title="Nhiệm vụ nhập trên web">Nhập trên web</span>'}${x.depth && !x.task_source ? ' <small class="muted-s">(theo đơn vị)</small>' : ''}</td>
+      <td class="c">${x.duties}</td><td class="c">${x.users}</td>
       <td class="actions"><button type="button" class="icon-act" data-pact="up" title="Lên trên (trong cùng cấp)"${sib[0] === x ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
         <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>
         ${x.kind === 'donvi' && !x.depth ? '<button type="button" class="icon-act" data-pact="add" title="Thêm phòng cho đơn vị này"><i class="fa-solid fa-folder-plus"></i></button>' : ''}
@@ -281,6 +284,11 @@ window.PageInit = api => {
       <label class="wide">Tên *<input name="name" value="${e(x ? x.name : '')}" maxlength="150" required placeholder="VD: Phòng Chuyển đổi số, Trung tâm…, Phòng Hành chính - Tổng hợp"></label>
       <label>Trực thuộc<select name="parent_id"><option value="">${e(CONFIG.ORG_NAME)}</option>${units.map(d => `<option value="${d.id}"${d.id === par ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></label>
       <label>Loại<select name="kind">${Object.entries(KIND_NAMES).map(([k, n]) => `<option value="${k}"${(x ? x.kind : 'phong') === k ? ' selected' : ''}>${n}${k === 'donvi' ? ' (Chi cục, Trung tâm…)' : ' / Văn phòng'}</option>`).join('')}</select></label>
+      <label class="wide">Nguồn nhiệm vụ<select name="task_source">
+        <option value="" data-child>Theo đơn vị cấp trên</option>
+        <option value="web"${x && x.task_source === 'web' ? ' selected' : ''}>Nhập trên web — người trong phòng tự thêm nhiệm vụ</option>
+        <option value="sheet"${x && x.task_source === 'sheet' ? ' selected' : ''}>Google Sheet — kéo tự động, không thêm được trên web</option></select>
+        <small class="muted-s">Đổi nguồn không xóa nhiệm vụ đã có. Phòng dùng Google Sheet: mỗi người một trang tính mang họ tên mình.</small></label>
       <label class="wide">Tên viết tắt (hiện ở thanh bên)<input name="short_name" value="${e(x ? x.short_name : '')}" maxlength="40" placeholder="VD: CHUYỂN ĐỔI SỐ NB">
         <small class="muted-s">Người thuộc nơi này thấy tên này ở góc trên bên trái, trên dòng "${e(CONFIG.ORG_NAME)}". Để trống thì hiện tên đầy đủ.</small></label></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Chỉ đơn vị trực thuộc Sở (Chi cục, Trung tâm…) mới có phòng con. Phòng nằm trong một đơn vị luôn là loại "Phòng".</p>
@@ -291,7 +299,13 @@ window.PageInit = api => {
     });
     // Chọn cấp trên là một đơn vị → loại cố định "Phòng"
     const f = dlg.querySelector('form'), ps = f.elements.parent_id, ks = f.elements.kind;
-    const sync = () => { if (ps.value) ks.value = 'phong'; ks.disabled = !!ps.value || !!(x && x.children); };
+    const ts = f.elements.task_source, child = ts.querySelector('[data-child]');
+    const sync = () => {
+      if (ps.value) ks.value = 'phong'; ks.disabled = !!ps.value || !!(x && x.children);
+      child.hidden = child.disabled = !ps.value; // "theo đơn vị" chỉ dành cho phòng của đơn vị trực thuộc
+      if (!ps.value && !ts.value) ts.value = 'web';
+    };
+    if (!x || !x.task_source) ts.value = parentId || (x && x.parent_id) ? '' : 'web';
     ps.addEventListener('change', sync); sync();
   };
   $('pAdd').addEventListener('click', () => depForm(null));

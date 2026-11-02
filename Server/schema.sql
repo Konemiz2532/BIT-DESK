@@ -2,7 +2,9 @@
 -- Ngày lưu dạng văn bản ISO: YYYY-MM-DD.
 
 -- Nhiệm vụ: kế thừa từ Google Sheet, mỗi người một trang tính (tên trang tính = họ tên tài khoản), server tự đồng bộ định kỳ.
--- owner = tên trang tính nguồn; khóa đồng bộ: (owner, stt) — chỉ mục duy nhất idx_tasks_owner_stt do db.js tạo.
+-- owner = tên trang tính nguồn; khóa đồng bộ: (owner, stt) — chỉ mục duy nhất idx_tasks_sheet_key do db.js tạo.
+-- Nhiệm vụ NHẬP TRÊN WEB (phòng có nguồn nhiệm vụ = web, xem departments.task_source): source = 'web', các cột thêm sau do db.js ALTER
+-- (department_id = phòng lúc tạo, owner_id / assigned_by / created_by = id tài khoản, deleted_at = xóa mềm). Đồng bộ sheet không bao giờ đụng tới.
 -- priority, field, reject là dữ liệu ĐỘC LẬP (chỉ có ở web): lấy từ sheet một lần cho nhiệm vụ đến mốc SNAPSHOT_UNTIL,
 -- sau đó chỉ web ghi. Các cột còn lại luôn được đồng bộ từ sheet.
 CREATE TABLE IF NOT EXISTS tasks (
