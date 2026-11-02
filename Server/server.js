@@ -152,6 +152,15 @@ function visibleTasks(u) {
     return keys.has(k) && !(k === me && hidden.has(t.field));
   });
 }
+/** Trạng thái nhiệm vụ — GIỐNG HỆT Utils.calcStatus (Web/js/utils.js), dùng khi lọc ở server (trang Nhiệm vụ phân trang). Sửa một bên thì sửa cả hai */
+function taskStatus(t, now = new Date()) {
+  if (t.done || t.progress >= 1) return 'Hoàn thành';
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const st = reminders.parseDay(t.start_date); if (st && st > today) return 'Lên lịch';
+  const dl = reminders.parseDay(t.deadline); if (!dl) return 'Thường xuyên';
+  dl.setHours(t.dl_hour || 17, 0, 0, 0);
+  return dl >= now ? 'Mở' : 'Trễ';
+}
 /** Dòng nhiệm vụ gửi cho web (danh sách đầy đủ). Chỉ sửa được nhiệm vụ sheet của mình (admin: tất cả) */
 function taskRows(u, list) {
   const me = ownerOf(u), admin = isAdmin(u), names = userNames(), files = attachments.listFor('task', list.filter(t => t.source === 'web').map(t => t.id));
@@ -344,6 +353,29 @@ async function catalog(req, res, kind, id) {
 async function api(req, res, p) {
   const m = req.method;
   if (m === 'GET' && p === '/api/tasks') return send(res, 200, taskRows(req.user, visibleTasks(req.user)));
+  // Trang Nhiệm vụ: lọc, sắp xếp, phân trang ở server — chỉ gửi trang đang xem. Tham số: page, size, q (tìm trong nội dung), field ('__none__' = chưa chọn),
+  // status, dept ('0' = chưa thuộc phòng), owner (nameKey người chủ trì), task (id cần mở từ thông báo — trả thêm ở open, dù không nằm trong trang).
+  // Phạm vi (dept / owner) như bộ lọc "Xem nhiệm vụ của" trên trình duyệt; STT hiển thị = thứ tự trong phạm vi, STT gốc lớn nhất (mới nhất) = 1
+  if (m === 'GET' && p === '/api/tasks/page') {
+    const u = req.user, q = new URL(req.url, 'http://x').searchParams, names = userNames(), now = new Date();
+    const people = new Map(taskScope(u).people.map(x => [x.key, x])), list = visibleTasks(u);
+    const ownerKey = t => sheet.nameKey(t.source === 'web' ? names.get(t.owner_id) || t.owner : t.owner);
+    const deptOf = t => { if (t.source === 'web' && t.department_id) return String(t.department_id); const x = people.get(ownerKey(t)); return x && x.departmentId ? String(x.departmentId) : '0'; };
+    // ô chọn phòng: phòng của người có nhiệm vụ + phòng lúc tạo của nhiệm vụ web
+    const depts = new Map([...people.values()].map(x => [x.departmentId ? String(x.departmentId) : '0', x.departmentName || '(Chưa thuộc phòng)']));
+    list.forEach(t => { if (t.source === 'web' && t.department_id && !depts.has(String(t.department_id))) depts.set(String(t.department_id), auth.deptLabel(t.department_id)); });
+    const dept = q.get('dept') || '', owner = q.get('owner') || '', byStt = (a, b) => (+b.stt || 0) - (+a.stt || 0);
+    const scope = list.filter(t => (!owner || ownerKey(t) === owner) && (!dept || deptOf(t) === dept)).sort(byStt);
+    const noOf = new Map(scope.map((t, i) => [t.id, i + 1]));
+    const text = (q.get('q') || '').toLowerCase(), field = q.get('field') || '', status = q.get('status') || '';
+    const rows = scope.filter(t => (!text || String(t.task || '').toLowerCase().includes(text))
+      && (!field || (field === '__none__' ? !t.field : t.field === field)) && (!status || taskStatus(t, now) === status));
+    const size = Math.min(200, Math.max(1, +q.get('size') || 20)), pages = Math.max(1, Math.ceil(rows.length / size)), page = Math.min(Math.max(1, +q.get('page') || 1), pages);
+    const items = taskRows(u, rows.slice((page - 1) * size, page * size)), want = +q.get('task'), ot = want && list.find(t => t.id === want);
+    const open = ot ? taskRows(u, [ot])[0] : null;
+    return send(res, 200, { items, total: rows.length, scopeTotal: scope.length, page, pages, noOf: Object.fromEntries([...items, ...(open ? [open] : [])].map(t => [t.id, noOf.get(t.id) || null])),
+      multi: new Set(scope.map(ownerKey)).size > 1, mixed: new Set(scope.map(t => t.source)).size > 1, depts: [...depts], open });
+  }
   // Trang Nhiệm vụ tới hạn: chỉ nhiệm vụ chưa xong, hạn đến hết 3 ngày tới (isSoon của tasktracker.js) + 1 ngày dư phòng lệch giờ; trình duyệt tự lọc đúng sắp đến hạn / trễ hạn
   if (m === 'GET' && p === '/api/tasks/due') {
     const lim = new Date(); lim.setHours(0, 0, 0, 0); lim.setDate(lim.getDate() + Math.max(3, cfg.SOON_DAYS) + 1);

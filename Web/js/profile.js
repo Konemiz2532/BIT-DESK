@@ -123,7 +123,8 @@ window.PageInit = api => {
   let seen = null;
   window.addEventListener('inbox', ev => { const n = ev.detail.notice + ev.detail.approval; if (seen !== null && n > seen) loadReq().catch(() => {}); seen = n; });
 
-  Promise.all([Account.ready || api.me(), api.req('GET', '/api/positions').catch(() => [])]) // auth/me: dùng chung lần gọi của account.js.then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
+  // auth/me: dùng chung lần gọi của account.js
+  Promise.all([Account.ready || api.me(), api.req('GET', '/api/positions').catch(() => [])]).then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
   loadReq().catch(err => Utils.showError(err.message));
   loadSessions().catch(err => Utils.showError(err.message));
 

@@ -5,19 +5,29 @@ class TaskTracker {
     try { this.scope = JSON.parse(sessionStorage.getItem('taskScope')) || {}; } catch { this.scope = {}; } // phòng / cá nhân đang lọc, nhớ qua các trang
   }
 
-  async load() {
+  /** openId: nhiệm vụ cần lấy lại sau khi sửa (trang Nhiệm vụ: có thể không nằm trong trang đang xem) → this.opened */
+  async load(openId) {
     try {
       await this.api.loadFields(); // danh mục nhiệm vụ được thấy (mã, tên, màu)
       const onTasks = !!document.getElementById('taskTable'), due = !onTasks && !!document.getElementById('soonTable'), dash = !onTasks && !due && !!document.getElementById('kpiGrid');
-      // Tổng quan chỉ đếm / vẽ biểu đồ → bản gọn (vài KB); Tới hạn → chỉ nhiệm vụ sắp đến hạn / quá hạn; trang Nhiệm vụ → đầy đủ
-      const [raw, people, meta] = await Promise.all([dash ? this.api.getTaskSummary() : this.api.getTaskTracker(due), this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
+      this.paged = onTasks && !CONFIG.DEMO; // trang Nhiệm vụ: server lọc, sắp xếp, phân trang — chỉ tải trang đang xem
+      const want = onTasks && !this.taskOpened && +new URLSearchParams(location.search).get('task'); // đến từ thông báo
+      // Tổng quan chỉ đếm / vẽ biểu đồ → bản gọn (vài KB); Tới hạn → chỉ nhiệm vụ sắp đến hạn / quá hạn; trang Nhiệm vụ → một trang
+      const [raw, people, meta] = await Promise.all([this.paged ? this.fetchPage(openId || want) : dash ? this.api.getTaskSummary() : this.api.getTaskTracker(due),
+        this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
       this.people = new Map(people.map(p => [p.key, p]));
       if (onTasks) this.applyMeta(meta || { canCreate: false, assignees: [] });
-      this.all = raw.map(t => ({ ...t, ownerKey: Utils.nameKey(t.owner), daysLeft: Utils.daysLeft(t.deadline), status: Utils.calcStatus(t) }));
-      this.renderScope();
-      this.applyScope();
-      const want = onTasks && !this.taskOpened && new URLSearchParams(location.search).get('task'); // đến từ thông báo
-      if (want) { this.taskOpened = true; const t = this.tasks.find(x => x.id === +want) || this.all.find(x => x.id === +want);
+      if (this.paged) {
+        const before = JSON.stringify(this.scope);
+        this.renderScope();
+        if (JSON.stringify(this.scope) !== before) await this.fetchPage(openId || want); // phòng / người đang lọc không còn trong danh sách → đã bỏ lọc, tải lại
+        this.bindTasks(); this.drawTasks(); this.fillFieldFilter();
+      } else {
+        this.all = raw.map(t => this.enrich(t));
+        this.renderScope();
+        this.applyScope();
+      }
+      if (want) { this.taskOpened = true; const t = this.paged ? this.opened : this.tasks.find(x => x.id === want) || this.all.find(x => x.id === want);
         if (t) this.openDetail(t); else Dlg.alert('Không tìm thấy nhiệm vụ này (đã bị xóa, hoặc bạn không còn quyền xem).'); }
       document.getElementById('updatedAt').textContent = Utils.formatDate(new Date());
       Utils.showError('');
@@ -25,6 +35,21 @@ class TaskTracker {
       console.error(err);
       Utils.showError('Lỗi tải Task Tracker: ' + err.message);
     }
+  }
+
+  enrich(t) { return { ...t, ownerKey: Utils.nameKey(t.owner), daysLeft: Utils.daysLeft(t.deadline), status: Utils.calcStatus(t) }; }
+  /** Trang Nhiệm vụ: hỏi server trang đang xem theo phạm vi + bộ lọc hiện tại. Trả false nếu đã có yêu cầu mới hơn (gõ tìm kiếm nhanh) */
+  async fetchPage(openId) {
+    const seq = this.seq = (this.seq || 0) + 1, f = this.filter, s = this.scope;
+    const r = await this.api.taskPage({ page: this.page, size: Utils.pageSize(), q: f.search || '', field: f.field || '', status: f.status || '', dept: s.dept || '', owner: s.owner || '', task: openId || '' });
+    if (seq !== this.seq) return false;
+    this.pg = r; this.page = r.page; this.tasks = this.all = r.items.map(t => this.enrich(t)); this.opened = r.open && this.enrich(r.open);
+    this.noOf = r.noOf; this.multi = r.multi; this.mixed = r.mixed; this.scopeDepts = r.depts;
+    return true;
+  }
+  async reload() {
+    try { if (await this.fetchPage()) this.drawTasks(); Utils.showError(''); }
+    catch (err) { Utils.showError('Lỗi tải nhiệm vụ: ' + err.message); }
   }
 
   // ===== Phạm vi xem: admin lọc theo phòng + cá nhân, lãnh đạo lọc theo cá nhân trong phòng (server đã giới hạn ai được xem gì) =====
@@ -47,8 +72,11 @@ class TaskTracker {
         this.renderScope(); this.page = 1; this.applyScope();
       }));
     }
-    const depts = new Map(); this.people.forEach(p => depts.set(p.departmentId ? String(p.departmentId) : '0', p.departmentName || '(Chưa thuộc phòng)'));
-    this.all.forEach(t => { if (t.departmentId && !depts.has(String(t.departmentId))) depts.set(String(t.departmentId), t.departmentName); });
+    const depts = new Map(this.paged ? this.scopeDepts || [] : []); // trang Nhiệm vụ: server gửi sẵn (tính trên mọi nhiệm vụ xem được, không chỉ trang đang xem)
+    if (!this.paged) {
+      this.people.forEach(p => depts.set(p.departmentId ? String(p.departmentId) : '0', p.departmentName || '(Chưa thuộc phòng)'));
+      this.all.forEach(t => { if (t.departmentId && !depts.has(String(t.departmentId))) depts.set(String(t.departmentId), t.departmentName); });
+    }
     if (this.scope.dept && !depts.has(this.scope.dept)) this.scope = {};
     const ds = document.getElementById('scopeDept'), ps = document.getElementById('scopePerson'), e = Utils.esc;
     ds.innerHTML = '<option value="">Tất cả phòng</option>' + [...depts].map(([id, n]) => `<option value="${id}">${e(n)}</option>`).join('');
@@ -59,6 +87,7 @@ class TaskTracker {
     ps.value = this.scope.owner || '';
   }
   applyScope() {
+    if (this.paged) return this.reload();
     const { dept, owner } = this.scope;
     this.tasks = this.all.filter(t => (!owner || t.ownerKey === owner) && (!dept || this.deptOf(t) === dept));
     this.multi = new Set(this.tasks.map(t => t.ownerKey)).size > 1; // đang xem nhiều người → hiện tên người chủ trì
@@ -177,14 +206,28 @@ class TaskTracker {
   renderTasks(filter, resetPage = false) {
     if (filter) this.filter = filter;
     if (resetPage) this.page = 1;
+    if (this.paged) { // server lọc + phân trang; đang gõ tìm kiếm / đổi bộ lọc → đợi 300 ms rồi mới hỏi
+      clearTimeout(this.typing); this.typing = setTimeout(() => this.reload(), filter ? 300 : 0);
+      return;
+    }
     const f = this.filter, q = (f.search || '').toLowerCase();
     const rows = this.tasks.filter(t =>
       (!q || t.task.toLowerCase().includes(q)) &&
       (!f.field || (f.field === '__none__' ? !t.field : t.field === f.field)) && (!f.status || t.status === f.status))
       .sort((a, b) => (+b.stt || 0) - (+a.stt || 0));
     const pg = Utils.paginate(rows, this.page, Utils.pageSize()); this.page = pg.page;
+    this.drawRows(pg.items, rows.length, this.tasks.length, pg.page, pg.pages);
+  }
+  /** Trang Nhiệm vụ (phân trang ở server): vẽ trang vừa tải */
+  drawTasks() {
+    const r = this.pg; if (!r) return;
+    const info = document.getElementById('scopeInfo'); if (info) info.textContent = `${r.scopeTotal} nhiệm vụ`;
+    this.drawRows(this.tasks, r.total, r.scopeTotal, r.page, r.pages);
+  }
+  /** Vẽ bảng: items = các dòng của trang, total = số dòng sau lọc, scopeTotal = số nhiệm vụ trong phạm vi xem */
+  drawRows(items, total, scopeTotal, page, pages) {
     const fd = d => Utils.formatDate(d), e = Utils.esc, fields = CONFIG.FIELDS.map(x => x[0]);
-    document.querySelector('#taskTable tbody').innerHTML = pg.items.length ? pg.items.map(t => `
+    document.querySelector('#taskTable tbody').innerHTML = items.length ? items.map(t => `
       <tr data-id="${t.id}">
         <td class="stk-l1">${this.noOf.get(t.id)}</td><td class="stk-l2 col-task">${e(t.task)}${this.mixed && t.source === 'sheet' ? ' <span class="src-tag" title="Lấy từ Google Sheet">Sheet</span>' : ''}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
         <td>${Utils.select('priority', t.priority, CONFIG.PRIORITIES, !t.editable)}</td>
@@ -194,8 +237,8 @@ class TaskTracker {
         <td>${fd(t.deadline)}</td><td>${Utils.remaining(t)}</td>
         <td class="c"><button type="button" class="badge status-btn status-${this.statusClass(t.status)}" data-act="detail" title="Xem chi tiết nhiệm vụ">${t.status}</button></td></tr>`).join('')
       : '<tr><td colspan="12" class="empty">Không có nhiệm vụ phù hợp</td></tr>';
-    document.getElementById('taskTotal').textContent = `Tổng: ${rows.length}` + (rows.length !== this.tasks.length ? ` (lọc từ ${this.tasks.length})` : '');
-    Utils.pager(document.getElementById('taskPager'), pg.page, pg.pages, p => { this.page = p; this.renderTasks(); });
+    document.getElementById('taskTotal').textContent = `Tổng: ${total}` + (total !== scopeTotal ? ` (lọc từ ${scopeTotal})` : '');
+    Utils.pager(document.getElementById('taskPager'), page, pages, p => { this.page = p; this.renderTasks(); });
   }
 
   /** Sửa Ưu tiên / Lĩnh vực / Reject trực tiếp trong bảng, đổi là lưu ngay */
@@ -257,8 +300,8 @@ class TaskTracker {
     if (rg) {
       rg.oninput = () => { d.querySelector('.td-pct').textContent = rg.value + '%'; rg.style.setProperty('--p', (rg.value - 50) * 2 + '%'); }; // thanh kéo 50–100%
       rg.onchange = async () => { // thả chuột → lưu
-        try { await this.api.updateTask(t.id, { progress: +rg.value }); Utils.toast(`Đã lưu tiến độ ${rg.value}%`); await this.load();
-          const n = this.all.find(x => x.id === t.id); if (n && d.open) this.openDetail(n); }
+        try { await this.api.updateTask(t.id, { progress: +rg.value }); Utils.toast(`Đã lưu tiến độ ${rg.value}%`); await this.load(t.id);
+          const n = this.opened || this.all.find(x => x.id === t.id); if (n && d.open) this.openDetail(n); }
         catch (err) { Dlg.alert(err.message); }
       };
     }

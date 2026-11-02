@@ -39,7 +39,7 @@ const Utils = {
     return Math.round((dl - today) / 86400000);
   },
 
-  /** Trạng thái nhiệm vụ */
+  /** Trạng thái nhiệm vụ — server có bản giống hệt (taskStatus, Server/server.js) để lọc trang Nhiệm vụ: sửa một bên thì sửa cả hai */
   calcStatus(t) {
     if (t.done || t.progress >= 1) return 'Hoàn thành';
     const today = new Date(); today.setHours(0, 0, 0, 0);

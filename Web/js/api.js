@@ -40,12 +40,20 @@ class Api {
       this._tasks ||= Mock.tasks().map((t, i) => ({ ...t, id: i + 1 }));
       return this._tasks.map(t => ({ ...t }));
     }
-    return (await this.req('GET', due ? '/api/tasks/due' : '/api/tasks')).map(r => ({
-      id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
+    return (await this.req('GET', due ? '/api/tasks/due' : '/api/tasks')).map(Api.task);
+  }
+  /** Một dòng nhiệm vụ của server → dạng dùng trên web */
+  static task(r) {
+    return { id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
       departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
       reject: !!r.reject, done: !!r.done, progress: r.progress || 0, files: r.files || [],
-      start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17
-    }));
+      start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17 };
+  }
+  /** Trang Nhiệm vụ: một trang đã lọc / sắp xếp ở server. o = { page, size, q, field, status, dept, owner, task } →
+   *  { items, total, scopeTotal, page, pages, noOf: Map(id → STT hiển thị), multi, mixed, depts: [[id, tên]], open } */
+  async taskPage(o) {
+    const qs = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString(), r = await this.req('GET', '/api/tasks/page?' + qs);
+    return { ...r, items: r.items.map(Api.task), open: r.open ? Api.task(r.open) : null, noOf: new Map(Object.entries(r.noOf).map(([k, v]) => [+k, v])) };
   }
   /** Trang Tổng quan: bản gọn (/api/tasks/summary — chỉ trường để đếm, dòng giống nhau gộp kèm số lượng) bung lại thành từng nhiệm vụ
    *  cùng dạng getTaskTracker (không có nội dung, căn cứ, kết quả, ghi chú, file) → thống kê, biểu đồ, bộ lọc phòng / người giữ nguyên cách tính */
