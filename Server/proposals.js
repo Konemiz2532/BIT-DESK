@@ -7,7 +7,7 @@
 // Nhắc người tạo: Đã xử lý được REMIND_DAYS ngày mà chưa xác nhận → nhắc; bấm "Chưa xong" → SNOOZE_DAYS ngày sau nhắc lại;
 //   nhắc rồi mà AUTO_CLOSE_DAYS ngày không trả lời → tự Hoàn thành.
 // Ai xem được: admin (tất cả, chỉ xem), người tạo, người xử lý, mọi người thuộc phòng tạo phiếu và phòng xử lý (lãnh đạo Sở không xem phiếu của người khác).
-const { db, tx } = require('./db'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), { adb } = auth;
+const { db, tx } = require('./db'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), { adb } = auth;
 
 const DAY = 864e5, REMIND_DAYS = 5, SNOOZE_DAYS = 3, AUTO_CLOSE_DAYS = 2;
 const ST = { sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành', rejected: 'Từ chối', cancelled: 'Đã hủy' };
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS proposal_log (
   note        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_proposal_log ON proposal_log(proposal_id);`);
+if (!db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id')) db.exec('ALTER TABLE proposals ADD COLUMN meeting_id INTEGER'); // cuộc họp được chuẩn bị (Lịch họp)
 if (!db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'assign_note')) db.exec("ALTER TABLE proposals ADD COLUMN assign_note TEXT NOT NULL DEFAULT ''"); // nội dung giao việc (người nhận phiếu ghi khi giao)
 // Lần đầu: các loại phiếu thường gặp, gắn lĩnh vực CSVC nếu đã có
 if (!db.prepare('SELECT COUNT(*) AS c FROM proposal_types').get().c) {
@@ -103,10 +104,16 @@ function view(u, p, m = names(), files = attachments.listFor('proposal', [p.id])
     extra: JSON.parse(p.extra || '{}'), status: p.status, status_name: ST[p.status] || p.status, created_by: p.created_by, created_by_name: nameOf(p.created_by, m),
     creator_dept: auth.deptLabel(p.creator_dept_id), handler_dept: auth.deptLabel(p.handler_dept_id) || '(chưa rõ phòng)', handlers: hs.map(x => x.full_name || x.username),
     assignee_id: p.assignee_id, assignee_name: nameOf(p.assignee_id, m), created_at: p.created_at, updated_at: p.updated_at, processed_at: p.processed_at, closed_at: p.closed_at,
-    close_at: p.close_at, mine: p.created_by === u.id, todo: p.assignee_id === u.id && p.status === 'processing' || (isHandler(u, p) && ['sent', 'received'].includes(p.status)), assign_note: p.assign_note,
+    close_at: p.close_at, mine: p.created_by === u.id, todo: p.assignee_id === u.id && p.status === 'processing' || (isHandler(u, p) && ['sent', 'received'].includes(p.status)), assign_note: p.assign_note, meeting: meetingOf(u, p),
     actions: actions(u, p), files: files.get(p.id) || [] };
 }
 
+/** Cuộc họp gắn với phiếu (tóm tắt; họp riêng tư mà mình không trong cuộc: chỉ giờ + địa điểm) */
+function meetingOf(u, p) {
+  const m = p.meeting_id && meetings.getM(p.meeting_id); if (!m) return null;
+  const full = meetings.canFull(u, m);
+  return { id: m.id, title: full ? m.title || 'Họp riêng tư' : 'Họp riêng tư', day: m.day, start: m.start, end: m.end, place: meetings.placeOf(m), status: m.status };
+}
 const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const types = all => db.prepare(`SELECT * FROM proposal_types ${all ? '' : 'WHERE active = 1'} ORDER BY sort_order, id`).all();
@@ -179,7 +186,11 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     const ex = d.extra || {}, extra = Object.fromEntries(EXTRA[t.form].map(k => [k, clean(ex[k], 500)]));
     const now = Date.now(), v = { type_id: t.id, type_name: t.name, form: t.form, title, content: clean(d.content, 5000), urgent: d.urgent ? 1 : 0, want_date: want,
       extra: JSON.stringify(extra), created_by: u.id, creator_dept_id: u.departmentId || null, duty_id: t.duty_id, handler_dept_id: (duty && duty.department_id) || hs[0].department_id || null,
-      status: 'sent', created_at: now, updated_at: now };
+      status: 'sent', created_at: now, updated_at: now, meeting_id: null };
+    if (d.meeting_id) { // chuẩn bị cho một cuộc họp trong Lịch họp
+      const mt = meetings.getM(+d.meeting_id); if (!mt || mt.status !== 'active' || !meetings.canFull(u, mt)) return ok(400, { error: 'Cuộc họp không còn trong lịch (đã hủy?). Hãy chọn lại.' });
+      v.meeting_id = mt.id;
+    }
     let id; tx(() => { id = db.prepare(`INSERT INTO proposals (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map(k => '@' + k).join(',')})`).run(v).lastInsertRowid; log(id, u.id, 'create'); });
     const np = getP(id);
     tell(hs.map(x => x.id), `${u.fullName}${u.departmentName ? ' (' + u.departmentName + ')' : ''} gửi ${v.urgent ? 'phiếu đề nghị KHẨN' : 'phiếu đề nghị'} #${id} — ${t.name}: "${title}".`, np, u);

@@ -22,6 +22,10 @@ class ProposalPage {
       this.prepTabs(); this.fillFilters(); this.render(); this.bind(); Utils.showError('');
       const q = new URLSearchParams(location.search); // đến từ thông báo: proposals.html?id=12 → mở phiếu đó
       if (q.has('id') && !this.opened) { this.opened = true; this.openDetail(+q.get('id')); }
+      if (q.has('meeting') && !this.opened) { // từ Lịch họp: "Đề nghị chuẩn bị họp" → form phiếu hội nghị đã gắn cuộc họp
+        this.opened = true;
+        try { this.openForm(await this.api.req('GET', `/api/meetings/${+q.get('meeting')}`)); } catch (err) { Dlg.alert(err.message); }
+      }
     } catch (err) { console.error(err); Utils.showError('Lỗi tải phiếu đề nghị: ' + err.message); }
   }
 
@@ -83,7 +87,8 @@ class ProposalPage {
   }
 
   // ===== Tạo phiếu =====
-  openForm() {
+  /** meeting: cuộc họp (Lịch họp) cần chuẩn bị — chọn sẵn loại phiếu mẫu hội nghị và gắn cuộc họp */
+  openForm(meeting) {
     const d = document.getElementById('propForm'), e = Utils.esc, types = this.meta.types;
     if (!types.length) return Dlg.alert('Chưa có loại phiếu nào. Hãy báo quản trị viên.');
     d.className = 'task-form';
@@ -92,7 +97,8 @@ class ProposalPage {
         <label>Loại phiếu *<select name="type_id" required>${types.map(t => `<option value="${t.id}">${e(t.name)}</option>`).join('')}</select></label>
         <label>Thời hạn mong muốn<input type="date" name="want_date"></label>
         <p class="wide prop-to"></p>
-        <label class="wide">Tiêu đề *<input name="title" maxlength="300" required placeholder="VD: Tổ chức hội nghị sơ kết 6 tháng; Sửa điều hòa phòng 204"></label>
+        <label class="wide prop-title-in">Tiêu đề *<input name="title" maxlength="300" required autocomplete="off" placeholder="VD: Tổ chức hội nghị sơ kết 6 tháng; Sửa điều hòa phòng 204"><div class="suggest" hidden></div></label>
+        <p class="wide prop-meet" hidden></p>
         <div class="wide prop-extra form-grid"></div>
         <label class="wide">Nội dung đề nghị<textarea name="content" rows="4" maxlength="5000" placeholder="Mô tả cụ thể yêu cầu"></textarea></label>
         <div class="wide att-box" data-slot=""></div>
@@ -111,12 +117,40 @@ class ProposalPage {
         : '<i class="fa-solid fa-triangle-exclamation"></i> Loại phiếu này chưa có người phụ trách, chưa gửi được. Hãy báo quản trị viên.';
       to.classList.toggle('warn', !t.handlers.length);
     };
-    f.elements.type_id.onchange = pick; pick();
+    f.elements.type_id.onchange = pick;
+    // Phiếu mẫu hội nghị: gõ tiêu đề → gợi ý cuộc họp sắp tới trùng một phần tên (Lịch họp); chọn → tự điền thời gian, địa điểm, số người và gắn cuộc họp
+    let linked = null, upcoming = null;
+    const chip = d.querySelector('.prop-meet'), sug = d.querySelector('.prop-title-in .suggest'), ti = f.elements.title;
+    const form = () => (types.find(x => x.id === +f.elements.type_id.value) || {}).form;
+    const link = m => {
+      linked = m;
+      if (m) {
+        ti.value = m.raw_title || m.title; f.elements.want_date.value ||= m.day;
+        const set = (k, v) => { const i = f.elements['x_' + k]; if (i && v != null) i.value = v; };
+        set('time', `${m.day}T${m.start}`); set('place', m.place); set('people', m.people || (m.people_ids ? new Set([...m.people_ids, m.chair_id].filter(Boolean)).size : ''));
+      }
+      chip.hidden = !m;
+      chip.innerHTML = m ? `<i class="fa-solid fa-calendar-check"></i> Chuẩn bị cho cuộc họp: <b>${e(m.title)}</b> — ${m.start}–${m.end} ${m.day.split('-').reverse().join('/')} · ${e(m.place)} <button type="button" data-unlink title="Bỏ gắn cuộc họp">&times;</button>` : '';
+    };
+    chip.addEventListener('click', ev => { if (ev.target.closest('[data-unlink]')) link(null); });
+    let opts = [];
+    const drawSug = () => { sug.innerHTML = opts.map((m, i) => `<div class="opt" data-i="${i}"><b>${e(m.title)}</b><small> · ${m.start} ${m.day.split('-').reverse().join('/')} · ${e(m.place)}</small></div>`).join(''); sug.hidden = !opts.length; };
+    ti.addEventListener('input', async () => {
+      const q = Utils.fold(ti.value);
+      if (form() !== 'meeting' || q.length < 2) { opts = []; return drawSug(); }
+      if (!upcoming) { const t = new Date(); try { upcoming = (await this.api.req('GET', `/api/meetings?from=${Utils.iso(t)}&to=${Utils.iso(new Date(t.getTime() + 365 * 864e5))}`)).filter(m => m.full && m.status === 'active'); } catch { upcoming = []; } }
+      opts = upcoming.filter(m => Utils.fold(m.title).includes(q) && (!linked || m.id !== linked.id)).slice(0, 6); drawSug();
+    });
+    sug.addEventListener('mousedown', ev => { const o = ev.target.closest('.opt'); if (!o) return; ev.preventDefault(); link(opts[+o.dataset.i]); opts = []; drawSug(); });
+    ti.addEventListener('blur', () => { sug.hidden = true; });
+    if (meeting) { const t = types.find(x => x.form === 'meeting'); if (t) f.elements.type_id.value = t.id; }
+    pick();
+    if (meeting) link(meeting);
     f.onsubmit = async ev => {
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])');
       const body = { type_id: +v.type_id, title: v.title, content: v.content, want_date: v.want_date, urgent: f.elements.urgent.checked,
-        extra: Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith('x_')).map(([k, x]) => [k.slice(2), x])) };
+        extra: Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith('x_')).map(([k, x]) => [k.slice(2), x])), meeting_id: linked && form() === 'meeting' ? linked.id : null };
       b.disabled = true;
       try {
         const r = await this.api.req('POST', '/api/proposals', body), bad = await att.save(r.id);
@@ -127,30 +161,8 @@ class ProposalPage {
     };
     d.showModal();
   }
-  /** Ô đính kèm (dùng lại phần đính kèm của trang Nhiệm vụ): chọn file → tải lên sau khi có số phiếu */
-  attach(d) {
-    const box = d.querySelector('.att-box'), self = { files: [] }, tt = TaskTracker;
-    if (!box) return { save: async () => [] };
-    const EXT = ['doc', 'docx', 'xls', 'xlsx', 'pdf', 'zip', 'jpg', 'jpeg', 'png', 'gif', 'webp'], e = Utils.esc;
-    const draw = () => {
-      box.innerHTML = self.files.map((x, i) => `<span class="att-file new"><i class="fa-solid ${tt.fileIcon(x.name)}"></i>${e(x.name)} <small>${tt.fileSize(x.size)} · chờ gửi</small><button type="button" data-unadd="${i}" aria-label="Bỏ file">&times;</button></span>`).join('')
-        + `<label class="btn ghost small att-add"><i class="fa-solid fa-paperclip"></i> Đính kèm file<input type="file" multiple hidden accept="${EXT.map(x => '.' + x).join(',')}"></label>`;
-    };
-    box.addEventListener('click', ev => { const b = ev.target.closest('[data-unadd]'); if (b) { self.files.splice(+b.dataset.unadd, 1); draw(); } });
-    box.addEventListener('change', ev => {
-      const errs = [];
-      for (const file of ev.target.files) {
-        if (!EXT.includes(file.name.split('.').pop().toLowerCase())) errs.push(`${file.name}: chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint)`);
-        else if (file.size > 20 * 1048576) errs.push(`${file.name}: lớn hơn 20 MB`);
-        else if (!file.size) errs.push(`${file.name}: file rỗng`);
-        else if (self.files.length >= 10) errs.push(`${file.name}: tối đa 10 file`);
-        else self.files.push(file);
-      }
-      draw(); if (errs.length) Dlg.alert('Không đính kèm được:\n' + errs.join('\n'));
-    });
-    draw();
-    return { save: async id => { const bad = []; for (const file of self.files) { try { await this.upload(id, file); } catch (err) { bad.push(`${file.name}: ${err.message}`); } } return bad; } };
-  }
+  /** Ô đính kèm: chọn file → tải lên sau khi có số phiếu (Utils.filePicker) */
+  attach(d) { return Utils.filePicker(d.querySelector('.att-box'), (id, file) => this.upload(id, file)); }
   upload(id, file) { return file.arrayBuffer().then(buf => this.api.req('POST', `/api/proposals/${id}/files?slot=&name=${encodeURIComponent(file.name)}`, buf)); }
 
   // ===== Chi tiết + thao tác =====
@@ -172,7 +184,8 @@ class ProposalPage {
         <button type="button" class="dlg-x" data-close aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="dlg-scroll">
-        <div class="td-body"><p class="td-lbl">Tiêu đề</p><p class="td-title">${e(x.title)}${x.urgent ? ' <span class="badge s-bad">Khẩn</span>' : ''}</p></div>
+        <div class="td-body"><p class="td-lbl">Tiêu đề</p><p class="td-title">${e(x.title)}${x.urgent ? ' <span class="badge s-bad">Khẩn</span>' : ''}</p>
+          ${x.meeting ? `<a class="prop-meet-link" href="meetings.html?id=${x.meeting.id}"><i class="fa-solid fa-calendar-days"></i> Cuộc họp: ${e(x.meeting.title)} — ${x.meeting.start}–${x.meeting.end} ${x.meeting.day.split('-').reverse().join('/')} · ${e(x.meeting.place)}${x.meeting.status === 'cancelled' ? ' <b>(đã hủy)</b>' : ''}</a>` : ''}</div>
         <ol class="prop-flow${closed ? ' stop' : ''}">${PROP_FLOW.map((s, k) => `<li class="${closed ? '' : k < cur ? 'done' : k === cur ? 'now' : ''}">${e({ sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành' }[s])}</li>`).join('')}
           ${closed ? `<li class="now bad">${e(x.status_name)}</li>` : ''}</ol>
         <div class="td-info">

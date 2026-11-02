@@ -121,7 +121,7 @@ class ChatPage {
       const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3;
       html += `<div class="chat-row${mine ? ' mine' : ''}${sys ? ' sys' : ''}${cont ? ' cont' : ''}" data-mid="${m.id}">
         ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? '<span class="avatar chat-ic notice" style="width:30px;height:30px;font-size:13px"><i class="fa-solid fa-bell"></i></span>' : Account.avatar(who, 30).outerHTML}</span>`}
-        <div class="msg-wrap"><div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
+        <div class="msg-wrap"><div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : /^meetings/.test(m.link) ? 'Mở cuộc họp' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
         ${sys ? '' : ChatMsg.tools(m)}</div>`;
       prev = m;
     }

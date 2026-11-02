@@ -224,8 +224,10 @@ class TaskTracker {
       <div class="dlg-scroll">
         <div class="td-body"><p class="td-lbl">Nhiệm vụ / văn bản chỉ đạo</p><p class="td-title">${e(t.task)}</p><div class="td-chips">${chips}</div></div>
         <div class="td-prog"><div class="td-card">
-          <div class="td-prow"><span>Nhập tiến độ</span><span class="td-pct">${pct}%</span></div>
-          <div class="td-bar"><div style="width:${Math.min(100, pct)}%"></div></div>
+          <div class="td-prow"><span>Nhập tiến độ${t.source === 'web' && t.editable ? ' <small>(kéo để sửa, tự lưu)</small>' : ''}</span><span class="td-pct">${pct}%</span></div>
+          ${t.source === 'web' && t.editable // nhiệm vụ web: sửa tiến độ ngay tại đây (form thêm / sửa không có ô tiến độ)
+            ? `<input type="range" class="td-range" min="50" max="100" step="5" value="${Math.min(100, Math.max(50, pct))}" aria-label="Tiến độ (%)" style="--p:${(Math.min(100, Math.max(50, pct)) - 50) * 2}%">`
+            : `<div class="td-bar"><div style="width:${Math.min(100, pct)}%"></div></div>`}
           <p class="td-done${t.done ? ' yes' : ''}">${t.done ? '<i class="fa-solid fa-check"></i> ' : ''}Đã đánh dấu Done: ${t.done ? 'Có' : 'Không'}</p>
         </div></div>
         <div class="td-info">
@@ -250,6 +252,15 @@ class TaskTracker {
     const ed = d.querySelector('[data-edit]'), del = d.querySelector('[data-del]');
     if (ed) ed.onclick = () => this.openForm(t);
     if (del) del.onclick = () => this.remove(t);
+    const rg = d.querySelector('.td-range');
+    if (rg) {
+      rg.oninput = () => { d.querySelector('.td-pct').textContent = rg.value + '%'; rg.style.setProperty('--p', (rg.value - 50) * 2 + '%'); }; // thanh kéo 50–100%
+      rg.onchange = async () => { // thả chuột → lưu
+        try { await this.api.updateTask(t.id, { progress: +rg.value }); Utils.toast(`Đã lưu tiến độ ${rg.value}%`); await this.load();
+          const n = this.all.find(x => x.id === t.id); if (n && d.open) this.openDetail(n); }
+        catch (err) { Dlg.alert(err.message); }
+      };
+    }
     d.showModal();
   }
 
@@ -287,7 +298,6 @@ class TaskTracker {
         <label>Ngày bắt đầu<input type="date" name="start_date" value="${e(t ? t.startRaw : '')}"></label>
         <label>Ngày kết thúc (hạn)<input type="date" name="deadline" value="${e(t ? t.deadlineRaw : '')}"></label>
         <label>Giờ hạn<select name="dl_hour">${hours}</select></label>
-        <label>Tiến độ (%)<input type="number" name="progress" min="0" max="100" step="1" value="${t ? Math.round((t.progress || 0) * 100) : 0}"></label>
         <label class="wide">Căn cứ<textarea name="basis" rows="2" maxlength="5000">${e(t ? t.basis : '')}</textarea></label>
         <label class="wide">Kết quả<textarea name="result" rows="2" maxlength="5000">${e(t ? t.result : '')}</textarea></label>
         <div class="wide att-box" data-slot="result"></div>
@@ -303,7 +313,7 @@ class TaskTracker {
     f.onsubmit = async ev => {
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])');
-      v.done = f.elements.done.checked; v.reject = f.elements.reject.checked; v.owner_id = +v.owner_id; v.dl_hour = +v.dl_hour; v.progress = +v.progress;
+      v.done = f.elements.done.checked; v.reject = f.elements.reject.checked; v.owner_id = +v.owner_id; v.dl_hour = +v.dl_hour; // tiến độ không nhập trên web: tạo mới mặc định 60% (máy chủ), sửa thì giữ nguyên
       b.disabled = true;
       try {
         const r = t ? await this.api.updateTask(t.id, v) : await this.api.createTask(v);

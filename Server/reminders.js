@@ -6,7 +6,7 @@
 //     Máy chủ tắt đúng giờ: bật lại trong ngày thì gửi bù (mỗi ngày một lần, ghi meta digest_date).
 // Trạng thái tính giống web (Utils.calcStatus): Done / tiến độ 100% = xong; ngày bắt đầu sau hôm nay = lên lịch; không có hạn = thường xuyên;
 // trễ = đã qua giờ hạn (dl_hour) của ngày hạn; sắp đến hạn = chưa trễ và còn 0..SOON_DAYS ngày.
-const { db, setMeta } = require('./db'), auth = require('./auth'), chat = require('./chat'), sheet = require('./sheet'), cfg = require('./config-server'), { adb } = auth;
+const { db, setMeta } = require('./db'), auth = require('./auth'), meetings = require('./meetings'), chat = require('./chat'), sheet = require('./sheet'), cfg = require('./config-server'), { adb } = auth;
 
 const DIGEST_TIME = cfg.DIGEST_TIME || '07:30', DIGEST_DAYS = cfg.DIGEST_DAYS || [1, 2, 3, 4, 5], SOON_DAYS = cfg.SOON_DAYS ?? 3, MAX_LINES = 15, DAY = 864e5;
 const p2 = n => String(n).padStart(2, '0');
@@ -41,7 +41,8 @@ function buildDigest(now = new Date()) {
   const byId = new Map(users.map(u => [u.id, u])), byKey = new Map(users.filter(u => u.full_name).map(u => [sheet.nameKey(u.full_name), u]));
   const leadsOf = new Map(); // phòng → lãnh đạo trực tiếp
   for (const u of users) if (auth.DEPT_LEADS.includes(u.role) && u.department_id) (leadsOf.get(u.department_id) || leadsOf.set(u.department_id, []).get(u.department_id)).push(u);
-  const box = new Map(), get = id => box.get(id) || box.set(id, { own: [], team: [], props: [] }).get(id);
+  const box = new Map(), get = id => box.get(id) || box.set(id, { own: [], team: [], props: [], meets: [] }).get(id);
+  for (const [id, list] of meetings.todayFor(isoDay(now))) if (byId.has(id)) get(id).meets.push(...list); // cuộc họp hôm nay (người đăng ký, chủ trì, được mời)
   for (const t of db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL').all()) {
     const owner = t.source === 'web' ? byId.get(t.owner_id) : byKey.get(sheet.nameKey(t.owner)); if (!owner) continue;
     const d = dueOf(t, now); if (!d) continue;
@@ -67,14 +68,16 @@ function buildDigest(now = new Date()) {
   const lines = (list, fmt) => { const s = list.slice(0, MAX_LINES).map(fmt); if (list.length > MAX_LINES) s.push(`  … và ${list.length - MAX_LINES} việc khác`); return s; };
   const out = new Map();
   for (const [id, b] of box) {
-    if (!b.own.length && !b.team.length && !b.props.length) continue;
+    if (!b.own.length && !b.team.length && !b.props.length && !b.meets.length) continue;
     const cnt = l => { const n = l.filter(x => x.d.late).length; return [n ? `${n} quá hạn` : '', l.length - n ? `${l.length - n} sắp đến hạn` : ''].filter(Boolean).join(', '); };
     const parts = [`Nhắc việc ngày ${dmy(now)}`];
+    if (b.meets.length) parts.push(`Họp hôm nay (${b.meets.length}):`, ...b.meets.map(x => `• ${x}`));
     if (b.own.length) parts.push(`Việc của bạn (${cnt(b.own)}):`, ...lines(b.own.sort(order), x => `• [${dueText(x.d)}] ${short(x.task)}`));
     if (b.team.length) parts.push(`Việc của phòng (${cnt(b.team)}):`, ...lines(b.team.sort(order), x => `• ${x.name} — [${dueText(x.d)}] ${short(x.task, 70)}`));
     if (b.props.length) parts.push(`Phiếu đề nghị cần xử lý (${b.props.length}):`, ...lines(b.props.sort((a, c) => a.days - c.days), x => `• ${x.text}`));
-    parts.push('Bấm để mở trang Nhiệm vụ tới hạn.');
-    out.set(id, parts.join('\n'));
+    const tasks = b.own.length || b.team.length || b.props.length;
+    parts.push(tasks ? 'Bấm để mở trang Nhiệm vụ tới hạn.' : 'Bấm để mở Lịch họp.');
+    out.set(id, { text: parts.join('\n'), kind: tasks ? 'soon' : 'meetings' });
   }
   return out;
 }
@@ -82,7 +85,7 @@ function buildDigest(now = new Date()) {
 /** Gửi nhắc việc cho mọi người (ghi lại ngày đã gửi). Trả về số người nhận */
 function sendDigest(now = new Date()) {
   const all = buildDigest(now);
-  for (const [id, text] of all) chat.notify(id, text, 'soon', 0);
+  for (const [id, x] of all) chat.notify(id, x.text, x.kind, 0);
   setMeta('digest_date', isoDay(now)); setMeta('digest_info', JSON.stringify({ at: now.getTime(), users: all.size }));
   return all.size;
 }

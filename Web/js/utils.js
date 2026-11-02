@@ -189,6 +189,31 @@ const Dlg = {
   prompt(msg, o) { return this.open('prompt', msg, o); }
 };
 
+/** Ô chọn file đính kèm trong form tạo mới (phiếu đề nghị, cuộc họp): file chờ gửi, kiểm tra loại / dung lượng ngay khi chọn.
+ *  upload(id, file) gọi sau khi đối tượng đã có id. Trả về { save(id) → [lỗi] } */
+Utils.filePicker = (box, upload) => {
+  const files = [], tt = TaskTracker, e = Utils.esc, EXT = ['doc', 'docx', 'xls', 'xlsx', 'pdf', 'zip', 'jpg', 'jpeg', 'png', 'gif', 'webp'];
+  if (!box) return { save: async () => [] };
+  const draw = () => {
+    box.innerHTML = files.map((x, i) => `<span class="att-file new"><i class="fa-solid ${tt.fileIcon(x.name)}"></i>${e(x.name)} <small>${tt.fileSize(x.size)} · chờ gửi</small><button type="button" data-unadd="${i}" aria-label="Bỏ file">&times;</button></span>`).join('')
+      + `<label class="btn ghost small att-add"><i class="fa-solid fa-paperclip"></i> Đính kèm file<input type="file" multiple hidden accept="${EXT.map(x => '.' + x).join(',')}"></label>`;
+  };
+  box.addEventListener('click', ev => { const b = ev.target.closest('[data-unadd]'); if (b) { files.splice(+b.dataset.unadd, 1); draw(); } });
+  box.addEventListener('change', ev => {
+    const errs = [];
+    for (const file of ev.target.files) {
+      if (!EXT.includes(file.name.split('.').pop().toLowerCase())) errs.push(`${file.name}: chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint)`);
+      else if (file.size > 20 * 1048576) errs.push(`${file.name}: lớn hơn 20 MB`);
+      else if (!file.size) errs.push(`${file.name}: file rỗng`);
+      else if (files.length >= 10) errs.push(`${file.name}: tối đa 10 file`);
+      else files.push(file);
+    }
+    draw(); if (errs.length) Dlg.alert('Không đính kèm được:\n' + errs.join('\n'));
+  });
+  draw();
+  return { save: async id => { const bad = []; for (const file of files) { try { await upload(id, file); } catch (err) { bad.push(`${file.name}: ${err.message}`); } } return bad; } };
+};
+
 /** Các <option> phòng / đơn vị theo cây tổ chức. list = [{ id, name, depth }] theo thứ tự cây (GET /api/admin/departments, /api/packages/meta);
  *  phòng của đơn vị trực thuộc (depth 1) thụt vào dưới đơn vị. sel = id đang chọn */
 Utils.deptOptions = (list, sel) => (list || []).map(d => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${d.depth ? '\u00a0\u00a0\u00a0\u00a0└\u00a0' : ''}${Utils.esc(d.name)}</option>`).join('');

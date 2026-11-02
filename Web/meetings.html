@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lịch họp</title>
+  <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body data-page="meetings">
+
+  <aside class="app-sidebar">
+    <div>
+      <a class="brand" href="index.html" aria-label="Về trang Tổng quan">
+        <img class="brand-logo" src="asset/logo_cds.png" alt="Chuyển đổi số" />
+        <h1><b class="brand-dept">QUẢN LÝ CÔNG VIỆC</b><span>Sở Khoa học và Công nghệ</span></h1>
+      </a>
+      <nav>
+        <div class="sidebar-sep">Tổng hợp</div>
+        <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
+        <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
+        <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
+        <a href="meetings.html" class="sidebar-link active"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
+        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
+        <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+        <div class="sidebar-sep">Danh mục</div>
+        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
+      <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author"></span></div>
+    </div>
+  </aside>
+
+  <div class="app-main-wrap">
+    <div class="topbar">
+      <header class="app-header">
+        <div class="header-left">
+          <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
+          <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div class="title">LỊCH HỌP</div>
+        <div class="header-right">
+          <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden>
+            <div class="muted">Đang tải thông tin tài khoản…</div>
+          </div>
+        </div>
+      </header>
+      <div id="errBanner" class="error-banner" role="alert" hidden></div>
+    </div>
+    <main>
+
+      <section id="page-meetings" class="page active">
+        <div class="toolbar meet-bar">
+          <div class="seg" id="meetViews"><button type="button" data-view="week"><i class="fa-solid fa-calendar-week"></i> Tuần</button><button type="button" data-view="list"><i class="fa-solid fa-list"></i> Danh sách</button></div>
+          <div class="meet-nav" id="meetWeekNav"><button type="button" class="btn ghost small" id="meetPrev" aria-label="Tuần trước"><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="btn ghost small" id="meetToday">Tuần này</button><button type="button" class="btn ghost small" id="meetNext" aria-label="Tuần sau"><i class="fa-solid fa-chevron-right"></i></button>
+            <b id="meetWeekLabel"></b></div>
+          <select id="meetRange" aria-label="Khoảng thời gian"><option value="next">Sắp tới</option><option value="past">Đã qua (1 năm)</option><option value="cancelled">Đã hủy (sắp tới)</option></select>
+          <input id="meetSearch" type="search" placeholder="Tìm cuộc họp, người chủ trì, thành phần..." aria-label="Tìm cuộc họp" />
+          <select id="meetWho" aria-label="Lọc"><option value="">Tất cả cuộc họp</option><option value="mine">Cuộc họp của tôi</option></select>
+          <select id="meetRoom" aria-label="Lọc địa điểm"><option value="">Mọi địa điểm</option></select>
+          <button id="meetRooms" class="btn ghost" hidden title="Thêm / sửa phòng họp (chỉ quản trị viên)"><i class="fa-solid fa-door-open"></i> Phòng họp</button>
+          <button id="meetAdd" class="btn"><i class="fa-solid fa-plus"></i> Đăng ký lịch họp</button>
+        </div>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Đăng ký cuộc họp / hội nghị và đặt phòng họp của Sở (không cần duyệt; phòng đã có người đặt trùng giờ thì không đăng ký được).
+          Cần Văn phòng chuẩn bị (hội trường, âm thanh, nước uống...): mở cuộc họp, bấm <b>Đề nghị chuẩn bị họp</b>. <span class="muted-s" id="meetTotal"></span></p>
+        <div class="meet-week" id="meetWeek"></div>
+        <div class="table-wrap" id="meetListWrap" hidden><table id="meetTable">
+          <thead><tr><th>Ngày</th><th>Giờ</th><th>Cuộc họp</th><th>Địa điểm</th><th>Chủ trì</th><th>Trạng thái</th></tr></thead><tbody></tbody></table></div>
+        <dialog id="meetDialog"></dialog>
+        <dialog id="meetForm"></dialog>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong class="app-version"></strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
+    </footer>
+  </div>
+
+  <script src="js/config-web.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/cts.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/meetings.js"></script>
+  <script src="js/import.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

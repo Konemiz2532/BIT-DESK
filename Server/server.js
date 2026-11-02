@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
-const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders');
+const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings');
 
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -109,7 +109,7 @@ const userNames = () => new Map(auth.adb.prepare('SELECT id, full_name, username
  *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo Sở, admin: bất kỳ ai */
 function assignees(u) {
   const sub = leadSub(u), deps = new Map(auth.deptTree().map(d => [d.id, d]));
-  return auth.adb.prepare('SELECT id, full_name, username, department_id FROM users WHERE active = 1 ORDER BY full_name').all()
+  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'admin' ORDER BY full_name").all() // không giao nhiệm vụ cho tài khoản quản trị
     .filter(x => (deps.get(x.department_id) || { tasks_from: 'web' }).tasks_from === 'web' && (x.id === u.id || seesAllTasks(u) || sub.includes(x.department_id)))
     .map(x => ({ id: x.id, name: x.full_name || x.username, departmentId: x.department_id || null, departmentName: x.department_id ? (deps.get(x.department_id) || {}).label || '' : '' }));
 }
@@ -156,7 +156,7 @@ function cleanTask(d, u, cur) {
     set.field = d.field || '';
   }
   for (const k of ['reject', 'done']) if (k in d) set[k] = d[k] && d[k] !== '0' ? 1 : 0;
-  if ('progress' in d) { const n = Number(d.progress); if (!(n >= 0 && n <= 100)) return { error: 'Tiến độ phải từ 0 đến 100%' }; set.progress = Math.round(n) / 100; }
+  if ('progress' in d) { const n = Number(d.progress); if (!(n >= 50 && n <= 100)) return { error: 'Tiến độ phải từ 50 đến 100%' }; set.progress = Math.round(n) / 100; } // tạo mới mặc định 60%, không cho xuống dưới 50%
   for (const k of ['start_date', 'deadline']) if (k in d) { const v = String(d[k] || '').trim(); if (v && !DATE_RE.test(v)) return { error: 'Ngày không hợp lệ' }; set[k] = v; }
   if ('dl_hour' in d) { const h = Number(d.dl_hour); if (!(Number.isInteger(h) && h >= 0 && h <= 23)) return { error: 'Giờ hạn không hợp lệ' }; set.dl_hour = h; }
   const start = 'start_date' in set ? set.start_date : cur && cur.start_date, end = 'deadline' in set ? set.deadline : cur && cur.deadline;
@@ -339,7 +339,7 @@ async function api(req, res, p) {
       return send(res, 403, { error: ownerId === u.id && auth.taskSource(u.departmentId) === 'sheet' ? 'Phòng của bạn nhập nhiệm vụ từ Google Sheet, không thêm nhiệm vụ trên web.' : 'Bạn không giao được nhiệm vụ cho người này.' });
     const r = cleanTask(d, u, null); if (r.error) return send(res, 400, { error: r.error });
     const owner = auth.adb.prepare('SELECT full_name, username, department_id FROM users WHERE id = ?').get(ownerId), now = Date.now();
-    const v = { priority: '', field: '', basis: '', result: '', note: '', reject: 0, done: 0, progress: 0, start_date: '', deadline: '', dl_hour: 17, ...r.set,
+    const v = { priority: '', field: '', basis: '', result: '', note: '', reject: 0, done: 0, progress: 0.6, start_date: '', deadline: '', dl_hour: 17, ...r.set, // tiến độ mặc định 60% (form web không có ô tiến độ)
       source: 'web', owner: owner.full_name || owner.username, owner_id: ownerId, department_id: owner.department_id || null, stt: nextWebStt(ownerId),
       assigned_by: ownerId === u.id ? null : u.id, created_by: u.id, created_at: now, updated_at: now };
     const ks = Object.keys(v), id = db.prepare(`INSERT INTO tasks (${ks.join(',')}) VALUES (${ks.map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
@@ -560,6 +560,7 @@ http.createServer(async (req, res) => {
     if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm
     if (await proposals.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/proposals/*: Phiếu đề nghị
+    if (await meetings.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/meetings/*: Lịch họp
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await chat.handle(req, res, p, user, { readBody, send, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
