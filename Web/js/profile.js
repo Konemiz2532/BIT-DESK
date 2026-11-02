@@ -119,9 +119,11 @@ window.PageInit = api => {
     if (!await Dlg.confirm(active ? 'Thôi xem lĩnh vực này ngay bây giờ?' : 'Hủy yêu cầu này?')) return;
     try { await api.req('POST', `/api/duty-requests/${b.closest('tr').dataset.id}/cancel`); await loadReq(); if (active) api.me().then(render); } catch (err) { Utils.showError(err.message); }
   });
-  window.addEventListener('inbox', () => loadReq().catch(() => {})); // vừa có thông báo (được duyệt / từ chối) → cập nhật trạng thái
+  // Có thông báo MỚI (được duyệt / từ chối) → cập nhật trạng thái. Lần đếm đầu tiên khi mở trang không tính (đã tải ở dưới)
+  let seen = null;
+  window.addEventListener('inbox', ev => { const n = ev.detail.notice + ev.detail.approval; if (seen !== null && n > seen) loadReq().catch(() => {}); seen = n; });
 
-  Promise.all([api.me(), api.req('GET', '/api/positions').catch(() => [])]).then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
+  Promise.all([Account.ready || api.me(), api.req('GET', '/api/positions').catch(() => [])]) // auth/me: dùng chung lần gọi của account.js.then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
   loadReq().catch(err => Utils.showError(err.message));
   loadSessions().catch(err => Utils.showError(err.message));
 

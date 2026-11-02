@@ -96,7 +96,11 @@ const Account = {
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
     if (CONFIG.DEMO) { document.body.dataset.role = 'admin'; menu.replaceChildren(el('div', '', 'Chế độ dữ liệu mẫu'), el('div', 'muted', 'Mở qua máy chủ (node server.js) để đăng nhập.')); return; }
-    api.me().then(u => {
+    // Gọi cùng lúc với auth/me (không đợi biết tài khoản): số tin chưa đọc, quyền thêm nhiệm vụ (nút trên thanh trên cùng; trang Nhiệm vụ tự hỏi riêng)
+    Inbox.start();
+    if (!document.getElementById('taskAdd')) this.taskMeta = api.req('GET', '/api/tasks/meta').catch(() => null);
+    this.ready = api.me(); // trang riêng (Thông tin tài khoản...) dùng chung kết quả, không gọi auth/me lần nữa
+    this.ready.then(u => {
       this.set(u); KeyGate.sync(u.unlockMs || 0);
       const page = location.pathname.split('/').pop() || 'index.html';
       const item = (icon, text, href, onClick) => {
@@ -122,7 +126,7 @@ const Account = {
         a.innerHTML = '<i class="fa-solid fa-screwdriver-wrench"></i> '; a.append('Quản trị');
         nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);
       }
-      SessionGuard.start(api, u.session); Inbox.start();
+      SessionGuard.start(api, u.session);
       if (typeof MiniChat !== 'undefined') MiniChat.start(u);
       window.dispatchEvent(new CustomEvent('account-ready', { detail: u }));
     });
@@ -134,7 +138,7 @@ const Account = {
     const host = document.querySelector('.app-header .header-left');
     if (!host || u.role === 'admin' || CONFIG.DEMO || this.addTaskAsked || document.getElementById('taskAdd')) return; // trang Nhiệm vụ đã có nút Thêm nhiệm vụ riêng
     this.addTaskAsked = true;
-    this.api.req('GET', '/api/tasks/meta').then(m => {
+    (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
       if (!m || !m.canCreate) return;
       const a = document.createElement('a');
       a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';

@@ -1,5 +1,5 @@
 // server/server.js — chạy: node server.js  → mở http://localhost:3000
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
@@ -10,7 +10,17 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
-const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+// JSON ≥ 1 KB: nén br (mức 5: nhanh, ~10 ms cho danh sách 1500 nhiệm vụ 800 KB → ~55 KB) hoặc gzip nếu trình duyệt nhận
+const send = (res, code, obj) => {
+  let body = Buffer.from(JSON.stringify(obj), 'utf8');
+  const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' }, ae = String((res.req && res.req.headers['accept-encoding']) || '');
+  if (body.length >= 1024 && /\b(br|gzip)\b/.test(ae)) {
+    const br = /\bbr\b/.test(ae);
+    body = br ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }) : zlib.gzipSync(body, { level: 6 });
+    head['Content-Encoding'] = br ? 'br' : 'gzip';
+  }
+  res.writeHead(code, { ...head, 'Content-Length': body.length }); res.end(body);
+};
 /** Lỗi có thông báo dành cho người dùng (hiện nguyên văn). Lỗi khác chỉ ghi log, người dùng nhận thông báo chung — không lộ chi tiết bên trong máy chủ */
 const userError = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const readBody = req => new Promise((ok, no) => {
@@ -132,6 +142,24 @@ function taskScope(u) {
   for (const t of db.prepare("SELECT owner_id, department_id, created_by FROM tasks WHERE source = 'web' AND deleted_at IS NULL").all())
     if (webVisible(u, t)) { const n = names.get(t.owner_id) || '(Không rõ)'; add(sheet.nameKey(n), n, t.department_id || null); }
   return { keys, people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
+}
+/** Nhiệm vụ (chưa xóa, cả hai nguồn) người u xem được. Danh mục bị ẩn (khác lĩnh vực) chỉ lọc trên nhiệm vụ sheet của chính mình */
+function visibleTasks(u) {
+  const hidden = hiddenFieldCodes(u), me = ownerOf(u), { keys } = taskScope(u);
+  return db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all().filter(t => {
+    if (t.source === 'web') return webVisible(u, t);
+    const k = sheet.nameKey(t.owner);
+    return keys.has(k) && !(k === me && hidden.has(t.field));
+  });
+}
+/** Dòng nhiệm vụ gửi cho web (danh sách đầy đủ). Chỉ sửa được nhiệm vụ sheet của mình (admin: tất cả) */
+function taskRows(u, list) {
+  const me = ownerOf(u), admin = isAdmin(u), names = userNames(), files = attachments.listFor('task', list.filter(t => t.source === 'web').map(t => t.id));
+  return list.map(t => {
+    if (t.source === 'web') return webRow(u, t, names, files);
+    const own = sheet.nameKey(t.owner) === me;
+    return { ...t, mine: own, editable: admin || own, deletable: false };
+  });
 }
 /** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
 const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: true, deletable: webDeletable(u, t),
@@ -315,16 +343,27 @@ async function catalog(req, res, kind, id) {
 // ===== API =====
 async function api(req, res, p) {
   const m = req.method;
-  if (m === 'GET' && p === '/api/tasks') {
-    const hidden = hiddenFieldCodes(req.user);
-    // Nhiệm vụ trong phạm vi xem. Danh mục bị ẩn (khác lĩnh vực) chỉ lọc trên nhiệm vụ của chính mình; chỉ sửa được nhiệm vụ của mình (admin: tất cả)
-    const u = req.user, me = ownerOf(u), { keys } = taskScope(u), admin = isAdmin(u), names = userNames();
-    const all = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all(), files = attachments.listFor('task', all.filter(t => t.source === 'web').map(t => t.id));
-    return send(res, 200, all.flatMap(t => {
-      if (t.source === 'web') return webVisible(u, t) ? [webRow(u, t, names, files)] : [];
-      const k = sheet.nameKey(t.owner), own = k === me;
-      return keys.has(k) && !(own && hidden.has(t.field)) ? [{ ...t, mine: own, editable: admin || own, deletable: false }] : [];
-    }));
+  if (m === 'GET' && p === '/api/tasks') return send(res, 200, taskRows(req.user, visibleTasks(req.user)));
+  // Trang Nhiệm vụ tới hạn: chỉ nhiệm vụ chưa xong, hạn đến hết 3 ngày tới (isSoon của tasktracker.js) + 1 ngày dư phòng lệch giờ; trình duyệt tự lọc đúng sắp đến hạn / trễ hạn
+  if (m === 'GET' && p === '/api/tasks/due') {
+    const lim = new Date(); lim.setHours(0, 0, 0, 0); lim.setDate(lim.getDate() + Math.max(3, cfg.SOON_DAYS) + 1);
+    return send(res, 200, taskRows(req.user, visibleTasks(req.user).filter(t => {
+      const dl = reminders.parseDay(t.deadline);
+      return !t.done && !(t.progress >= 1) && dl && dl <= lim;
+    })));
+  }
+  // Trang Tổng quan: chỉ các trường để đếm / vẽ biểu đồ (trình duyệt tự tính trạng thái như trang Nhiệm vụ), nhiệm vụ giống hệt nhau gộp một dòng.
+  // { owners: [tên], depts: { id: tên phòng }, rows: [[chỉ số owners, web 1 | sheet 0, phòng (web), priority, field, reject, done, progress, start_date, deadline, dl_hour, số nhiệm vụ]] }
+  if (m === 'GET' && p === '/api/tasks/summary') {
+    const names = userNames(), owners = [], oi = new Map(), groups = new Map();
+    for (const t of visibleTasks(req.user)) {
+      const web = t.source === 'web', owner = web ? names.get(t.owner_id) || t.owner : t.owner;
+      if (!oi.has(owner)) { oi.set(owner, owners.length); owners.push(owner); }
+      const row = [oi.get(owner), web ? 1 : 0, web ? t.department_id || 0 : 0, t.priority || '', t.field || '', t.reject ? 1 : 0, t.done ? 1 : 0, t.progress || 0, t.start_date || '', t.deadline || '', t.dl_hour];
+      const k = JSON.stringify(row), g = groups.get(k);
+      if (g) g[11]++; else groups.set(k, [...row, 1]);
+    }
+    return send(res, 200, { owners, depts: Object.fromEntries(auth.deptTree().map(d => [d.id, d.label])), rows: [...groups.values()] });
   }
   if (m === 'GET' && p === '/api/tasks/people') return send(res, 200, taskScope(req.user).people); // cho bộ lọc phòng / cá nhân
   // Thêm nhiệm vụ trên web: ai được giao cho ai (phòng dùng Google Sheet không thêm được)
@@ -515,7 +554,8 @@ const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/
 function serveStatic(req, res, p) {
   let rel; try { rel = decodeURIComponent(p === '/' ? '/index.html' : p); } catch { return plain(res, 400, 'Địa chỉ không hợp lệ'); }
   const f = path.join(WEB, rel);
-  if (!f.startsWith(WEB + path.sep) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
+  // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
+  if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
   const page = path.extname(f) === '.html' || !path.extname(f), user = auth.sessionUser(req, res); // không có đuôi: coi như mở trang
   if (rel === '/login.html' && user) return redirect(res, '/');   // đã đăng nhập thì không cần thấy trang đăng nhập
   if (!isPublic(rel)) {
@@ -525,10 +565,49 @@ function serveStatic(req, res, p) {
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
   }
-  fs.readFile(f, (err, data) => {
-    if (err) return plain(res, 404, 'Không tìm thấy trang');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': page ? 'no-store' : 'no-cache' }); res.end(data);
+  let c; try { c = loadFile(f); } catch { return plain(res, 404, 'Không tìm thấy trang'); }
+  const ext = path.extname(f), head = { 'Content-Type': MIME[ext] || 'application/octet-stream', Vary: 'Accept-Encoding' };
+  if (ext === '.html') return sendPacked(req, res, { ...head, 'Cache-Control': 'no-store' }, htmlOf(c), ext);
+  // Có ?v= (trang HTML tự gắn theo nội dung file) → giữ 1 năm; không có → hỏi lại mỗi lần, file không đổi thì 304 (không tải lại)
+  const versioned = new URL(req.url, 'http://x').searchParams.has('v'), etag = `W/"${c.tag}"`;
+  Object.assign(head, { 'Cache-Control': versioned ? 'private, max-age=31536000, immutable' : 'no-cache', ETag: etag });
+  if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).includes(etag)) { res.writeHead(304, head); return res.end(); }
+  sendPacked(req, res, head, c, ext);
+}
+
+// ===== File tĩnh: nén br / gzip + cache trình duyệt =====
+// Đọc một lần, giữ trong bộ nhớ theo thời điểm sửa file (sửa file trong Web/ là tự đọc lại, không cần khởi động lại server).
+// Trang HTML: tự gắn ?v=<mã nội dung> vào js/, css/, asset/ → trình duyệt dùng bản đã lưu, chỉ tải lại file nào vừa sửa.
+const PACK = new Set(['.html', '.js', '.css', '.json', '.svg']); // ảnh (png, jpg, webp) vốn đã nén
+const fileCache = new Map(); // đường dẫn → { mtime, size, data, tag, enc: { br, gzip } }
+const hashTag = buf => crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 12);
+function loadFile(f) {
+  const st = fs.statSync(f); if (!st.isFile()) throw new Error('không phải file');
+  const c = fileCache.get(f);
+  if (c && c.mtime === st.mtimeMs && c.size === st.size) return c;
+  const data = fs.readFileSync(f), n = { mtime: st.mtimeMs, size: st.size, data, tag: hashTag(data), enc: {} };
+  fileCache.set(f, n);
+  return n;
+}
+/** Trang HTML với ?v= gắn vào các file của web (cache theo nội dung: file con đổi thì trang đổi theo) */
+function htmlOf(c) {
+  const out = c.data.toString('utf8').replace(/(\b(?:src|href)=")((?:js|css|asset)\/[^"?#]+)"/g, (all, a, ref) => {
+    try { return `${a}${ref}?v=${loadFile(path.join(WEB, ref)).tag}"`; } catch { return all; }
   });
+  if (!c.html || c.html.src !== out) c.html = { src: out, data: Buffer.from(out, 'utf8'), enc: {} };
+  return c.html;
+}
+/** Gửi file (c = { data, enc }), nén nếu trình duyệt nhận và file là chữ; bản nén giữ lại cho lần sau */
+function sendPacked(req, res, head, c, ext) {
+  const ae = String(req.headers['accept-encoding'] || ''), enc = !PACK.has(ext) || c.data.length < 1024 ? null : /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
+  let body = c.data;
+  if (enc) {
+    body = c.enc[enc] ||= enc === 'br' ? zlib.brotliCompressSync(c.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: c.data.length } })
+      : zlib.gzipSync(c.data, { level: 9 });
+    head['Content-Encoding'] = enc;
+  }
+  res.writeHead(200, { ...head, 'Content-Length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 // CSP đang ở chế độ CHỈ BÁO (Report-Only): trình duyệt ghi vi phạm vào Console (F12), không chặn gì. Chạy ổn, không còn vi phạm thì mới đổi sang chặn thật

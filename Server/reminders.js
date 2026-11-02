@@ -128,4 +128,4 @@ function taskEvent(kind, u, before, after) {
   if (kind === 'restore') return send(t.owner_id, `${who} đã khôi phục nhiệm vụ ${q} của bạn.`);
 }
 
-module.exports = { start, status, sendDigest, buildDigest, due, taskEvent, dueOf };
+module.exports = { start, status, sendDigest, buildDigest, due, taskEvent, dueOf, parseDay };

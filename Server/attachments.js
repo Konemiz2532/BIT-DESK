@@ -36,7 +36,7 @@ const TYPES = {
   gif: ['image/gif', b => b.subarray(0, 4).toString('latin1') === 'GIF8'],
   webp: ['image/webp', b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP']
 };
-const SLOTS = { task: ['note', 'result'], proposal: [''] };
+const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''] };
 const rules = {}; // kind → { canView(u, id), canEdit(u, id), label(id) }
 /** Đăng ký loại đối tượng có file đính kèm */
 const register = (kind, r) => { rules[kind] = r; };
@@ -59,7 +59,7 @@ const cleanName = s => String(s || '').normalize('NFC').split(/[\\/]/).pop().rep
 async function upload(req, u, kind, ownerId, readRaw) {
   const r = rules[kind]; if (!r || !r.canEdit(u, ownerId)) throw fail('Bạn không được đính kèm file cho mục này.', 403);
   const q = new URL(req.url, 'http://x').searchParams, slot = q.get('slot') || '', name = cleanName(q.get('name'));
-  if (!SLOTS[kind].includes(slot)) throw fail('Vị trí đính kèm không hợp lệ');
+  if (!(SLOTS[kind] || []).includes(slot)) throw fail('Vị trí đính kèm không hợp lệ');
   const ext = path.extname(name).slice(1).toLowerCase(), t = TYPES[ext];
   if (!name || !t) throw fail(`File "${name || '?'}" không được nhận. Chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint).`);
   if (+req.headers['content-length'] > MAX_MB * 1048576) throw fail(`File "${name}" lớn hơn ${MAX_MB} MB.`, 413);

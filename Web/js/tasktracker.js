@@ -8,8 +8,9 @@ class TaskTracker {
   async load() {
     try {
       await this.api.loadFields(); // danh mục nhiệm vụ được thấy (mã, tên, màu)
-      const onTasks = !!document.getElementById('taskTable');
-      const [raw, people, meta] = await Promise.all([this.api.getTaskTracker(), this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
+      const onTasks = !!document.getElementById('taskTable'), due = !onTasks && !!document.getElementById('soonTable'), dash = !onTasks && !due && !!document.getElementById('kpiGrid');
+      // Tổng quan chỉ đếm / vẽ biểu đồ → bản gọn (vài KB); Tới hạn → chỉ nhiệm vụ sắp đến hạn / quá hạn; trang Nhiệm vụ → đầy đủ
+      const [raw, people, meta] = await Promise.all([dash ? this.api.getTaskSummary() : this.api.getTaskTracker(due), this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
       this.people = new Map(people.map(p => [p.key, p]));
       if (onTasks) this.applyMeta(meta || { canCreate: false, assignees: [] });
       this.all = raw.map(t => ({ ...t, ownerKey: Utils.nameKey(t.owner), daysLeft: Utils.daysLeft(t.deadline), status: Utils.calcStatus(t) }));

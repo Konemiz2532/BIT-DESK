@@ -27,6 +27,29 @@ function enqueue(ids) {
   return list.length;
 }
 
+/** Gửi một lô lên Apps Script, trả { ok, results }. Google trả trang lỗi HTML (từ chối dữ liệu, hết giờ chạy...) → lỗi có e.html */
+async function post(items) {
+  const r = await fetch(cfg.SHEET_WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120e3),
+    body: JSON.stringify({ token: cfg.SHEET_WRITE_TOKEN, items: items.map(x => ({ id: x.task_id, sheet: x.owner, stt: x.stt, task: x.task, priority: x.priority, field: x.field, reject: !!x.reject })) }) });
+  const text = await r.text();
+  let res;
+  try { res = JSON.parse(text); } catch {
+    // Lấy chữ hiển thị của trang lỗi (VD "Lỗi Dữ liệu bạn đã nhập vào ô E147 vi phạm quy tắc xác thực dữ liệu...")
+    const why = text.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ').trim().slice(0, 300);
+    const e = new Error(`Apps Script trả về trang lỗi (HTTP ${r.status})${why ? ': ' + why : ''}`);
+    e.html = true;
+    throw e;
+  }
+  if (!res.ok) throw new Error(res.error || 'Apps Script báo lỗi');
+  return res;
+}
+/** Hẹn thử lại (giãn dần tới 30 phút); lỗi dữ liệu (dataErr) quá MAX_TRIES lần thì dừng, hiện ở Quản trị › Hệ thống */
+function retry(items, msg, dataErr = false) {
+  const now = Date.now(), up = db.prepare('UPDATE sheet_outbox SET tries = tries + 1, failed = ?, next_at = ?, last_error = ? WHERE task_id = ?');
+  tx(() => items.forEach(x => up.run(dataErr && x.tries + 1 >= MAX_TRIES ? 1 : 0, now + Math.min(30 * 60e3, 30e3 * 2 ** x.tries), msg, x.task_id)));
+}
+
 async function flush() {
   if (!enabled() || running) return;
   running = true;
@@ -39,23 +62,35 @@ async function flush() {
       gone.forEach(r => db.prepare('DELETE FROM sheet_outbox WHERE task_id = ?').run(r.task_id)); // nhiệm vụ đã bị xóa khỏi sheet
       if (!live.length) continue;
       let res;
-      try {
-        const r = await fetch(cfg.SHEET_WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120e3),
-          body: JSON.stringify({ token: cfg.SHEET_WRITE_TOKEN, items: live.map(x => ({ id: x.task_id, sheet: x.owner, stt: x.stt, task: x.task, priority: x.priority, field: x.field, reject: !!x.reject })) }) });
-        const text = await r.text();
-        try { res = JSON.parse(text); } catch { throw new Error(`Apps Script trả về không phải JSON (HTTP ${r.status}). Kiểm tra URL và quyền truy cập "Bất kỳ ai".`); }
-        if (!res.ok) throw new Error(res.error || 'Apps Script báo lỗi');
-      } catch (e) { // lỗi mạng / cấu hình: cả lô thử lại sau, giãn dần
-        const now = Date.now(), up = db.prepare('UPDATE sheet_outbox SET tries = tries + 1, next_at = ?, last_error = ? WHERE task_id = ?');
-        tx(() => live.forEach(x => up.run(now + Math.min(30 * 60e3, 30e3 * 2 ** x.tries), e.message, x.task_id)));
-        setMeta('sheet_write_error', `${new Date().toISOString()} ${e.message}`);
-        log('Ghi sheet: lỗi, sẽ thử lại:', e.message);
-        return;
+      try { res = await post(live); } catch (e) {
+        if (!e.html || live.length === 1) { // lỗi mạng / cấu hình (hoặc chỉ một nhiệm vụ): thử lại sau, giãn dần
+          retry(live, e.message, e.html);
+          setMeta('sheet_write_error', `${new Date().toISOString()} ${e.message}`);
+          log('Ghi sheet: lỗi, sẽ thử lại:', e.message);
+          return;
+        }
+        // Google từ chối CẢ LÔ vì dữ liệu của một nhiệm vụ (VD danh mục không có trong ô thả xuống của sheet)
+        // → gửi từng nhiệm vụ, để nhiệm vụ lỗi không chặn các nhiệm vụ khác
+        log(`Ghi sheet: lô ${live.length} nhiệm vụ bị từ chối (${e.message}) → gửi từng nhiệm vụ`);
+        res = { results: [] };
+        for (let i = 0; i < live.length; i++) {
+          const x = live[i];
+          try { res.results.push(...((await post([x])).results || [])); }
+          catch (e1) {
+            const rest = e1.html ? [x] : live.slice(i); // mất mạng giữa chừng: các nhiệm vụ còn lại để lượt sau
+            retry(rest, e1.message, e1.html);
+            rest.forEach(y => res.results.push({ id: y.task_id, status: 'skip' }));
+            setMeta('sheet_write_error', `${new Date().toISOString()} "${x.owner}" STT ${x.stt}: ${e1.message}`);
+            log(`Ghi sheet: "${x.owner}" STT ${x.stt} lỗi:`, e1.message);
+            if (!e1.html) break;
+          }
+        }
       }
       const by = new Map((res.results || []).map(x => [x.id, x.status])), now = Date.now();
       let ok = 0, bad = 0;
       tx(() => live.forEach(x => {
         const st = by.get(x.task_id) || 'notfound';
+        if (st === 'skip') return; // đã ghi lỗi ở trên
         if (st === 'ok') { db.prepare('DELETE FROM sheet_outbox WHERE task_id = ?').run(x.task_id); ok++; return; }
         // không khớp dòng: có thể sheet vừa sửa nội dung mà web chưa đồng bộ → thử lại vài lần rồi mới dừng (hiện ở trang Quản trị)
         const fail = x.tries + 1 >= MAX_TRIES ? 1 : 0; bad++;

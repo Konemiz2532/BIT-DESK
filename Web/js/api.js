@@ -34,17 +34,30 @@ class Api {
   async logout() { try { await this.req('POST', '/api/auth/logout', {}); } catch {} location.replace('login.html?out=1'); }
 
   // ===== Nhiệm vụ: nội dung cập nhật tự động. Ưu tiên, Danh mục (field), Reject sửa được trên web =====
-  async getTaskTracker() {
+  /** due = true: chỉ nhiệm vụ chưa xong sắp đến hạn / quá hạn (trang Nhiệm vụ tới hạn) */
+  async getTaskTracker(due = false) {
     if (CONFIG.DEMO) {
       this._tasks ||= Mock.tasks().map((t, i) => ({ ...t, id: i + 1 }));
       return this._tasks.map(t => ({ ...t }));
     }
-    return (await this.req('GET', '/api/tasks')).map(r => ({
+    return (await this.req('GET', due ? '/api/tasks/due' : '/api/tasks')).map(r => ({
       id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
       departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
       reject: !!r.reject, done: !!r.done, progress: r.progress || 0, files: r.files || [],
       start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17
     }));
+  }
+  /** Trang Tổng quan: bản gọn (/api/tasks/summary — chỉ trường để đếm, dòng giống nhau gộp kèm số lượng) bung lại thành từng nhiệm vụ
+   *  cùng dạng getTaskTracker (không có nội dung, căn cứ, kết quả, ghi chú, file) → thống kê, biểu đồ, bộ lọc phòng / người giữ nguyên cách tính */
+  async getTaskSummary() {
+    if (CONFIG.DEMO) return this.getTaskTracker();
+    const { owners, depts, rows } = await this.req('GET', '/api/tasks/summary'), out = [];
+    for (const [o, web, dep, priority, field, reject, done, progress, s, d, h, n] of rows) {
+      const t = { owner: owners[o] || '', source: web ? 'web' : 'sheet', departmentId: dep || null, departmentName: dep ? depts[dep] || '' : '', priority, field,
+        reject: !!reject, done: !!done, progress: progress || 0, startRaw: s, deadlineRaw: d, start: Utils.parseDate(s), deadline: Utils.parseDate(d), dlHour: h || 17 };
+      for (let i = 0; i < n; i++) out.push({ ...t, id: -(out.length + 1) });
+    }
+    return out;
   }
   /** Những người có nhiệm vụ trong phạm vi xem: [{ key, name, departmentId, departmentName }] (cho bộ lọc phòng / cá nhân) */
   async taskPeople() { return CONFIG.DEMO ? [] : this.req('GET', '/api/tasks/people'); }
