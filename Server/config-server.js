@@ -4,7 +4,8 @@ const path = require('path'), fs = require('fs');
 // Mặc định: thư mục Data/ nằm cạnh Server/ và Web/. Muốn đặt chỗ khác: biến môi trường DATA_DIR.
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'Data');
 // Thông tin riêng (mã Google Sheet...) để trong Data/config.json, không ghi trong code:
-// { "SHEET_ID": "...", "LEGACY_TASK_OWNER": "...", "SHEET_WRITE_URL": "<URL ứng dụng web Apps Script>", "SHEET_WRITE_TOKEN": "<mã bí mật>" }
+// { "SHEET_ID": "...", "LEGACY_TASK_OWNER": "...", "SHEET_WRITE_URL": "<URL ứng dụng web Apps Script>", "SHEET_WRITE_TOKEN": "<mã bí mật>",
+//   "TRUST_PROXY": true, "PUBLIC_ORIGINS": ["https://ten-may.ten-tailnet.ts.net"], "DEBUG_HEADERS": false }   (3 mục cuối: đưa ra Internet qua Tailscale Funnel)
 const LOCAL = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8')); } catch { return {}; } })();
 module.exports = {
   DATA_DIR,
@@ -33,7 +34,13 @@ module.exports = {
   SESSION_IDLE_MIN: +process.env.SESSION_IDLE_MIN || 60,
   LOGIN_MAX_FAILS: 5,         // sai quá số lần này (cùng tên đăng nhập + cùng máy) trong LOGIN_WINDOW_MIN phút → tạm khóa đến hết cửa sổ đó
   LOGIN_WINDOW_MIN: 15,
-  TRUST_PROXY: process.env.TRUST_PROXY === '1',   // =1 chỉ khi server nằm sau nginx/IIS...: lấy IP thật từ X-Forwarded-For, nhận biết HTTPS
+  // Đứng sau proxy HTTPS chạy trên CHÍNH máy này (Tailscale Funnel / serve, nginx, IIS): bật để lấy IP thật (phần tử CUỐI của X-Forwarded-For, do proxy ghi)
+  // và nhận biết HTTPS (X-Forwarded-Proto, hoặc Host trùng PUBLIC_ORIGINS) → cookie có Secure. Chỉ tin header khi kết nối đến từ loopback (127.0.0.1 / ::1)
+  TRUST_PROXY: process.env.TRUST_PROXY === '1' || LOCAL.TRUST_PROXY === true,
+  // Địa chỉ công khai của web (VD: https://ten-may.ten-tailnet.ts.net): được chấp nhận ở kiểm tra Origin chống CSRF. Biến môi trường: phân cách bằng dấu phẩy
+  PUBLIC_ORIGINS: [...new Set(String(process.env.PUBLIC_ORIGINS || '').split(',').concat(LOCAL.PUBLIC_ORIGINS || []).map(s => String(s).trim().replace(/\/+$/, '')).filter(Boolean))],
+  // In header proxy của mỗi lần mở trang / gọi /api/auth (để xem proxy gửi gì). Chỉ bật tạm khi cài đặt, xong thì tắt
+  DEBUG_HEADERS: process.env.DEBUG_HEADERS === '1' || LOCAL.DEBUG_HEADERS === true,
   // Quyền: admin = quản trị viên (toàn quyền + trang Quản trị); unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm);
   // sub_lead = lãnh đạo phòng sự nghiệp (phòng của đơn vị trực thuộc); specialist = chuyên viên
   // (ngoài admin: xem + thêm/sửa/xóa + import + xuất biên bản, không có quyền quản trị). Nhiệm vụ phân công (duty) quản lý ở trang Quản trị.

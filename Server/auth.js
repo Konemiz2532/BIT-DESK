@@ -106,7 +106,9 @@ const COOKIE = 'qlcv_sid';
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 // ===== Mật khẩu: băm scrypt, mỗi mật khẩu một salt riêng =====
-const N = 16384, R = 8, P = 1, KEYLEN = 64;
+// N=2^14, r=8, p=5: một trong các bộ thông số OWASP khuyến nghị cho scrypt, chỉ tốn 16 MB RAM mỗi lần băm (N=2^17 tốn 128 MB → dễ bị đăng nhập dồn dập làm treo máy).
+// Băm theo thông số cũ (bản trước 8.18.1: p=1) vẫn đăng nhập được, và được băm lại theo thông số mới ngay khi đăng nhập đúng (needsRehash)
+const N = 16384, R = 8, P = 5, KEYLEN = 64;
 async function hashPassword(pw) {
   const salt = crypto.randomBytes(16), h = await scrypt(pw, salt, KEYLEN, { N, r: R, p: P });
   return `scrypt$${N}$${R}$${P}$${salt.toString('base64')}$${h.toString('base64')}`;
@@ -117,6 +119,7 @@ async function verifyPassword(pw, stored) {
   const want = Buffer.from(h, 'base64'), got = await scrypt(pw, Buffer.from(s, 'base64'), want.length, { N: +n, r: +r, p: +p });
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
+const needsRehash = stored => { const [alg, n, r, p] = String(stored).split('$'); return alg !== 'scrypt' || +n !== N || +r !== R || +p !== P; };
 let dummyHash; // so khớp với băm giả khi tên đăng nhập không tồn tại → thời gian phản hồi như nhau, không dò được tên có thật
 const dummy = async () => dummyHash ||= await hashPassword(crypto.randomBytes(12).toString('hex'));
 
@@ -138,8 +141,18 @@ function genPassword() { // mật khẩu tạm ngẫu nhiên, bỏ các ký tự
 }
 
 // ===== Tiện ích HTTP =====
-const ipOf = req => (cfg.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
-const isHttps = req => !!req.socket.encrypted || (cfg.TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https');
+const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
+/** Kết nối đến từ proxy tin cậy: bật TRUST_PROXY và proxy chạy trên chính máy này (loopback). Người ngoài gửi thẳng header giả không được tin */
+const fromProxy = req => cfg.TRUST_PROXY && LOOPBACK.test(req.socket.remoteAddress || '');
+/** IP người dùng. Sau proxy: phần tử CUỐI của X-Forwarded-For (do proxy ghi thêm; các phần tử trước do trình duyệt tự gửi, giả được) */
+const ipOf = req => {
+  if (!fromProxy(req)) return req.socket.remoteAddress || '';
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : req.socket.remoteAddress || '';
+};
+/** IP có phân biệt được người dùng không: loopback / trống = mọi người đi qua proxy đều giống nhau → không dùng để khóa theo máy */
+const ipKnown = ip => !!ip && !LOOPBACK.test(ip);
+const isHttps = req => !!req.socket.encrypted || (fromProxy(req) && (req.headers['x-forwarded-proto'] === 'https' || cfg.PUBLIC_ORIGINS.includes('https://' + req.headers.host)));
 const getCookie = req => {
   for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === COOKIE) return part.slice(i + 1).trim(); }
   return '';
@@ -149,12 +162,13 @@ function setCookie(req, res, value, maxAgeSec) {
   res.setHeader('Set-Cookie', c);
 }
 // Chống CSRF: yêu cầu thay đổi dữ liệu phải có header tự đặt (trình duyệt không gửi chéo trang được) và Origin (nếu có) phải trùng máy chủ
+// hoặc là một địa chỉ công khai đã khai báo (cfg.PUBLIC_ORIGINS — proxy có thể đổi Host thành localhost)
 function csrfOk(req) {
   if (req.method === 'GET' || req.method === 'HEAD') return true;
   if (!req.headers['x-requested-with']) return false;
   const o = req.headers.origin;
   if (!o) return true;
-  try { return new URL(o).host === req.headers.host; } catch { return false; }
+  try { const u = new URL(o); return u.host === req.headers.host || cfg.PUBLIC_ORIGINS.includes(u.origin); } catch { return false; }
 }
 
 // ===== Phiên đăng nhập =====
@@ -285,11 +299,14 @@ const sessionList = where => adb.prepare(`SELECT s.id, s.user_id, u.username, u.
 // ===== Chặn dò mật khẩu =====
 const WIN = () => cfg.LOGIN_WINDOW_MIN * 60e3;
 const note = (username, ip, ok, reason) => adb.prepare('INSERT INTO login_log (at, username, ip, ok, reason) VALUES (?,?,?,?,?)').run(Date.now(), username, ip, ok, reason);
-/** Số giây còn bị khóa (0 = không khóa). Khóa theo: cùng tên + cùng máy; cùng máy (mọi tên); cùng tên (mọi máy, ngưỡng cao hơn). */
+/** Số giây còn bị khóa (0 = không khóa). Khóa theo: cùng tên + cùng máy; cùng máy (mọi tên); cùng tên (mọi máy, ngưỡng cao hơn).
+ *  IP không phân biệt được (loopback / trống — VD mọi người vào qua proxy mà không có X-Forwarded-For) → chỉ khóa theo tên,
+ *  để một người gõ sai không khóa cả cơ quan */
 function lockedFor(username, ip) {
   const since = Date.now() - WIN(), m = cfg.LOGIN_MAX_FAILS;
   let wait = 0;
-  for (const [where, params, lim] of [['username = ? AND ip = ?', [username, ip], m], ['ip = ?', [ip], m * 6], ['username = ?', [username], m * 4]]) {
+  const rules = ipKnown(ip) ? [['username = ? AND ip = ?', [username, ip], m], ['ip = ?', [ip], m * 6], ['username = ?', [username], m * 4]] : [['username = ?', [username], m * 4]];
+  for (const [where, params, lim] of rules) {
     const rows = adb.prepare(`SELECT at FROM login_log WHERE ok = 0 AND at > ? AND ${where} ORDER BY at DESC LIMIT ?`).all(since, ...params, lim);
     if (rows.length >= lim) wait = Math.max(wait, rows[lim - 1].at + WIN() - Date.now());
   }
@@ -312,6 +329,7 @@ async function handle(req, res, p, readBody, send) {
     const u = adb.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, username);
     const ok = await verifyPassword(pw, u ? u.password_hash : await dummy());
     if (!u || !ok) { note(username, ip, 0, u ? 'bad_password' : 'no_user'); return send(res, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' }), true; }
+    if (needsRehash(u.password_hash)) adb.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(pw), u.id); // nâng thông số băm, không đổi mật khẩu
     if (!u.active) { note(username, ip, 0, 'inactive'); return send(res, 403, { error: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.' }), true; }
     const old = getCookie(req); if (old) adb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(old)); // phiên mới cho mỗi lần đăng nhập
     adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ? AND ip = ?').run(username, ip);
@@ -427,4 +445,4 @@ function cleanup() {
 cleanup(); setInterval(cleanup, 36e5).unref();
 
 module.exports = { adb, ROLES, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
-  genKey, keyHash, audit, ipOf, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel };
+  genKey, keyHash, audit, ipOf, isHttps, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel };

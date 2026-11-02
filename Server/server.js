@@ -11,14 +11,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+/** Lỗi có thông báo dành cho người dùng (hiện nguyên văn). Lỗi khác chỉ ghi log, người dùng nhận thông báo chung — không lộ chi tiết bên trong máy chủ */
+const userError = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const readBody = req => new Promise((ok, no) => {
   let s = '';
-  req.on('data', c => { s += c; if (s.length > 1e5) { no(new Error('Dữ liệu quá lớn')); req.destroy(); } });
-  req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('JSON không hợp lệ')); } });
+  req.on('data', c => { s += c; if (s.length > 1e5) { no(userError('Dữ liệu quá lớn', 413)); req.destroy(); } });
+  req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(userError('JSON không hợp lệ')); } });
 });
 const readRaw = (req, limit = 8e6) => new Promise((ok, no) => {   // thân yêu cầu dạng nhị phân (file Excel)
   const chunks = []; let n = 0;
-  req.on('data', c => { n += c.length; if (n > limit) { no(new Error('File quá lớn')); req.destroy(); } else chunks.push(c); });
+  req.on('data', c => { n += c.length; if (n > limit) { no(userError('File quá lớn', 413)); req.destroy(); } else chunks.push(c); });
   req.on('end', () => ok(Buffer.concat(chunks))); req.on('error', no);
 });
 const clean = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => {
@@ -313,7 +315,7 @@ async function api(req, res, p) {
     const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, blank = chosen.filter(r => !r.handover);
     // thiết bị chưa có ngày bàn giao: lấy ngày hôm nay và tự điền vào DB
     if (blank.length) tx(() => { const up = db.prepare("UPDATE cts SET handover = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND handover = ''"); blank.forEach(r => { up.run(today, r.id); r.handover = today; }); });
-    const out = minutesDoc.build(String(d.code || ''), chosen, now);
+    let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now); } catch (e) { throw userError(e.message); } // thiếu / hỏng file mẫu: báo rõ để sửa mẫu
     log(`Xuất biên bản ${out.filename} (${out.count} thiết bị${blank.length ? `, tự điền ngày bàn giao ${today} cho ${blank.length} thiết bị` : ''})`);
     auth.audit(req.user, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
     res.writeHead(200, {
@@ -403,9 +405,24 @@ function serveStatic(req, res, p) {
   });
 }
 
+// CSP đang ở chế độ CHỈ BÁO (Report-Only): trình duyệt ghi vi phạm vào Console (F12), không chặn gì. Chạy ổn, không còn vi phạm thì mới đổi sang chặn thật
+const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net", "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+  "font-src 'self' data: https://cdnjs.cloudflare.com", "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'self'",
+  "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+/** DEBUG_HEADERS: in header proxy để biết proxy (Tailscale Funnel...) gửi gì → cấu hình TRUST_PROXY / PUBLIC_ORIGINS cho đúng */
+function debugHeaders(req, p) {
+  if (!cfg.DEBUG_HEADERS || !(p === '/' || p.endsWith('.html') || p.startsWith('/api/auth/'))) return;
+  const h = req.headers, extra = Object.keys(h).filter(k => /^(x-forwarded-|x-real-ip|forwarded|tailscale-)/.test(k) && !['x-forwarded-for', 'x-forwarded-proto'].includes(k));
+  log(`[header] ${req.method} ${p} | từ ${req.socket.remoteAddress} | Host=${h.host || '-'} | Origin=${h.origin || '-'} | X-Forwarded-For=${h['x-forwarded-for'] || '-'}`
+    + ` | X-Forwarded-Proto=${h['x-forwarded-proto'] || '-'}${extra.map(k => ` | ${k}=${h[k]}`).join('')} → IP dùng: ${auth.ipOf(req) || '-'}, HTTPS: ${auth.isHttps(req) ? 'có' : 'không'}`);
+}
+
 http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy-Report-Only', CSP);
+  if (auth.isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000'); // đã chạy HTTPS thì trình duyệt luôn dùng HTTPS (1 năm)
+  debugHeaders(req, p);
   try {
     if (!p.startsWith('/api/')) return serveStatic(req, res, p);
     if (await auth.handle(req, res, p, readBody, send)) return;   // /api/auth/*: đăng nhập, đăng xuất, tài khoản, đổi mật khẩu
@@ -419,7 +436,11 @@ http.createServer(async (req, res) => {
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await chat.handle(req, res, p, user, { readBody, send, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
     await api(req, res, p);
-  } catch (e) { log('Lỗi', req.method, p, e.message); send(res, 500, { error: e.message }); }
+  } catch (e) {
+    if (e.expose) return send(res, e.code || 400, { error: e.message });
+    log('Lỗi', req.method, p, e.stack || e.message);
+    send(res, 500, { error: 'Máy chủ gặp lỗi khi xử lý yêu cầu. Vui lòng thử lại; nếu vẫn lỗi, báo quản trị viên.' });
+  }
 }).listen(cfg.PORT, cfg.HOST, () => {
   log(`Web chạy tại http://localhost:${cfg.PORT}`);
 });
