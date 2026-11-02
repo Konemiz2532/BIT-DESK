@@ -45,4 +45,4 @@ function writeZip(entries) {
   return Buffer.concat([...parts, cdBuf, end]);
 }
 
-module.exports = { readZip, writeZip };
+module.exports = { readZip, writeZip, crc32 };

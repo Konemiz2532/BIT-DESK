@@ -13,7 +13,7 @@ const row = u => ({ ...auth.publicUser(u), active: !!u.active, keyBy: u.admin_ke
 const fileSize = f => { try { return fs.statSync(f).size + ['-wal', '-shm'].reduce((s, x) => s + (fs.existsSync(f + x) ? fs.statSync(f + x).size : 0), 0); } catch { return 0; } };
 
 /** Trả true nếu đã xử lý. me = admin đang đăng nhập (server.js đã kiểm tra đăng nhập + CSRF). db = CSDL dữ liệu (data.db) */
-async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWrite }) {
+async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders }) {
   if (!p.startsWith('/api/admin/')) return false;
   if (me.role !== 'admin') return send(res, 403, { error: 'Chỉ quản trị viên mới dùng được chức năng này.' }), true;
   const m = req.method, A = (action, detail) => auth.audit(me, action, detail, req);
@@ -316,7 +316,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
         cts: c(db, 'SELECT COUNT(*) AS c FROM cts'), tasks: c(db, 'SELECT COUNT(*) AS c FROM tasks'),
         fields: c(db, 'SELECT COUNT(*) AS c FROM fields'), units: c(db, 'SELECT COUNT(*) AS c FROM units')
       },
-      tasksSyncedAt: meta.tasks_synced_at || null, sheetWrite: sheetWrite.status(),
+      tasksSyncedAt: meta.tasks_synced_at || null, sheetWrite: sheetWrite.status(), attachments: attachments.stats(), digest: reminders.status(),
       files: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB) },
       dataDir: cfg.DATA_DIR, node: process.version, platform: `${os.type()} ${os.release()}`, uptime: Math.round(process.uptime()),
       config: { host: cfg.HOST, port: cfg.PORT, sessionMaxHours: cfg.SESSION_MAX_HOURS, sessionGraceMin: cfg.SESSION_GRACE_MIN, sessionIdleMin: cfg.SESSION_IDLE_MIN, loginMaxFails: cfg.LOGIN_MAX_FAILS,
@@ -327,12 +327,20 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     if (!sheetWrite.enabled()) return ok(400, { error: 'Chưa cấu hình SHEET_WRITE_URL và SHEET_WRITE_TOKEN trong Data/config.json' });
     const n = sheetWrite.enqueueAll(); A('sheet_write_all', `${n} nhiệm vụ`); return ok(200, { queued: n });
   }
+  if (p === '/api/admin/digest' && m === 'POST') { const n = reminders.sendDigest(); A('digest', `${n} người`); return ok(200, { users: n }); } // gửi nhắc việc ngay (thay lần hằng ngày hôm nay)
   if (p === '/api/admin/sync' && m === 'POST') { const n = await syncTasks(); A('sync_tasks', `${n} nhiệm vụ`); return ok(200, { tasks: n }); }
   if (p === '/api/admin/sessions/cleanup' && m === 'POST') {
     const n = adb.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now()).changes;
     return ok(200, { deleted: n });
   }
 
+  // Sao lưu file đính kèm: zip gồm thư mục attachments/ + danh-sach.csv (tên gốc từng file)
+  if (p === '/api/admin/backup/attachments' && m === 'GET') {
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const n = await attachments.backup(res, `attachments_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}.zip`);
+    A('backup', `file đính kèm (${n} file)`);
+    return true;
+  }
   // Sao lưu: VACUUM INTO ra file tạm (bản chụp nhất quán kể cả khi đang ghi) rồi tải xuống
   const bm = p.match(/^\/api\/admin\/backup\/(data|accounts)$/);
   if (bm && m === 'GET') {

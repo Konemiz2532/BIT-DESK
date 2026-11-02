@@ -132,13 +132,12 @@ const Account = {
    *  chỉ khi được thêm nhiệm vụ trên web (phòng dùng Google Sheet không có). Bấm: sang trang Nhiệm vụ và mở form thêm */
   addTaskButton(u) {
     const host = document.querySelector('.app-header .header-left');
-    if (!host || u.role === 'admin' || CONFIG.DEMO || this.addTaskAsked) return;
+    if (!host || u.role === 'admin' || CONFIG.DEMO || this.addTaskAsked || document.getElementById('taskAdd')) return; // trang Nhiệm vụ đã có nút Thêm nhiệm vụ riêng
     this.addTaskAsked = true;
     this.api.req('GET', '/api/tasks/meta').then(m => {
       if (!m || !m.canCreate) return;
       const a = document.createElement('a');
       a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
-      a.addEventListener('click', ev => { const b = document.getElementById('taskAdd'); if (b && !b.hidden) { ev.preventDefault(); b.click(); } }); // đang ở trang Nhiệm vụ: mở form luôn
       host.append(a);
     }).catch(() => { this.addTaskAsked = false; });
   },
@@ -316,7 +315,7 @@ const Inbox = {
       const when = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString();
         return same ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : Fmt.time(t); };
       menu.innerHTML = `<div class="nm-head"><b>Thông báo</b>${r.chats.approval ? `<a href="messages.html#c=${r.chats.approval}">Yêu cầu cần duyệt</a>` : ''}<a href="messages.html${all ? '#c=' + all : ''}">Xem tất cả</a></div>
-        <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="messages.html#c=${x.chatId}">
+        <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="${x.link || 'messages.html#c=' + x.chatId}">
           <span class="avatar chat-ic ${x.kind}"><i class="fa-solid ${x.kind === 'approval' ? 'fa-clipboard-check' : 'fa-bell'}"></i></span>
           <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span></a>`).join('')
           || '<div class="nm-empty">Chưa có thông báo nào</div>'}</div>`;

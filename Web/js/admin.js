@@ -9,7 +9,7 @@ const AUDIT_NAMES = {
   duty_create: 'Thêm lĩnh vực', duty_update: 'Sửa lĩnh vực', duty_delete: 'Xóa lĩnh vực',
   department_create: 'Thêm phòng / đơn vị', department_update: 'Sửa phòng / đơn vị', department_delete: 'Xóa phòng / đơn vị',
   position_create: 'Thêm chức vụ', position_update: 'Sửa chức vụ', position_delete: 'Xóa chức vụ',
-  task_create: 'Thêm nhiệm vụ', task_assign: 'Giao lại nhiệm vụ', task_delete: 'Xóa nhiệm vụ (thùng rác)', task_restore: 'Khôi phục nhiệm vụ'
+  task_create: 'Thêm nhiệm vụ', task_assign: 'Giao lại nhiệm vụ', task_delete: 'Xóa nhiệm vụ (thùng rác)', task_restore: 'Khôi phục nhiệm vụ', file_upload: 'Đính kèm file', file_delete: 'Xóa file đính kèm', proposal_create: 'Gửi phiếu đề nghị', proposal_assign: 'Giao xử lý phiếu', proposal_process: 'Phiếu: đã xử lý', proposal_reject: 'Từ chối phiếu', proposal_cancel: 'Hủy phiếu', proposal_complete: 'Phiếu hoàn thành', proposal_more: 'Phiếu: đề nghị bổ sung', proposal_notyet: 'Phiếu: báo chưa xong', proposal_type: 'Loại phiếu đề nghị', proposal_delete: 'Xóa phiếu đề nghị', digest: 'Gửi nhắc việc ngay'
 };
 const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu', no_user: 'Không có tài khoản', inactive: 'Tài khoản bị vô hiệu', locked: 'Bị chặn do sai nhiều lần',
   pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key' };
@@ -502,9 +502,20 @@ window.PageInit = api => {
         .filter(Boolean).join(' • ');
     $('sysData').textContent = `Nhiệm vụ, chứng thư, danh mục • ${size(s.files.data)}`;
     $('sysAcc').textContent = `Tài khoản, phiên, nhật ký (mật khẩu chỉ lưu dạng băm) • ${size(s.files.accounts)}`;
+    const g = s.digest, DOW = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    $('sysDigest').textContent = `${g.time} các ngày ${g.days.map(x => DOW[x]).join(', ')}: việc quá hạn và còn ≤ ${g.soonDays} ngày, gửi người chủ trì + lãnh đạo phòng`
+      + ` • Lần gần nhất: ${g.last ? Fmt.time(g.last.at) + ` (${g.last.users} người)` : 'chưa có'}`;
+    $('sysFiles').textContent = `${s.attachments.count} file trong Data/attachments • ${size(s.attachments.size)} — giải nén vào thư mục Data/ là khôi phục; tên gốc từng file trong danh-sach.csv`;
     $('sysFields').textContent = `${c.fields} danh mục`; $('sysUnits').textContent = `${c.units} đơn vị`;
     Utils.showError('');
   }
+  $('sysDigestBtn').addEventListener('click', async ev => {
+    const b = ev.currentTarget;
+    if (!await Dlg.confirm('Gửi bản nhắc việc (quá hạn, sắp đến hạn) cho mọi người ngay bây giờ? Hôm nay sẽ không tự gửi lần nữa.', { title: 'Nhắc việc', ok: 'Gửi' })) return;
+    b.disabled = true;
+    try { const r = await api.req('POST', '/api/admin/digest', {}); Utils.toast(`Đã gửi nhắc việc cho ${r.users} người`); loadSystem(); } catch (err) { Dlg.alert(err.message); }
+    b.disabled = false;
+  });
   $('sysWriteBtn').addEventListener('click', async ev => {
     const b = ev.currentTarget; // lấy trước khi await: sau đó currentTarget = null
     if (!await Dlg.confirm('Ghi Ưu tiên, Danh mục và Reject của mọi nhiệm vụ lên Google Sheet (cột D, E, I)? Chỉ ghi vào dòng khớp đúng STT và nội dung nhiệm vụ.', { title: 'Ghi toàn bộ lên sheet', ok: 'Ghi' })) return;

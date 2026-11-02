@@ -15,8 +15,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const needCTS = $('ctsKpis') || $('ctsTable') || $('minTable');
   const catalog = $('catTable') ? new CatalogPage(api, Catalogs[document.body.dataset.page]) : null; // trang danh mục
   const pkgs = $('pkgTable') ? new PackagePage(api) : null; // trang Quản lý gói thầu
+  const props = $('propTable') ? new ProposalPage(api) : null; // trang Phiếu đề nghị
   const loadAll = async () => {
-    await Promise.all([needTasks && tracker.load(), needCTS && cts.load(), catalog && catalog.load(), pkgs && pkgs.load()]);
+    await Promise.all([needTasks && tracker.load(), needCTS && cts.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load()]);
     $('updatedAt').textContent = Utils.formatDate(new Date());
   };
   loadAll();
@@ -59,6 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if ($('minTable')) cts.renderMinutes(true);
       if (catalog) catalog.render(true);
       if (pkgs) pkgs.render(true);
+      if (props) props.render(true);
     });
   });
 

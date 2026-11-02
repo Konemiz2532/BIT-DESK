@@ -22,6 +22,7 @@
         <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
         <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
@@ -169,9 +170,11 @@
             <div>
               <div class="panel"><h2><i class="fa-solid fa-screwdriver-wrench"></i> Công cụ</h2>
                 <div class="key-box"><div class="grow"><b>Đồng bộ Task Tracker</b><div class="muted-s" id="sysSync"></div></div><button type="button" class="btn small" id="sysSyncBtn"><i class="fa-solid fa-rotate"></i> Đồng bộ ngay</button></div>
+                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Nhắc việc hằng ngày</b><div class="muted-s" id="sysDigest"></div></div><button type="button" class="btn small" id="sysDigestBtn"><i class="fa-solid fa-bell"></i> Gửi ngay</button></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Ghi Ưu tiên / Danh mục / Reject lên sheet</b><div class="muted-s" id="sysWrite"></div></div><button type="button" class="btn small" id="sysWriteBtn"><i class="fa-solid fa-upload"></i> Ghi toàn bộ</button></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu dữ liệu</b><div class="muted-s" id="sysData"></div></div><a class="btn small" href="/api/admin/backup/data"><i class="fa-solid fa-download"></i> data.db</a></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu tài khoản</b><div class="muted-s" id="sysAcc"></div></div><a class="btn small" href="/api/admin/backup/accounts"><i class="fa-solid fa-download"></i> accounts.db</a></div>
+                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu file đính kèm</b><div class="muted-s" id="sysFiles"></div></div><a class="btn small" href="/api/admin/backup/attachments"><i class="fa-solid fa-download"></i> .zip</a></div>
               </div>
               <div class="panel"><h2><i class="fa-solid fa-sitemap"></i> Cấu trúc dữ liệu</h2>
                 <div class="key-box"><div class="grow"><b>Danh mục nhiệm vụ</b><div class="muted-s" id="sysFields"></div></div><a class="btn ghost small" href="fields.html">Quản lý</a></div>

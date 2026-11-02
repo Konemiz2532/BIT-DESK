@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
-const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write');
+const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders');
 
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -133,9 +133,16 @@ function taskScope(u) {
     if (webVisible(u, t)) { const n = names.get(t.owner_id) || '(Không rõ)'; add(sheet.nameKey(n), n, t.department_id || null); }
   return { keys, people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
 }
-/** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo */
-const webRow = (u, t, names = userNames()) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: true, deletable: webDeletable(u, t),
-  department_name: auth.deptLabel(t.department_id), assigned_by_name: names.get(t.assigned_by) || '', created_by_name: names.get(t.created_by) || '' });
+/** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
+const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: true, deletable: webDeletable(u, t),
+  department_name: auth.deptLabel(t.department_id), assigned_by_name: names.get(t.assigned_by) || '', created_by_name: names.get(t.created_by) || '', files: files.get(t.id) || [] });
+// File đính kèm Ghi chú / Kết quả: chỉ nhiệm vụ nhập trên web chưa xóa. Xem được nhiệm vụ = tải được file; thêm / xóa file: người sửa được nhiệm vụ (cũng là webVisible)
+const liveWebTask = id => { const t = getTask(id); return t && t.source === 'web' && !t.deleted_at ? t : null; };
+attachments.register('task', {
+  canView: (u, id) => { const t = liveWebTask(id); return !!t && webVisible(u, t); },
+  canEdit: (u, id) => { const t = liveWebTask(id); return !!t && auth.canWrite(u) && webVisible(u, t); },
+  label: id => { const t = getTask(id); return `nhiệm vụ #${id}${t ? ' ' + t.task.slice(0, 60) : ''}`; }
+});
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Kiểm tra & chuẩn hóa dữ liệu nhiệm vụ web gửi lên (chỉ các trường có mặt). u = người thao tác. Trả về { set } hoặc { error } */
@@ -312,8 +319,9 @@ async function api(req, res, p) {
     const hidden = hiddenFieldCodes(req.user);
     // Nhiệm vụ trong phạm vi xem. Danh mục bị ẩn (khác lĩnh vực) chỉ lọc trên nhiệm vụ của chính mình; chỉ sửa được nhiệm vụ của mình (admin: tất cả)
     const u = req.user, me = ownerOf(u), { keys } = taskScope(u), admin = isAdmin(u), names = userNames();
-    return send(res, 200, db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all().flatMap(t => {
-      if (t.source === 'web') return webVisible(u, t) ? [webRow(u, t, names)] : [];
+    const all = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all(), files = attachments.listFor('task', all.filter(t => t.source === 'web').map(t => t.id));
+    return send(res, 200, all.flatMap(t => {
+      if (t.source === 'web') return webVisible(u, t) ? [webRow(u, t, names, files)] : [];
       const k = sheet.nameKey(t.owner), own = k === me;
       return keys.has(k) && !(own && hidden.has(t.field)) ? [{ ...t, mine: own, editable: admin || own, deletable: false }] : [];
     }));
@@ -336,6 +344,7 @@ async function api(req, res, p) {
       assigned_by: ownerId === u.id ? null : u.id, created_by: u.id, created_at: now, updated_at: now };
     const ks = Object.keys(v), id = db.prepare(`INSERT INTO tasks (${ks.join(',')}) VALUES (${ks.map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
     auth.audit(u, 'task_create', `#${id} ${v.task.slice(0, 80)}${v.assigned_by ? ' → giao cho ' + v.owner : ''}`, req);
+    reminders.taskEvent('create', u, null, getTask(id)); // giao cho người khác → báo người đó
     return send(res, 201, webRow(u, getTask(id)));
   }
   // Thùng rác: nhiệm vụ web đã xóa mà mình được khôi phục
@@ -344,6 +353,11 @@ async function api(req, res, p) {
     return send(res, 200, db.prepare("SELECT * FROM tasks WHERE source = 'web' AND deleted_at IS NOT NULL ORDER BY deleted_at DESC").all()
       .filter(t => webDeletable(u, t)).map(t => ({ ...webRow(u, t, names), deleted_by_name: names.get(t.deleted_by) || '' })));
   }
+  const fm = p.match(/^\/api\/tasks\/(\d+)\/files$/); // đính kèm file vào Ghi chú / Kết quả (thân yêu cầu = nội dung file, ?slot=note|result&name=)
+  if (fm && m === 'POST') {
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    return send(res, 201, await attachments.upload(req, req.user, 'task', +fm[1], readRaw));
+  }
   const rm = p.match(/^\/api\/tasks\/(\d+)\/restore$/);
   if (rm && m === 'POST') {
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });
@@ -351,6 +365,7 @@ async function api(req, res, p) {
     if (!t || t.source !== 'web' || !t.deleted_at || !webDeletable(req.user, t)) return send(res, 404, { error: 'Không tìm thấy nhiệm vụ trong thùng rác' });
     db.prepare('UPDATE tasks SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ?').run(Date.now(), t.id);
     auth.audit(req.user, 'task_restore', `#${t.id} ${t.task.slice(0, 80)}`, req);
+    reminders.taskEvent('restore', req.user, t, getTask(t.id));
     return send(res, 200, webRow(req.user, getTask(t.id)));
   }
   if (m === 'GET' && p === '/api/duties') { // lĩnh vực được chọn khi thêm danh mục nhiệm vụ: admin = tất cả, người khác = lĩnh vực mình phụ trách
@@ -421,6 +436,7 @@ async function api(req, res, p) {
       if (!webDeletable(u, wt)) return send(res, 403, { error: 'Chỉ lãnh đạo phòng hoặc người tạo nhiệm vụ mới xóa được.' });
       db.prepare('UPDATE tasks SET deleted_at = ?, deleted_by = ? WHERE id = ?').run(Date.now(), u.id, wt.id);
       auth.audit(u, 'task_delete', `#${wt.id} ${wt.task.slice(0, 80)}`, req);
+      reminders.taskEvent('delete', u, wt, null);
       return send(res, 200, { deleted: wt.id });
     }
     const d = await readBody(req), r = cleanTask(d, u, wt); if (r.error) return send(res, 400, { error: r.error });
@@ -435,6 +451,7 @@ async function api(req, res, p) {
     set.updated_at = Date.now();
     db.prepare(`UPDATE tasks SET ${Object.keys(set).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id: wt.id });
     if (set.owner_id) auth.audit(u, 'task_assign', `#${wt.id} ${wt.task.slice(0, 80)} → giao cho ${set.owner}`, req);
+    reminders.taskEvent(set.owner_id ? 'assign' : 'edit', u, wt, getTask(wt.id)); // người khác sửa / chuyển nhiệm vụ của mình → báo
     return send(res, 200, webRow(u, getTask(wt.id)));
   }
   if (wt && m === 'DELETE') return send(res, 400, { error: 'Nhiệm vụ lấy từ Google Sheet: xóa dòng trên Sheet, lần đồng bộ sau sẽ tự bỏ.' });
@@ -540,7 +557,9 @@ http.createServer(async (req, res) => {
     if (!user) return send(res, 401, { error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', code: 'UNAUTHENTICATED' });
     if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
     req.user = user;
-    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite })) return;   // /api/admin/*: trang Quản trị
+    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
+    if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm
+    if (await proposals.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/proposals/*: Phiếu đề nghị
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await chat.handle(req, res, p, user, { readBody, send, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
@@ -557,7 +576,11 @@ http.createServer(async (req, res) => {
 (async () => {
   try { auth.ensureFirstAdmin(); } catch (e) { log('Không khởi tạo được tài khoản:', e.message); }
   try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
+  // Phiếu đề nghị: nhắc người tạo xác nhận / tự Hoàn thành — kiểm tra lúc khởi động (bù thời gian máy chủ tắt) và mỗi 30 phút
+  const proposalTick = () => { try { proposals.tick(); } catch (e) { log('Lỗi nhắc phiếu đề nghị:', e.message); } };
+  proposalTick(); setInterval(proposalTick, 30 * 60000);
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
+  reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
   sheetWrite.start();
 })();

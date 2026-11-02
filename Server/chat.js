@@ -26,7 +26,7 @@ function shape(rows, u, card) {
     const grp = []; mr.forEach(x => { const g = grp.find(y => y.emoji === x.emoji); if (g) g.users.push(x.user_id); else grp.push({ emoji: x.emoji, users: [x.user_id] }); });
     return { id: r.id, userId: r.user_id, kind: r.kind, body: rc ? '' : r.body, at: r.created_at, recalled: rc, fwd: !rc && !!r.fwd, pinned: pins.has(r.id),
       reply: rc || !r.reply_to ? null : { id: r.reply_to, userId: rp ? rp.user_id : null, body: rp ? snippet(rp) : RECALLED },
-      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}) };
+      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}) };
   });
 }
 const touch = id => db.prepare('UPDATE chat_messages SET updated_at = ? WHERE id = ?').run(Date.now(), id);
@@ -50,8 +50,11 @@ function post(chatId, userId, kind, body, refId = null, extra = {}) {
   if (userId) db.prepare('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, userId); // tin của mình: coi như đã đọc
   return id;
 }
-/** Hệ thống báo cho một người (kênh Thông báo hệ thống) */
-const notify = (userId, text) => post(sysChat('notice', userId), null, 'text', text);
+/** Thông báo gắn đối tượng (kind của tin) → trang web mở thẳng đối tượng đó */
+const LINKS = { proposal: id => `proposals.html?id=${id}`, task: id => `tasks.html?task=${id}`, soon: () => 'soon.html' };
+const linkOf = r => LINKS[r.kind] ? LINKS[r.kind](r.ref_id) : null;
+/** Hệ thống báo cho một người (kênh Thông báo hệ thống). refKind + refId: thông báo gắn với một đối tượng (LINKS: phiếu đề nghị, nhiệm vụ, trang tới hạn) */
+const notify = (userId, text, refKind = null, refId = null) => post(sysChat('notice', userId), null, refKind || 'text', text, refId);
 /** Thẻ "yêu cầu cần phê duyệt" gửi cho người duyệt */
 const approval = (userId, refId, text) => post(sysChat('approval', userId), null, 'request', text, refId);
 
@@ -95,7 +98,7 @@ async function handle(req, res, p, u, { readBody, send, card }) {
     const rows = ids.length ? db.prepare(`SELECT * FROM chat_messages WHERE chat_id IN (${ids.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 20`).all(...ids) : [];
     return ok(200, { chats: Object.fromEntries(chs.map(c => [c.kind, c.id])),
       items: rows.map(r => ({ id: r.id, chatId: r.chat_id, kind: by.get(r.chat_id).kind, body: r.body, at: r.created_at, unread: r.id > by.get(r.chat_id).last_read,
-        ...(r.kind === 'request' ? { state: (card(r.ref_id, u) || { state: 'gone' }).state } : {}) })) });
+        ...(r.kind === 'request' ? { state: (card(r.ref_id, u) || { state: 'gone' }).state } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}) })) });
   }
   if (p === '/api/chat/notices/read' && m === 'POST') {
     db.prepare(`UPDATE chat_members SET last_read = (SELECT COALESCE(MAX(x.id), 0) FROM chat_messages x WHERE x.chat_id = chat_members.chat_id)

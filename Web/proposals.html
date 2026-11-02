@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phiếu đề nghị</title>
+  <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body data-page="proposals">
+
+  <aside class="app-sidebar">
+    <div>
+      <a class="brand" href="index.html" aria-label="Về trang Tổng quan">
+        <img class="brand-logo" src="asset/logo_cds.png" alt="Chuyển đổi số" />
+        <h1><b class="brand-dept">QUẢN LÝ CÔNG VIỆC</b><span>Sở Khoa học và Công nghệ</span></h1>
+      </a>
+      <nav>
+        <div class="sidebar-sep">Tổng hợp</div>
+        <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
+        <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
+        <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="proposals.html" class="sidebar-link active"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
+        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
+        <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+        <div class="sidebar-sep">Danh mục</div>
+        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
+      <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author"></span></div>
+    </div>
+  </aside>
+
+  <div class="app-main-wrap">
+    <div class="topbar">
+      <header class="app-header">
+        <div class="header-left">
+          <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
+          <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div class="title">PHIẾU ĐỀ NGHỊ</div>
+        <div class="header-right">
+          <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden>
+            <div class="muted">Đang tải thông tin tài khoản…</div>
+          </div>
+        </div>
+      </header>
+      <div id="errBanner" class="error-banner" role="alert" hidden></div>
+    </div>
+    <main>
+
+      <section id="page-proposals" class="page active">
+        <div class="tabs" id="propTabs"></div>
+        <div class="toolbar">
+          <input id="propSearch" type="search" placeholder="Tìm theo số phiếu, tiêu đề, nội dung, người đề nghị, người xử lý..." aria-label="Tìm phiếu" />
+          <select id="propStatus" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="open">Chưa xong (đang mở)</option>
+            <option value="sent">Đã gửi</option><option value="received">Đã tiếp nhận</option><option value="processing">Đang xử lý</option><option value="processed">Đã xử lý</option>
+            <option value="done">Hoàn thành</option><option value="rejected">Từ chối</option><option value="cancelled">Đã hủy</option></select>
+          <select id="propType" aria-label="Lọc loại phiếu"><option value="">Tất cả loại phiếu</option></select>
+          <button id="propTypes" class="btn ghost" hidden title="Thêm / sửa loại phiếu và người nhận (chỉ quản trị viên)"><i class="fa-solid fa-sliders"></i> Loại phiếu</button>
+          <button id="propAdd" class="btn"><i class="fa-solid fa-plus"></i> Tạo phiếu</button>
+        </div>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Đề nghị tổ chức hội nghị, sửa chữa, mua sắm... gửi thẳng tới lãnh đạo phụ trách (VD Phó Chánh Văn phòng phụ trách cơ sở vật chất).
+          Cột <b>Đang ở</b> cho biết phiếu đang ở phòng nào, ai đang xử lý. Khi việc đã xong, mở phiếu và bấm <b>Hoàn thành</b>.</p>
+        <div class="table-wrap"><table id="propTable">
+          <thead><tr><th>Số</th><th>Tiêu đề</th><th>Người đề nghị</th><th>Đang ở</th><th>Thời hạn</th><th>Ngày gửi</th><th>Trạng thái</th></tr></thead>
+          <tbody></tbody></table></div>
+        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="propTotal"></span><nav class="pager" id="propPager" aria-label="Phân trang"></nav></div>
+        <dialog id="propDialog"></dialog>
+        <dialog id="propForm"></dialog>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong class="app-version"></strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
+    </footer>
+  </div>
+
+  <script src="js/config-web.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/cts.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/proposals.js"></script>
+  <script src="js/import.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

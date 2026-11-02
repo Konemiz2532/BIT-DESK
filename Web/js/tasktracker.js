@@ -15,6 +15,9 @@ class TaskTracker {
       this.all = raw.map(t => ({ ...t, ownerKey: Utils.nameKey(t.owner), daysLeft: Utils.daysLeft(t.deadline), status: Utils.calcStatus(t) }));
       this.renderScope();
       this.applyScope();
+      const want = onTasks && !this.taskOpened && new URLSearchParams(location.search).get('task'); // đến từ thông báo
+      if (want) { this.taskOpened = true; const t = this.tasks.find(x => x.id === +want) || this.all.find(x => x.id === +want);
+        if (t) this.openDetail(t); else Dlg.alert('Không tìm thấy nhiệm vụ này (đã bị xóa, hoặc bạn không còn quyền xem).'); }
       document.getElementById('updatedAt').textContent = Utils.formatDate(new Date());
       Utils.showError('');
     } catch (err) {
@@ -185,7 +188,7 @@ class TaskTracker {
         <td class="stk-l1">${this.noOf.get(t.id)}</td><td class="stk-l2 col-task">${e(t.task)}${this.mixed && t.source === 'sheet' ? ' <span class="src-tag" title="Lấy từ Google Sheet">Sheet</span>' : ''}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
         <td>${Utils.select('priority', t.priority, CONFIG.PRIORITIES, !t.editable)}</td>
         <td>${Utils.select('field', t.field, fields, !t.editable)}</td>
-        <td>${e(t.basis)}</td><td>${e(t.result)}</td><td>${e(t.note)}</td>
+        <td>${e(t.basis)}</td><td>${e(t.result)}${this.clip(t, 'result')}</td><td>${e(t.note)}${this.clip(t, 'note')}</td>
         <td class="c"><input type="checkbox" class="reject-cb" aria-label="Reject"${t.reject ? ' checked' : ''}${t.editable ? '' : ' disabled'}></td>
         <td>${fd(t.deadline)}</td><td>${Utils.remaining(t)}</td>
         <td class="c"><button type="button" class="badge status-btn status-${this.statusClass(t.status)}" data-act="detail" title="Xem chi tiết nhiệm vụ">${t.status}</button></td></tr>`).join('')
@@ -235,9 +238,9 @@ class TaskTracker {
           <span class="k"><i class="fa-regular fa-file-lines"></i>Căn cứ</span>
           <span class="v">${refs.length ? refs.map(x => `<span class="ref">${e(x)}</span>`).join('') : '<span class="td-muted">Chưa có căn cứ</span>'}</span>
           <span class="k"><i class="fa-solid fa-bullseye"></i>Kết quả</span>
-          <span class="v">${t.result ? e(t.result) : '<span class="td-muted">Chưa có kết quả</span>'}</span>
+          <span class="v">${t.result ? e(t.result) : this.files(t, 'result') ? '' : '<span class="td-muted">Chưa có kết quả</span>'}${this.fileLinks(t, 'result')}</span>
           <span class="k"><i class="fa-regular fa-note-sticky"></i>Ghi chú</span>
-          <span class="v">${t.note ? e(t.note) : '<span class="td-muted">Chưa có ghi chú</span>'}</span>
+          <span class="v">${t.note ? e(t.note) : this.files(t, 'note') ? '' : '<span class="td-muted">Chưa có ghi chú</span>'}${this.fileLinks(t, 'note')}</span>
         </div>
       </div>
       <div class="dlg-foot">${t.source === 'web' && t.deletable ? '<button type="button" class="btn ghost danger-text" data-del><i class="fa-solid fa-trash"></i> Xóa</button>' : ''}
@@ -287,26 +290,88 @@ class TaskTracker {
         <label>Tiến độ (%)<input type="number" name="progress" min="0" max="100" step="1" value="${t ? Math.round((t.progress || 0) * 100) : 0}"></label>
         <label class="wide">Căn cứ<textarea name="basis" rows="2" maxlength="5000">${e(t ? t.basis : '')}</textarea></label>
         <label class="wide">Kết quả<textarea name="result" rows="2" maxlength="5000">${e(t ? t.result : '')}</textarea></label>
+        <div class="wide att-box" data-slot="result"></div>
         <label class="wide">Ghi chú<textarea name="note" rows="2" maxlength="5000">${e(t ? t.note : '')}</textarea></label>
+        <div class="wide att-box" data-slot="note"></div>
         <label class="chk-line"><input type="checkbox" name="done"${t && t.done ? ' checked' : ''}> Đã hoàn thành (Done)</label>
         <label class="chk-line"><input type="checkbox" name="reject"${t && t.reject ? ' checked' : ''}> Reject (từ chối hồ sơ)</label>
       </div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Không có ngày kết thúc = nhiệm vụ thường xuyên. Ngày bắt đầu sau hôm nay = lên lịch.</p>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Không có ngày kết thúc = nhiệm vụ thường xuyên. Ngày bắt đầu sau hôm nay = lên lịch. File đính kèm: Word, Excel, PDF, zip, ảnh; tối đa 20 MB mỗi file, 10 file mỗi mục.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${t ? 'Lưu' : 'Thêm nhiệm vụ'}</button></div></form>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
-    const f = d.querySelector('form');
+    const f = d.querySelector('form'), att = this.attachForm(d, t);
     f.onsubmit = async ev => {
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])');
       v.done = f.elements.done.checked; v.reject = f.elements.reject.checked; v.owner_id = +v.owner_id; v.dl_hour = +v.dl_hour; v.progress = +v.progress;
       b.disabled = true;
       try {
-        if (t) await this.api.updateTask(t.id, v); else await this.api.createTask(v);
+        const r = t ? await this.api.updateTask(t.id, v) : await this.api.createTask(v);
+        const bad = await att.save(t ? t.id : r.id); // file: xóa file đã bỏ, tải lên file mới — sau khi đã lưu nhiệm vụ (nhiệm vụ mới mới có id)
         d.close(); Utils.toast(t ? 'Đã lưu nhiệm vụ' : 'Đã thêm nhiệm vụ'); await this.load();
+        if (bad.length) Dlg.alert('Nhiệm vụ đã lưu, nhưng có file chưa xử lý được:\n' + bad.join('\n'));
       } catch (err) { Dlg.alert(err.message); }
       b.disabled = false;
     };
     if (!d.open) d.showModal();
+  }
+  // ===== File đính kèm (Ghi chú / Kết quả của nhiệm vụ web) =====
+  files(t, slot) { return (t.files || []).filter(x => x.slot === slot).length; }
+  /** Biểu tượng kẹp giấy trong bảng: có file đính kèm */
+  clip(t, slot) { const n = this.files(t, slot); return n ? ` <span class="att-clip" title="${n} file đính kèm (bấm Trạng thái để xem)"><i class="fa-solid fa-paperclip"></i>${n > 1 ? n : ''}</span>` : ''; }
+  /** Danh sách file trong hộp chi tiết: bấm để tải xuống */
+  fileLinks(t, slot) {
+    const list = (t.files || []).filter(x => x.slot === slot), e = Utils.esc; if (!list.length) return '';
+    return '<span class="att-list">' + list.map(x => `<a class="att-file" href="${CONFIG.API_BASE}/api/files/${x.id}" download title="Tải xuống — ${e(x.uploaded_by_name)}, ${new Date(x.uploaded_at).toLocaleString('vi-VN')}">`
+      + `<i class="fa-solid ${TaskTracker.fileIcon(x.name)}"></i>${e(x.name)} <small>${TaskTracker.fileSize(x.size)}</small></a>`).join('') + '</span>';
+  }
+  static fileSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  static fileIcon(name) {
+    const x = name.split('.').pop().toLowerCase();
+    return { pdf: 'fa-file-pdf', doc: 'fa-file-word', docx: 'fa-file-word', xls: 'fa-file-excel', xlsx: 'fa-file-excel', zip: 'fa-file-zipper' }[x] || 'fa-file-image';
+  }
+  /** Ô đính kèm trong form: file đang có (bấm × để bỏ), file mới chọn (chờ lưu). Kiểm tra loại / dung lượng ngay khi chọn.
+   *  Trả về { save(taskId) } — gọi sau khi lưu nhiệm vụ; trả về danh sách lỗi (nếu có) */
+  attachForm(d, t) {
+    const e = Utils.esc, EXT = ['doc', 'docx', 'xls', 'xlsx', 'pdf', 'zip', 'jpg', 'jpeg', 'png', 'gif', 'webp'], MAX = 20, PER = 10;
+    const keep = new Map((t && t.files || []).map(x => [x.id, x])), drop = new Set(), add = { note: [], result: [] };
+    const draw = box => {
+      const slot = box.dataset.slot, old = [...keep.values()].filter(x => x.slot === slot && !drop.has(x.id));
+      box.innerHTML = old.map(x => `<span class="att-file"><i class="fa-solid ${TaskTracker.fileIcon(x.name)}"></i>${e(x.name)} <small>${TaskTracker.fileSize(x.size)}</small><button type="button" data-drop="${x.id}" title="Bỏ file này" aria-label="Bỏ file">&times;</button></span>`).join('')
+        + add[slot].map((x, i) => `<span class="att-file new"><i class="fa-solid ${TaskTracker.fileIcon(x.name)}"></i>${e(x.name)} <small>${TaskTracker.fileSize(x.size)} · chờ lưu</small><button type="button" data-unadd="${i}" title="Bỏ file này" aria-label="Bỏ file">&times;</button></span>`).join('')
+        + `<label class="btn ghost small att-add"><i class="fa-solid fa-paperclip"></i> Đính kèm file vào ${slot === 'note' ? 'Ghi chú' : 'Kết quả'}<input type="file" multiple hidden accept="${EXT.map(x => '.' + x).join(',')}"></label>`;
+    };
+    d.querySelectorAll('.att-box').forEach(box => {
+      draw(box);
+      box.addEventListener('click', ev => {
+        const a = ev.target.closest('[data-drop]'), b = ev.target.closest('[data-unadd]');
+        if (a) drop.add(+a.dataset.drop); else if (b) add[box.dataset.slot].splice(+b.dataset.unadd, 1); else return;
+        draw(box);
+      });
+      box.addEventListener('change', ev => {
+        const slot = box.dataset.slot, errs = [];
+        for (const file of ev.target.files) {
+          const n = [...keep.values()].filter(x => x.slot === slot && !drop.has(x.id)).length + add[slot].length;
+          if (!EXT.includes(file.name.split('.').pop().toLowerCase())) errs.push(`${file.name}: chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint)`);
+          else if (file.size > MAX * 1048576) errs.push(`${file.name}: lớn hơn ${MAX} MB`);
+          else if (!file.size) errs.push(`${file.name}: file rỗng`);
+          else if (n >= PER) errs.push(`${file.name}: mỗi mục tối đa ${PER} file`);
+          else add[slot].push(file);
+        }
+        draw(box);
+        if (errs.length) Dlg.alert('Không đính kèm được:\n' + errs.join('\n'));
+      });
+    });
+    return {
+      save: async id => {
+        const bad = [];
+        for (const fid of drop) { try { await this.api.deleteFile(fid); } catch (err) { bad.push(`${keep.get(fid).name}: ${err.message}`); } }
+        for (const slot of ['result', 'note']) for (const file of add[slot]) {
+          try { await this.api.uploadTaskFile(id, slot, file); } catch (err) { bad.push(`${file.name}: ${err.message}`); }
+        }
+        return bad;
+      }
+    };
   }
   async remove(t) {
     if (!await Dlg.confirm(`Xóa nhiệm vụ "${t.task.slice(0, 120)}"?\nNhiệm vụ được chuyển vào Thùng rác, khôi phục được.`, { title: 'Xóa nhiệm vụ', ok: 'Xóa' })) return;

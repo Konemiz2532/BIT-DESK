@@ -23,6 +23,10 @@ module.exports = {
   PORT: process.env.PORT || 3000,
   HOST: process.env.HOST || '127.0.0.1',   // chỉ máy này truy cập được. Muốn cho máy khác trong mạng vào: đặt '0.0.0.0'
   SYNC_MINUTES: 5,
+  // Nhắc việc hằng ngày (🔔 Thông báo hệ thống): giờ gửi, các ngày gửi (0 = Chủ nhật ... 6 = Thứ bảy), "sắp đến hạn" = còn ≤ SOON_DAYS ngày
+  DIGEST_TIME: LOCAL.DIGEST_TIME || '07:30',
+  DIGEST_DAYS: LOCAL.DIGEST_DAYS || [1, 2, 3, 4, 5],
+  SOON_DAYS: 3,
 
   // ===== Đăng nhập & tài khoản =====
   // CSDL tài khoản (users, sessions, login_log) là file RIÊNG, nằm trong Data/ cạnh data.db. Đổi chỗ: biến môi trường ACCOUNTS_DB.

@@ -42,7 +42,7 @@ class Api {
     return (await this.req('GET', '/api/tasks')).map(r => ({
       id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
       departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
-      reject: !!r.reject, done: !!r.done, progress: r.progress || 0,
+      reject: !!r.reject, done: !!r.done, progress: r.progress || 0, files: r.files || [],
       start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17
     }));
   }
@@ -54,6 +54,9 @@ class Api {
   async deleteTask(id) { return this.req('DELETE', `/api/tasks/${id}`); }
   async taskTrash() { return CONFIG.DEMO ? [] : this.req('GET', '/api/tasks/trash'); }
   async restoreTask(id) { return this.req('POST', `/api/tasks/${id}/restore`, {}); }
+  /** Đính kèm một file (File của ô chọn file) vào Ghi chú / Kết quả của nhiệm vụ web */
+  async uploadTaskFile(id, slot, file) { return this.req('POST', `/api/tasks/${id}/files?slot=${slot}&name=${encodeURIComponent(file.name)}`, await file.arrayBuffer()); }
+  async deleteFile(id) { return this.req('DELETE', `/api/files/${id}`); }
   async updateTask(id, d) {
     if (!CONFIG.DEMO) return this.req('PATCH', `/api/tasks/${id}`, d);
     Object.assign(this._tasks.find(x => x.id === id), d); return {};
