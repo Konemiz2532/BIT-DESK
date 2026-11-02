@@ -5,6 +5,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const tracker = new TaskTracker(api), cts = new CTSManager(api);
   window.__tracker = tracker; window.__cts = cts; // debug
 
+  // Phiên bản và tác giả lấy từ CONFIG (js/config-web.js), HTML chỉ để ô trống
+  document.querySelectorAll('.app-version').forEach(x => { x.textContent = 'v' + CONFIG.VERSION; });
+  document.querySelectorAll('.author').forEach(x => { x.textContent = CONFIG.AUTHOR; });
   if (CONFIG.DEMO) document.querySelector('.sidebar-footer').textContent = 'Chế độ dữ liệu mẫu (mở bằng file, chưa có server)'; // bình thường: dòng "Phát triển bởi" có sẵn trong HTML
   $('footerYear').textContent = new Date().getFullYear();
 

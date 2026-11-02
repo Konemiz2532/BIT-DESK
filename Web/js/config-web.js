@@ -1,11 +1,12 @@
 // js/config-web.js — cấu hình của GIAO DIỆN WEB (dropdown, màu, số dòng mỗi trang...)
 const CONFIG = {
+  VERSION: '8.18.0',                         // số phiên bản hiện ở chân trang (major.minor.patch) — CHỈ sửa ở đây
+  AUTHOR: 'Konemiz2532',                     // tên tác giả ở dòng "Phát triển bởi" (thanh bên) — CHỈ sửa ở đây
   API_BASE: '',                              // cùng địa chỉ với server (http://localhost:3000)
   DEMO: location.protocol === 'file:',       // mở thẳng file .html → chạy dữ liệu mẫu, không cần server
 
   ORG_NAME: 'Sở Khoa học và Công nghệ',
   ORG_SHORT: 'SỞ KH&CN',                     // thanh bên của tài khoản chưa thuộc phòng nào      // lĩnh vực "thuộc Sở" (không gắn phòng): mọi phòng dùng chung
-  POSITIONS: ['Giám đốc', 'Phó Giám đốc', 'Trưởng phòng', 'Phó Trưởng phòng', 'Chuyên viên', 'Kế toán', 'Chi cục trưởng', 'Phó Chi cục trưởng', 'Chánh Văn phòng', 'Phó Chánh Văn phòng'], // chức vụ (giống POSITIONS ở Server/config-server.js); thứ tự sắp xếp danh sách tài khoản: xem POSITION_RANK ở js/admin.js
   PKG_DUTIES: ['KT', 'ĐT'],                  // trang Gói thầu: lĩnh vực Kế toán, Đấu thầu (giống PKG_DUTIES ở Server/config-server.js) + admin, lãnh đạo
   CTS_DUTY: 'CTS',                           // mã lĩnh vực "Chứng thư số" (giống CTS_DUTY ở Server/config-server.js): luôn thấy mật khẩu thiết bị
   PAGE_SIZES: [20, 50, 100],                 // lựa chọn "Hiển thị ... dòng" ở chân bảng (mặc định 20)

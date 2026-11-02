@@ -100,7 +100,7 @@ class PackagePage {
   fillFilters() {
     const $ = id => document.getElementById(id), keep = (sel, opts) => { const cur = sel.value; sel.length = 1; opts.forEach(([v, t]) => sel.add(new Option(t, v))); sel.value = cur; };
     const depts = this.meta.departments.filter(d => this.rows.some(x => x.department_id === d.id));
-    keep($('pkgDept'), depts.map(d => [d.id, d.name])); $('pkgDept').hidden = !this.meta.seeAll || depts.length < 2;
+    keep($('pkgDept'), depts.map(d => [d.id, d.label || d.name])); $('pkgDept').hidden = !this.meta.seeAll || depts.length < 2;
     keep($('pkgStage'), [['alert', '⚠ Cần chú ý'], ...PKG_STAGES.map((s, i) => [i, s[0]])]);
     keep($('pkgYear'), [...new Set(this.rows.map(x => x.year).filter(Boolean))].sort((a, b) => b - a).map(y => [y, 'Năm ' + y]));
     keep($('pkgCat'), [...new Set([...CONFIG.PKG.category, ...this.rows.map(x => x.category)].filter(Boolean))].map(c => [c, c]));
@@ -278,8 +278,7 @@ class PackagePage {
     const lists = { category: P.category, method: P.method, mode: P.mode, contract_type: P.contract_type };
     const input = ([k, label, type, wide, hint]) => {
       const cls = wide ? ' class="wide"' : '', ph = hint ? ` placeholder="${e(hint)}"` : '';
-      if (type === 'dept') return this.meta.chooseDept ? `<label>${label}<select name="${k}"><option value="">— Chưa chọn —</option>${this.meta.departments
-        .map(dp => `<option value="${dp.id}"${dp.id === (x ? x.department_id : this.meta.departmentId) ? ' selected' : ''}>${e(dp.name)}</option>`).join('')}</select></label>` : '';
+      if (type === 'dept') return this.meta.chooseDept ? `<label>${label}<select name="${k}"><option value="">— Chưa chọn —</option>${Utils.deptOptions(this.meta.departments, x ? x.department_id : this.meta.departmentId)}</select></label>` : '';
       if (type === 'select') return `<label${cls}>${label}<select name="${k}"><option value=""></option>${[...new Set([...lists[k], v[k]].filter(Boolean))]
         .map(o => `<option${o === v[k] ? ' selected' : ''}>${e(o)}</option>`).join('')}</select></label>`;
       if (type === 'list') return `<label${cls}>${label}<input name="${k}" list="pkgFunding" value="${e(v[k] || '')}" placeholder="Chọn hoặc gõ"><datalist id="pkgFunding">${P.funding.map(o => `<option value="${e(o)}">`).join('')}</datalist></label>`;

@@ -2,7 +2,8 @@
 -- Thời điểm dùng để tính toán (phiên, khóa đăng nhập) lưu dạng số mili-giây (epoch ms).
 
 -- Tài khoản. Mật khẩu KHÔNG lưu thẳng: chỉ lưu băm scrypt (kèm salt riêng) dạng "scrypt$N$r$p$salt$hash".
--- role: admin = quản trị viên (toàn quyền + trang Quản trị) | specialist = chuyên viên | dept_lead = lãnh đạo phòng | unit_lead = lãnh đạo đơn vị.
+-- role: admin = quản trị viên (toàn quyền + trang Quản trị) | unit_lead = lãnh đạo Sở | dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm)
+--       | sub_lead = lãnh đạo phòng sự nghiệp (phòng của đơn vị trực thuộc) | specialist = chuyên viên.
 --       Hiện tại 3 quyền ngoài admin như nhau: xem + thêm/sửa/xóa, không có quyền quản trị. Chức năng theo lĩnh vực phụ trách: bảng duties / user_duties.
 CREATE TABLE IF NOT EXISTS users (
   id                   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   email                TEXT UNIQUE COLLATE NOCASE,            -- có thể để trống (NULL); đăng nhập được bằng tên đăng nhập hoặc email
   full_name            TEXT NOT NULL DEFAULT '',
   password_hash        TEXT NOT NULL,
-  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('admin', 'specialist', 'dept_lead', 'unit_lead')),
+  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead')),
   active               INTEGER NOT NULL DEFAULT 1,            -- 0 = vô hiệu hóa (không đăng nhập được, phiên đang mở mất hiệu lực)
   must_change_password INTEGER NOT NULL DEFAULT 0,            -- 1 = bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp
   password_changed_at  INTEGER,
@@ -76,10 +77,13 @@ CREATE TABLE IF NOT EXISTS user_duties (
 );
 CREATE INDEX IF NOT EXISTS idx_user_duties_duty ON user_duties(duty_id);
 
+-- Cây tổ chức: Sở (gốc, không có dòng) → phòng / đơn vị trực thuộc (parent_id NULL) → phòng của đơn vị (parent_id = id đơn vị).
+-- Cột thêm sau (auth.js tự ALTER): parent_id, kind ('phong' = phòng / văn phòng; 'donvi' = đơn vị trực thuộc như Chi cục, Trung tâm — chỉ đơn vị mới có phòng con).
 -- Phòng (đơn vị trực thuộc Sở): mỗi lĩnh vực thuộc một phòng (cột duties.department_id, auth.js tự ALTER); department_id NULL = thuộc Sở, mọi phòng dùng chung. Nạp lần đầu: Phòng Chuyển đổi số
+-- Tên không trùng trong cùng một cấp cha (kiểm tra ở admin.js) — phòng của hai đơn vị khác nhau được trùng tên. Bản cũ có UNIQUE(name): auth.js tự dựng lại bảng.
 CREATE TABLE IF NOT EXISTS departments (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name       TEXT NOT NULL COLLATE NOCASE,
   created_at INTEGER NOT NULL
 );
 
@@ -101,3 +105,22 @@ CREATE TABLE IF NOT EXISTS duty_requests (
   ended_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_duty_requests_user ON duty_requests(user_id, status);
+
+-- Chức vụ: quản trị viên thêm / bớt ở trang Quản trị → Chức vụ. Tài khoản lưu TÊN chức vụ (cột users.position); đổi tên chức vụ thì đổi theo.
+-- sort_order: thứ tự trong danh sách chọn và thứ tự xếp tài khoản trong mỗi nhóm (chức vụ trên → dưới).
+-- at_so = 1: dùng được ở CẤP SỞ, tức cho người không thuộc phòng nào (VD: Giám đốc, Phó Giám đốc Sở) — họ được xếp vào nhóm Sở ở trang Quản trị.
+-- Cùng một chức vụ có thể vừa cấp Sở vừa thuộc phòng (VD: Giám đốc — Giám đốc Sở và Giám đốc Trung tâm). Bản cũ tên cột là is_leader (auth.js tự đổi tên).
+-- Nạp lần đầu từ cfg.POSITION_SEED (auth.js).
+CREATE TABLE IF NOT EXISTS positions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  at_so      INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+-- Chức vụ thuộc phòng nào. Chức vụ không có dòng nào ở đây = dùng chung, phòng nào (và người chưa thuộc phòng) cũng chọn được
+CREATE TABLE IF NOT EXISTS position_departments (
+  position_id   INTEGER NOT NULL REFERENCES positions(id) ON DELETE CASCADE,
+  department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  PRIMARY KEY (position_id, department_id)
+);

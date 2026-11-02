@@ -1,8 +1,8 @@
 // server/users.js — quản lý tài khoản bằng dòng lệnh (chạy trong thư mục server, KHÔNG cần bật web):
 //   node users.js list
-//   node users.js add <tên-đăng-nhập> [--name "Họ và tên"] [--email a@b.vn] [--role admin|specialist|dept_lead|unit_lead]   (mặc định specialist = chuyên viên; mật khẩu tạm tự sinh)
+//   node users.js add <tên-đăng-nhập> [--name "Họ và tên"] [--email a@b.vn] [--role admin|specialist|dept_lead|unit_lead|sub_lead]   (mặc định specialist = chuyên viên; mật khẩu tạm tự sinh)
 //   node users.js passwd <tên-đăng-nhập>        cấp lại mật khẩu tạm (người dùng phải đổi khi đăng nhập), đăng xuất mọi nơi
-//   node users.js role <tên-đăng-nhập> <admin|specialist|dept_lead|unit_lead>   (quản trị viên | chuyên viên | lãnh đạo phòng | lãnh đạo đơn vị)
+//   node users.js role <tên-đăng-nhập> <admin|specialist|dept_lead|unit_lead|sub_lead>   (quản trị viên | chuyên viên | lãnh đạo phòng / đơn vị | lãnh đạo Sở | lãnh đạo phòng sự nghiệp)
 //   node users.js disable <tên-đăng-nhập>       vô hiệu hóa (đăng xuất mọi nơi, không đăng nhập được)
 //   node users.js enable <tên-đăng-nhập>
 //   node users.js unlock <tên-đăng-nhập>        gỡ khóa tạm do nhập sai mật khẩu nhiều lần

@@ -1,5 +1,6 @@
 // server/requests.js — xin quyền XEM tạm thời một lĩnh vực mình không phụ trách (/api/duty-requests/*). Quyền chỉ xem, không sửa;
 // mật khẩu thiết bị (CTS) vẫn cần admin_key. Thời hạn theo cfg.REQUEST_HOURS, tính từ lúc được duyệt.
+// Lãnh đạo phòng ở đây = dept_lead hoặc sub_lead (lãnh đạo phòng sự nghiệp).
 // Chuyên viên: xin lĩnh vực thuộc phòng mình hoặc lĩnh vực chung của Sở → lãnh đạo phòng duyệt.
 // Lãnh đạo phòng (đã tự xem được lĩnh vực của phòng): xin lĩnh vực phòng khác hoặc lĩnh vực chung → lãnh đạo Sở (lãnh đạo đơn vị) duyệt.
 // Cấp đó không có ai → lên cấp trên (lãnh đạo đơn vị → quản trị viên). Yêu cầu được gửi vào kênh "Yêu cầu cần phê duyệt" của người duyệt (chat.js).
@@ -9,7 +10,11 @@ const userRow = id => adb.prepare('SELECT id, username, full_name, role, departm
 const activeBy = (where, ...a) => adb.prepare(`SELECT id, full_name, username, role FROM users WHERE active = 1 AND ${where} ORDER BY full_name`).all(...a);
 /** Người duyệt yêu cầu của tài khoản r (dòng users) */
 function approversFor(r) {
-  if (r.role !== 'dept_lead' && r.department_id) { const x = activeBy("role = 'dept_lead' AND department_id = ? AND id <> ?", r.department_id, r.id); if (x.length) return x; }
+  // Lãnh đạo phòng mình → (phòng thuộc đơn vị trực thuộc) lãnh đạo đơn vị đó → lãnh đạo Sở → quản trị viên
+  const parent = auth.deptParentId(r.department_id);
+  const LEADS = "role IN ('dept_lead', 'sub_lead')";
+  if (!auth.DEPT_LEADS.includes(r.role) && r.department_id) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, r.department_id, r.id); if (x.length) return x; }
+  if (parent) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, parent, r.id); if (x.length) return x; }
   const x = activeBy("role = 'unit_lead' AND id <> ?", r.id);
   return x.length ? x : activeBy("role = 'admin' AND id <> ?", r.id);
 }
@@ -24,8 +29,10 @@ const timeText = t => new Date(t).toLocaleString('vi-VN', { hour: '2-digit', min
 function requestable(u) {
   if (u.role === 'admin' || u.role === 'unit_lead') return [];
   const skip = new Set([...u.duties, ...u.viewDuties.filter(d => d.via === 'lead')].map(d => d.id));
+  // chuyên viên: lĩnh vực của phòng mình + của đơn vị cha (phòng thuộc Trung tâm / Chi cục); lãnh đạo: lĩnh vực ngoài phạm vi mình đã tự xem được
+  const sub = auth.deptSubtree(u.departmentId), own = [u.departmentId, auth.deptParentId(u.departmentId)].filter(Boolean);
   return adb.prepare('SELECT d.id, d.code, d.name, d.department_id, p.name AS dept FROM duties d LEFT JOIN departments p ON p.id = d.department_id ORDER BY d.code').all()
-    .filter(d => !skip.has(d.id) && (d.department_id == null || (u.role === 'dept_lead' ? d.department_id !== u.departmentId : d.department_id === u.departmentId)));
+    .filter(d => !skip.has(d.id) && (d.department_id == null || (auth.isDeptLead(u) ? !sub.includes(d.department_id) : own.includes(d.department_id))));
 }
 
 /** Thẻ yêu cầu để hiện (trang tài khoản, thẻ trong tin nhắn). u = người đang xem */

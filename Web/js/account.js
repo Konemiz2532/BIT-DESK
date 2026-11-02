@@ -1,5 +1,7 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
-const ROLE_NAMES = { admin: 'Quản trị viên', specialist: 'Chuyên viên', dept_lead: 'Lãnh đạo phòng', unit_lead: 'Lãnh đạo đơn vị' };
+// Thứ tự = thứ tự trong ô chọn quyền. unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
+const ROLE_NAMES = { admin: 'Quản trị viên', unit_lead: 'Lãnh đạo Sở', dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
+const LEAD_ROLES = ['unit_lead', 'dept_lead', 'sub_lead'];
 const Fmt = {
   time: t => t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
   /** "Chrome trên Windows" từ chuỗi User-Agent */
@@ -56,7 +58,7 @@ const Account = {
    *  Nhóm đang chứa trang mở thì luôn mở; còn lại nhớ trạng thái lần trước. Người khác giữ thanh bên như cũ */
   navGroups(u) {
     const nav = document.querySelector('.app-sidebar nav'); if (!nav) return;
-    const want = ['admin', 'dept_lead', 'unit_lead'].includes(u.role);
+    const want = u.role === 'admin' || LEAD_ROLES.includes(u.role);
     for (const g of NAV_GROUPS) {
       let box = nav.querySelector(`.nav-group[data-group="${g.key}"]`);
       if (!want) { if (box) { box.replaceWith(...box.querySelector('.nav-sub').children); } continue; }
@@ -136,7 +138,7 @@ const Account = {
     see.forEach(d => cl.add('duty-' + d.code.toLowerCase()));
     (u.viewDuties || []).forEach(d => cl.add('ro-' + d.code.toLowerCase()));
     // Gói thầu: admin, lãnh đạo, hoặc phụ trách / được xem lĩnh vực Kế toán / Đấu thầu → hiện mục có data-duty="pkg"
-    const pkg = u.role === 'admin' || u.role === 'dept_lead' || u.role === 'unit_lead' || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase()));
+    const pkg = u.role === 'admin' || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase()));
     document.body.classList.toggle('duty-pkg', pkg);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
     name.className = 'acc-btn-name'; name.textContent = u.fullName;

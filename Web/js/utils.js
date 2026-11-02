@@ -189,9 +189,14 @@ const Dlg = {
   prompt(msg, o) { return this.open('prompt', msg, o); }
 };
 
-/** Ô chọn chức vụ (CONFIG.POSITIONS). cur không có trong danh sách (chức vụ gõ tay trước đây) → vẫn giữ làm một lựa chọn */
-Utils.positionOptions = cur => {
-  const e = Utils.esc, list = CONFIG.POSITIONS || [], std = list.find(x => x.toLowerCase() === String(cur || '').toLowerCase());
+/** Các <option> phòng / đơn vị theo cây tổ chức. list = [{ id, name, depth }] theo thứ tự cây (GET /api/admin/departments, /api/packages/meta);
+ *  phòng của đơn vị trực thuộc (depth 1) thụt vào dưới đơn vị. sel = id đang chọn */
+Utils.deptOptions = (list, sel) => (list || []).map(d => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${d.depth ? '\u00a0\u00a0\u00a0\u00a0└\u00a0' : ''}${Utils.esc(d.name)}</option>`).join('');
+
+/** Ô chọn chức vụ. list = [{ name, at_so, department_ids }] (GET /api/positions, quản trị viên thêm / bớt ở trang Quản trị → Chức vụ).
+ *  data-depts: id các phòng, data-so: dùng ở cấp Sở; cả hai trống = dùng chung. cur không có trong danh sách (chức vụ đã bị xóa) → vẫn giữ làm một lựa chọn */
+Utils.positionOptions = (cur, list = []) => {
+  const e = Utils.esc, std = list.find(x => x.name.toLowerCase() === String(cur || '').toLowerCase());
   return `<option value="">— Chưa chọn —</option>${cur && !std ? `<option value="${e(cur)}" selected>${e(cur)} (chức vụ cũ)</option>` : ''}`
-    + list.map(x => `<option${x === std ? ' selected' : ''}>${e(x)}</option>`).join('');
+    + list.map(x => `<option data-depts="${(x.department_ids || []).join(',')}" data-so="${x.at_so ? 1 : ''}"${x === std ? ' selected' : ''}>${e(x.name)}</option>`).join('');
 };

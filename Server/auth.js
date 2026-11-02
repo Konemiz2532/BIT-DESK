@@ -28,22 +28,68 @@ if (!colsOf('departments').includes('sort_order')) {
   const set = adb.prepare('UPDATE departments SET sort_order = ? WHERE id = ?');
   adb.prepare('SELECT id, name FROM departments').all().forEach(d => { const i = order.indexOf(key(d.name)); set.run(i >= 0 ? i + 1 : 100 + d.id, d.id); });
 }
+// Cây tổ chức: parent_id (NULL = trực thuộc Sở), kind ('phong' | 'donvi'). Lần đầu thêm cột: tên bắt đầu bằng "Chi cục" / "Trung tâm" → đơn vị trực thuộc
+if (!colsOf('departments').includes('kind')) {
+  adb.exec("ALTER TABLE departments ADD COLUMN kind TEXT NOT NULL DEFAULT 'phong'");
+  adb.exec("UPDATE departments SET kind = 'donvi' WHERE lower(trim(name)) LIKE 'chi cục%' OR lower(trim(name)) LIKE 'trung tâm%'");
+}
+if (!colsOf('departments').includes('parent_id')) adb.exec('ALTER TABLE departments ADD COLUMN parent_id INTEGER REFERENCES departments(id)');
+// Bản cũ: tên phòng UNIQUE toàn bảng → dựng lại bảng bỏ ràng buộc (giữ nguyên id). Tắt khóa ngoại trong lúc dựng để không xóa lây position_departments
+if (/\bUNIQUE\b/i.test((adb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'departments'").get() || {}).sql || '')) {
+  adb.exec('PRAGMA foreign_keys = OFF');
+  try {
+    adb.exec(`BEGIN;
+      CREATE TABLE departments_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, created_at INTEGER NOT NULL,
+        short_name TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'phong', parent_id INTEGER REFERENCES departments(id));
+      INSERT INTO departments_new (id, name, created_at, short_name, sort_order, kind, parent_id) SELECT id, name, created_at, short_name, sort_order, kind, parent_id FROM departments;
+      DROP TABLE departments;
+      ALTER TABLE departments_new RENAME TO departments;
+      COMMIT;`);
+  } catch (e) { try { adb.exec('ROLLBACK'); } catch { /* đã rollback */ } throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
+}
 // Lần đầu thêm cột: tài khoản nào ghi "Phòng / đơn vị công tác" trùng tên một phòng thì gán luôn (chỉ ghi vào cột mới).
 if (!colsOf('users').includes('department_id')) {
   adb.exec('ALTER TABLE users ADD COLUMN department_id INTEGER');
   adb.exec("UPDATE users SET department_id = (SELECT d.id FROM departments d WHERE lower(trim(d.name)) = lower(trim(users.department))) WHERE trim(department) <> ''");
 }
 
-// Quyền: quản trị viên, chuyên viên, lãnh đạo phòng, lãnh đạo đơn vị. Hiện 3 quyền sau như nhau (được sửa, không quản trị)
-const ROLES = ['admin', 'specialist', 'dept_lead', 'unit_lead'];
-// CSDL cũ (quyền editor / viewer, ràng buộc CHECK cũ): dựng lại bảng users, editor/viewer → chuyên viên. Không mất phiên đăng nhập
+// Chức vụ: bản 8.16.0–8.16.2 gọi cột cấp Sở là is_leader → đổi tên, giữ nguyên giá trị
+if (colsOf('positions').includes('is_leader')) adb.exec('ALTER TABLE positions RENAME COLUMN is_leader TO at_so');
+// Lần đầu (bảng trống) nạp theo cfg.POSITION_SEED, chức vụ đang ghi ở tài khoản mà chưa có trong danh sách thì thêm vào cuối
+if (!adb.prepare('SELECT COUNT(*) AS c FROM positions').get().c) {
+  const ins = adb.prepare('INSERT OR IGNORE INTO positions (name, at_so, sort_order, created_at) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?)');
+  (cfg.POSITION_SEED || []).forEach(([n, so]) => ins.run(n, so ? 1 : 0, Date.now()));
+  adb.prepare("SELECT DISTINCT trim(position) AS n FROM users WHERE trim(position) <> ''").all().forEach(r => ins.run(r.n, 0, Date.now()));
+}
+/** Danh sách chức vụ theo thứ tự: [{ id, name, at_so, sort_order, department_ids: [] }]. Không cấp Sở và không phòng nào = dùng chung mọi nơi */
+function positionList() {
+  const links = adb.prepare('SELECT position_id, department_id FROM position_departments').all();
+  return adb.prepare('SELECT * FROM positions ORDER BY sort_order, id').all()
+    .map(x => ({ ...x, department_ids: links.filter(l => l.position_id === x.id).map(l => l.department_id) }));
+}
+/** Chức vụ có dùng được cho phòng depId (null = không thuộc phòng = cấp Sở) không. Không tìm thấy chức vụ → true (profileFields đã kiểm tra tên) */
+function positionFits(name, depId) {
+  const p = name && adb.prepare('SELECT id, at_so FROM positions WHERE name = ?').get(name);
+  if (!p) return true;
+  const deps = adb.prepare('SELECT department_id FROM position_departments WHERE position_id = ?').all(p.id).map(r => r.department_id);
+  if (!deps.length && !p.at_so) return true; // dùng chung
+  return depId == null ? !!p.at_so : deps.includes(depId);
+}
+
+// Quyền: quản trị viên, lãnh đạo Sở (unit_lead), lãnh đạo phòng / đơn vị (dept_lead), lãnh đạo phòng sự nghiệp (sub_lead: phòng của đơn vị trực thuộc),
+// chuyên viên. Ngoài admin, mọi quyền đều được sửa (không quản trị); khác nhau ở phạm vi xem
+const ROLES = ['admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead'];
+const DEPT_LEADS = ['dept_lead', 'sub_lead']; // lãnh đạo cấp phòng: xem nhiệm vụ / lĩnh vực của phòng mình (dept_lead ở đơn vị trực thuộc: cả phòng con)
+const isDeptLead = u => !!u && DEPT_LEADS.includes(u.role);
+// Ràng buộc CHECK của cột role thiếu quyền nào trong ROLES (CSDL cũ: editor / viewer; bản trước 8.18: chưa có sub_lead) → dựng lại bảng users,
+// quyền không còn dùng → chuyên viên. Giữ nguyên id, không mất phiên đăng nhập (tắt khóa ngoại trong lúc dựng)
 {
   const sql = adb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;
-  if (!sql.includes("'specialist'")) {
+  if (ROLES.some(r => !sql.includes(`'${r}'`))) {
     const cols = colsOf('users'), inList = ROLES.map(r => `'${r}'`).join(', ');
     const newSql = sql.replace(/^CREATE TABLE\s+"?users"?/i, 'CREATE TABLE users_new')
-      .replace(/DEFAULT\s+'viewer'\s+CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, `DEFAULT 'specialist' CHECK (role IN (${inList}))`);
-    if (newSql === sql || !newSql.includes("'specialist'")) throw new Error('Không nâng cấp được bảng users (cấu trúc lạ)');
+      .replace(/DEFAULT\s+'\w+'\s+CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, `DEFAULT 'specialist' CHECK (role IN (${inList}))`);
+    if (newSql === sql || ROLES.some(r => !newSql.includes(`'${r}'`))) throw new Error('Không nâng cấp được bảng users (cấu trúc lạ)');
     adb.exec('PRAGMA foreign_keys = OFF');
     adb.exec('BEGIN');
     try {
@@ -53,7 +99,7 @@ const ROLES = ['admin', 'specialist', 'dept_lead', 'unit_lead'];
       adb.exec('ALTER TABLE users_new RENAME TO users');
       adb.exec('COMMIT');
     } catch (e) { adb.exec('ROLLBACK'); throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
-    log('Đã nâng cấp quyền tài khoản: editor / viewer → chuyên viên (specialist)');
+    log(`Đã nâng cấp danh sách quyền tài khoản: ${ROLES.join(', ')}`);
   }
 }
 const COOKIE = 'qlcv_sid';
@@ -139,20 +185,34 @@ function setDuties(userId, ids) {
   const ins = adb.prepare('INSERT OR IGNORE INTO user_duties (user_id, duty_id) VALUES (?, ?)');
   for (const id of new Set((Array.isArray(ids) ? ids : []).map(Number))) if (valid.has(id)) ins.run(userId, id);
 }
-const deptName = id => id ? (adb.prepare('SELECT name FROM departments WHERE id = ?').get(id) || {}).name || '' : '';
+// ===== Cây tổ chức =====
+/** Mọi phòng / đơn vị theo thứ tự cây (cha rồi tới các con), kèm depth (0 = trực thuộc Sở, 1 = phòng của đơn vị) và label (tên kèm đơn vị cha) */
+function deptTree() {
+  const all = adb.prepare('SELECT * FROM departments ORDER BY sort_order, id').all(), ids = new Set(all.map(d => d.id)), out = [];
+  const walk = (pid, depth, parent) => all.filter(d => (ids.has(d.parent_id) ? d.parent_id : null) === pid).forEach(d => {
+    out.push({ ...d, depth, label: parent ? `${d.name} – ${parent.short_name || parent.name}` : d.name });
+    if (depth < 1) walk(d.id, depth + 1, d);
+  });
+  walk(null, 0, null);
+  return out;
+}
+/** id phòng / đơn vị và các phòng con (lãnh đạo đơn vị xem được cả phòng con). Cây chỉ 2 cấp */
+const deptSubtree = id => id ? [id, ...adb.prepare('SELECT id FROM departments WHERE parent_id = ?').all(id).map(r => r.id)] : [];
+const deptParentId = id => id ? (adb.prepare('SELECT parent_id FROM departments WHERE id = ?').get(id) || {}).parent_id || null : null;
+const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
-const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptName(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
+const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null });
 
-/** Lĩnh vực chỉ được XEM (ngoài lĩnh vực phụ trách): lãnh đạo phòng → mọi lĩnh vực thuộc phòng mình; lãnh đạo đơn vị → mọi lĩnh vực;
+/** Lĩnh vực chỉ được XEM (ngoài lĩnh vực phụ trách): lãnh đạo phòng → mọi lĩnh vực thuộc phòng mình (phòng là đơn vị trực thuộc: cả các phòng con); lãnh đạo đơn vị → mọi lĩnh vực;
  *  quyền xem tạm thời đã được duyệt và còn hạn (bảng duty_requests). [{ id, code, name, via: 'lead' | 'grant', until }] */
 function viewDutiesOf(row, own) {
   if (row.role === 'admin') return [];
   const mine = new Set(own.map(d => d.id)), out = new Map();
   const lead = row.role === 'unit_lead' ? adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all()
-    : row.role === 'dept_lead' && row.department_id ? adb.prepare('SELECT id, code, name FROM duties WHERE department_id = ? ORDER BY code').all(row.department_id) : [];
+    : DEPT_LEADS.includes(row.role) && row.department_id ? (sub => adb.prepare(`SELECT id, code, name FROM duties WHERE department_id IN (${sub.map(() => '?').join(',')}) ORDER BY code`).all(...sub))(deptSubtree(row.department_id)) : [];
   lead.forEach(d => out.set(d.id, { ...d, via: 'lead', until: null }));
   for (const d of adb.prepare(`SELECT d.id, d.code, d.name, MAX(r.expires_at) AS until FROM duty_requests r JOIN duties d ON d.id = r.duty_id
     WHERE r.user_id = ? AND r.status = 'approved' AND r.expires_at > ? GROUP BY d.id ORDER BY d.code`).all(row.id, Date.now()))
@@ -185,7 +245,7 @@ const canWrite = u => !!u && ROLES.includes(u.role);   // hiện mọi quyền �
 const hasDuty = (u, code) => !!u && (u.role === 'admin' || u.duties.some(d => d.code.toLowerCase() === String(code).toLowerCase())); // dùng sau để ẩn/hiện chức năng
 /** Được xem lĩnh vực: phụ trách (hasDuty) hoặc chỉ xem (lãnh đạo, quyền xem tạm thời — u.viewDuties). Sửa vẫn phải phụ trách */
 const canSee = (u, code) => hasDuty(u, code) || (!!u && (u.viewDuties || []).some(d => d.code.toLowerCase() === String(code).toLowerCase()));
-const isLead = u => !!u && (u.role === 'dept_lead' || u.role === 'unit_lead');
+const isLead = u => !!u && (isDeptLead(u) || u.role === 'unit_lead');
 const unlocked = u => !!u && u.unlockMs > 0;
 const KEY_REQUIRED = { error: 'Cần nhập admin_key để xem/sửa mật khẩu thiết bị, xuất biên bản hoặc import.', code: 'KEY_REQUIRED' };
 /** Ghi nhật ký hoạt động (trang Quản trị → Nhật ký hoạt động) */
@@ -207,7 +267,7 @@ function profileFields(d, selfId) {
   }
   if ('phone' in d) { set.phone = txt(d.phone, 30); if (set.phone && !/^[0-9+()\s.-]{6,30}$/.test(set.phone)) return { error: 'Số điện thoại không hợp lệ' }; }
   if ('position' in d) {
-    const v = txt(d.position, 100), std = cfg.POSITIONS.find(x => x.toLowerCase() === v.toLowerCase());
+    const v = txt(d.position, 100), std = v && (adb.prepare('SELECT name FROM positions WHERE name = ?').get(v) || {}).name;
     const cur = selfId ? (adb.prepare('SELECT position FROM users WHERE id = ?').get(selfId) || {}).position : '';
     if (v && !std && v !== cur) return { error: 'Chức vụ không hợp lệ, hãy chọn trong danh sách' };
     set.position = std || v;
@@ -366,5 +426,5 @@ function cleanup() {
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
-module.exports = { adb, ROLES, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
-  genKey, keyHash, audit, ipOf, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead };
+module.exports = { adb, ROLES, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
+  genKey, keyHash, audit, ipOf, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel };

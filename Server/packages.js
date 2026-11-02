@@ -16,10 +16,10 @@ const MAX_MONEY = 1e15; // số nguyên an toàn (đồng)
 
 const isAdmin = u => u.role === 'admin';
 const seeAll = u => isAdmin(u) || u.role === 'unit_lead';
-const canView = (u, x) => seeAll(u) || (!!u.departmentId && x.department_id === u.departmentId);
+const canView = (u, x) => seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id))));
 const canEdit = (u, x) => auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || (!!u.departmentId && x.department_id === u.departmentId));
-const canDelete = (u, x) => isAdmin(u) || (canEdit(u, x) && (x.created_by === u.id || u.role === 'dept_lead'));
-const deptNames = () => new Map(adb.prepare('SELECT id, name FROM departments').all().map(d => [d.id, d.name]));
+const canDelete = (u, x) => isAdmin(u) || (canEdit(u, x) && (x.created_by === u.id || auth.isDeptLead(u)));
+const deptNames = () => new Map(auth.deptTree().map(d => [d.id, d.label]));
 
 /** Kiểm tra & chuẩn hóa dữ liệu gói thầu gửi lên (chỉ các trường có mặt). Trả về { set } hoặc { error } */
 function cleanPackage(d) {
@@ -70,7 +70,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
 
   // Danh sách phòng (lọc / chọn phòng khi thêm) + phạm vi của người đang xem
   if (p === '/api/packages/meta' && m === 'GET')
-    return ok(200, { departments: adb.prepare('SELECT id, name FROM departments ORDER BY sort_order, id').all(), seeAll: seeAll(u), chooseDept: isAdmin(u), departmentId: u.departmentId || null, canWrite: pkgWrite(u) && auth.canWrite(u) });
+    return ok(200, { departments: auth.deptTree().map(({ id, name, depth, parent_id, label }) => ({ id, name, depth, parent_id, label })), seeAll: seeAll(u), chooseDept: isAdmin(u), departmentId: u.departmentId || null, canWrite: pkgWrite(u) && auth.canWrite(u) });
 
   if (p === '/api/packages' && m === 'GET') {
     const names = deptNames();

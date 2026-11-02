@@ -29,7 +29,7 @@ class Api {
     if (!this._redirecting) { this._redirecting = true; location.replace(url); }
     return new Promise(() => {}); // không bao giờ trả về: trang đang được chuyển đi
   }
-  /** Tài khoản đang đăng nhập: { id, username, fullName, email, role: admin|specialist|dept_lead|unit_lead, duties: [{ id, code, name }] } */
+  /** Tài khoản đang đăng nhập: { id, username, fullName, email, role: admin|specialist|dept_lead|unit_lead|sub_lead, duties: [{ id, code, name }] } */
   async me() { return (await this.req('GET', '/api/auth/me')).user; }
   async logout() { try { await this.req('POST', '/api/auth/logout', {}); } catch {} location.replace('login.html?out=1'); }
 

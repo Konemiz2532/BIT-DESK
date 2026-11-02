@@ -19,7 +19,7 @@ function shrinkImage(file, size = 256) {
 
 window.PageInit = api => {
   const $ = id => document.getElementById(id), e = Utils.esc, form = $('profileForm');
-  let me = null;
+  let me = null, positions = [];
 
   const render = u => {
     me = u; Account.set(u);
@@ -29,7 +29,7 @@ window.PageInit = api => {
     $('avatarDel').hidden = !u.avatar;
     $('fUser').value = u.username;
     for (const k of ['fullName', 'email', 'phone', 'department']) form.elements[k].value = u[k] || '';
-    form.elements.position.innerHTML = Utils.positionOptions(u.position); // danh sách chức vụ cố định
+    form.elements.position.innerHTML = Utils.positionOptions(u.position, positions); // danh sách chức vụ do quản trị viên quản lý
     form.elements.position.disabled = u.role !== 'admin'; form.elements.position.title = u.role === 'admin' ? '' : 'Chỉ quản trị viên đổi được chức vụ';
     form.elements.fullName.readOnly = u.role !== 'admin'; // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
     $('fDept').value = u.departmentName || 'Chưa thuộc phòng';
@@ -121,7 +121,7 @@ window.PageInit = api => {
   });
   window.addEventListener('inbox', () => loadReq().catch(() => {})); // vừa có thông báo (được duyệt / từ chối) → cập nhật trạng thái
 
-  api.me().then(render).catch(err => Utils.showError(err.message));
+  Promise.all([api.me(), api.req('GET', '/api/positions').catch(() => [])]).then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
   loadReq().catch(err => Utils.showError(err.message));
   loadSessions().catch(err => Utils.showError(err.message));
 

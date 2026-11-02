@@ -97,13 +97,13 @@ function syncOwner(owner, rows) {
 /** Phạm vi xem nhiệm vụ: admin = tất cả; lãnh đạo phòng / lãnh đạo đơn vị = mọi người cùng phòng (theo phòng của tài khoản);
  *  còn lại = chỉ trang tính mang họ tên mình. Trả về { keys: Set(nameKey), people: [{ key, name, departmentId, departmentName, departmentShort }] } */
 function taskScope(u) {
-  const me = ownerOf(u), admin = isAdmin(u), lead = auth.isLead(u) && u.departmentId;
-  const deps = new Map(auth.adb.prepare('SELECT id, name, short_name FROM departments').all().map(d => [d.id, d]));
+  const me = ownerOf(u), admin = isAdmin(u), lead = auth.isLead(u) && u.departmentId, sub = new Set(auth.deptSubtree(u.departmentId)); // lãnh đạo đơn vị trực thuộc: cả các phòng con
+  const deps = new Map(auth.deptTree().map(d => [d.id, { ...d, name: d.label }]));
   const byKey = new Map(auth.adb.prepare("SELECT full_name, department_id FROM users WHERE full_name <> ''").all().map(x => [sheet.nameKey(x.full_name), x]));
   const people = new Map();
   for (const { owner } of db.prepare('SELECT DISTINCT owner FROM tasks').all()) {
     const key = sheet.nameKey(owner), x = byKey.get(key), dep = x ? x.department_id || null : null;
-    if (people.has(key) || !(admin || key === me || (lead && dep === u.departmentId))) continue;
+    if (people.has(key) || !(admin || key === me || (lead && sub.has(dep)))) continue;
     const d = deps.get(dep) || {};
     people.set(key, { key, name: owner, departmentId: dep, departmentName: d.name || '', departmentShort: d.short_name || '' });
   }
@@ -272,6 +272,7 @@ async function api(req, res, p) {
   if (m === 'GET' && p === '/api/duties') { // lĩnh vực được chọn khi thêm danh mục nhiệm vụ: admin = tất cả, người khác = lĩnh vực mình phụ trách
     return send(res, 200, isAdmin(req.user) ? auth.adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all() : req.user.duties);
   }
+  if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList().map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
   if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
     if (!ctsOk(req.user)) return send(res, 403, { error: NO_CTS });
     if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });

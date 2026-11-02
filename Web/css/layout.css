@@ -896,3 +896,34 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
 .kv .vd-drop { margin: 0; }   /* bỏ margin-top 20px chung của <details> → ngang hàng chữ "Được xem" */
 .app-footer { justify-content: flex-end; }   /* chỉ còn phiên bản ("Phát triển bởi" chuyển xuống cuối thanh bên) */
 .sidebar-footer .author { font-weight: 600; color: #94a3b8; }
+
+/* Form chức vụ (Quản trị → Chức vụ): chọn phạm vi, rồi chọn nơi theo nhóm Lãnh đạo Sở / Phòng chuyên môn / Đơn vị trực thuộc */
+.pos-scope { display: flex; flex-direction: column; gap: 8px; }
+.pos-scope .scope-label { font-size: 12px; color: #57606f; }
+.pos-scope .def-chk input[type=radio] { padding: 0; }
+.scope-box { border: 1px solid #dfe4ea; border-radius: 8px; padding: 2px 14px 10px; margin-left: 26px; }
+.scope-sec h4 { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 6px; padding-bottom: 4px; border-bottom: 1px solid #eef1f5;
+  font-size: 11.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: #1a3a6b; }
+.scope-sec h4 span { margin-left: auto; font-weight: 400; text-transform: none; letter-spacing: 0; color: #a4b0be; }
+.scope-sec h4 a { color: #2563eb; text-decoration: none; } .scope-sec h4 a:hover { text-decoration: underline; }
+.scope-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }
+.scope-list.one { grid-template-columns: 1fr; }
+.scope-list .chk { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; font-size: 13px; color: #2c3e50; cursor: pointer; line-height: 1.35; }
+.scope-box input[type=checkbox] { padding: 0; width: 15px; height: 15px; margin: 1px 0 0; flex-shrink: 0; accent-color: #1d4ed8; cursor: pointer; }
+.scope-sum { margin-top: 10px; font-size: 12px; }
+@media (max-width: 600px) { .scope-list { grid-template-columns: 1fr; } .scope-box { margin-left: 0; } }
+
+/* Cây tổ chức (Quản trị → Cơ cấu tổ chức) và nhóm tài khoản theo cây */
+.org-table tr.org-root td { background: #eef3fb; font-weight: 600; color: #0f2a55; }
+.org-table tr.org-root i { color: #1a3a6b; margin-right: 4px; }
+.org-table .org-name { position: relative; display: inline-block; }
+.org-table .org-name i { color: #57606f; margin-right: 4px; width: 16px; text-align: center; }
+.org-table tr.org-d0 td:first-child { padding-left: 34px; }
+.org-table tr.org-d1 td:first-child { padding-left: 64px; }
+.org-table tr.org-d0 .org-name::before, .org-table tr.org-d1 .org-name::before { content: ''; position: absolute; left: -16px; top: -12px; width: 11px; height: 21px;
+  border-left: 1px solid #b8c4d6; border-bottom: 1px solid #b8c4d6; border-bottom-left-radius: 4px; }
+.org-table tr.org-d1 td { background: #fbfcfe; }
+#uTable tr.grp-row.grp-sub td { padding-left: 38px; font-size: 13px; background: #e9f0fa; box-shadow: inset 4px 0 0 #93b4e8; border-top-width: 2px; }
+.scope-quick { margin: 10px 0 2px; font-size: 12.5px; } .scope-quick a { color: #2563eb; text-decoration: none; } .scope-quick a:hover { text-decoration: underline; }
+.scope-sec h4 i { color: #57606f; margin-right: 2px; font-size: 11px; }
+.scope-list .chk.full { grid-column: 1 / -1; }   /* dòng "Ban lãnh đạo đơn vị" chiếm cả hàng */

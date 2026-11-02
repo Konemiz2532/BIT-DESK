@@ -34,15 +34,18 @@ module.exports = {
   LOGIN_MAX_FAILS: 5,         // sai quá số lần này (cùng tên đăng nhập + cùng máy) trong LOGIN_WINDOW_MIN phút → tạm khóa đến hết cửa sổ đó
   LOGIN_WINDOW_MIN: 15,
   TRUST_PROXY: process.env.TRUST_PROXY === '1',   // =1 chỉ khi server nằm sau nginx/IIS...: lấy IP thật từ X-Forwarded-For, nhận biết HTTPS
-  // Quyền: admin = quản trị viên (toàn quyền + trang Quản trị); specialist = chuyên viên, dept_lead = lãnh đạo phòng, unit_lead = lãnh đạo đơn vị
-  // (hiện 3 quyền này như nhau: xem + thêm/sửa/xóa + import + xuất biên bản, không có quyền quản trị). Nhiệm vụ phân công (duty) quản lý ở trang Quản trị.
-  // Xem nhiệm vụ: admin = của mọi người (lọc theo phòng, cá nhân); lãnh đạo phòng / lãnh đạo đơn vị = mọi người cùng phòng (phòng do admin gán);
+  // Quyền: admin = quản trị viên (toàn quyền + trang Quản trị); unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm);
+  // sub_lead = lãnh đạo phòng sự nghiệp (phòng của đơn vị trực thuộc); specialist = chuyên viên
+  // (ngoài admin: xem + thêm/sửa/xóa + import + xuất biên bản, không có quyền quản trị). Nhiệm vụ phân công (duty) quản lý ở trang Quản trị.
+  // Xem nhiệm vụ: admin, lãnh đạo Sở = của mọi người; lãnh đạo phòng / đơn vị, phòng sự nghiệp = mọi người cùng phòng (đơn vị trực thuộc: cả phòng con);
   // chuyên viên = chỉ của mình. Chỉ người chủ trì (và admin) sửa được Ưu tiên / Danh mục / Reject. Họ tên tài khoản chỉ admin đổi.
   // Mật khẩu thiết bị: mặc định hiện ******. Muốn xem/sửa mật khẩu, xuất biên bản, import phải nhập admin_key (admin cấp riêng cho từng tài khoản ở trang Quản trị).
   // Key của tài khoản thường cố định (dùng lại được đến khi bị cấp lại/thu hồi); key của tài khoản admin chỉ dùng được MỘT lần.
   KEY_UNLOCK_MIN: 15,         // nhập đúng admin_key → phiên đó được mở khóa trong số phút này
   REQUEST_HOURS: [4, 24, 72, 168], // các mốc thời hạn khi xin quyền xem tạm thời một lĩnh vực (giờ)
-  POSITIONS: ['Giám đốc', 'Phó Giám đốc', 'Trưởng phòng', 'Phó Trưởng phòng', 'Chuyên viên', 'Kế toán', 'Chi cục trưởng', 'Phó Chi cục trưởng', 'Chánh Văn phòng', 'Phó Chánh Văn phòng'], // chức vụ chọn trong danh sách (giống POSITIONS ở Web/js/config-web.js)
+  // Chức vụ nạp lần đầu nếu bảng positions còn trống: [tên, dùng ở cấp Sở], theo thứ tự trên → dưới. Sau đó quản lý ở trang Quản trị → Chức vụ (tick phòng).
+  POSITION_SEED: [['Giám đốc', 1], ['Phó Giám đốc', 1], ['Chánh Văn phòng', 0], ['Chi cục trưởng', 0], ['Trưởng phòng', 0], ['Phó Chánh Văn phòng', 0],
+    ['Phó Chi cục trưởng', 0], ['Phó Trưởng phòng', 0], ['Chuyên viên', 0], ['Kế toán', 0]],
   PKG_DUTIES: ['KT', 'ĐT'],   // mã lĩnh vực được dùng trang Gói thầu (Kế toán, Đấu thầu); admin và lãnh đạo (phòng / đơn vị) luôn được
   CTS_DUTY: 'CTS',            // mã lĩnh vực "Chứng thư số": chỉ admin và người phụ trách lĩnh vực này thấy các chức năng chứng thư số (luôn thấy mật khẩu thiết bị)
   // Lĩnh vực (duty) nạp lần đầu nếu chưa có: [mã, tên]. Sau đó quản lý ở trang Quản trị → Lĩnh vực.
@@ -50,7 +53,7 @@ module.exports = {
   // Gắn danh mục nhiệm vụ có sẵn vào lĩnh vực (chạy MỘT lần). Danh mục không có ở đây (PGĐ, QLNN, TH, GPY) là chung cho mọi lĩnh vực.
   DEFAULT_FIELDS: ['PGĐ', 'QLNN', 'TH', 'GPY'],   // danh mục nhiệm vụ mặc định của MỌI lĩnh vực (bật cờ một lần; sau đó admin bật/tắt ở trang Danh mục nhiệm vụ)
   DEPARTMENT_SEED: 'Phòng Chuyển đổi số',
-  // Tên viết tắt của phòng (hiện ở thanh bên, trên dòng "Sở Khoa học và Công nghệ"): điền MỘT lần khi thêm cột, theo tên phòng; sau đó sửa ở Quản trị → Phòng
+  // Tên viết tắt của phòng (hiện ở thanh bên, trên dòng "Sở Khoa học và Công nghệ"): điền MỘT lần khi thêm cột, theo tên phòng; sau đó sửa ở Quản trị → Cơ cấu tổ chức
   DEPARTMENT_SHORT_SEED: { 'Văn phòng Sở': 'VĂN PHÒNG', 'Phòng Khoa Học': 'KHOA HỌC NB', 'Phòng Chuyển đổi số': 'CHUYỂN ĐỔI SỐ NB',
     'Phòng Kế hoạch - Tài chính': 'KH-TC', 'Phòng Công nghệ - Chuyên ngành': 'CN-CN', 'Phòng Đổi mới sáng tạo': 'ĐMST NB',
     'Phòng Hạ tầng Khoa học công nghệ - Thông tin': 'HẠ TẦNG NB', 'Chi cục Tiêu chuẩn, Đo lường và Chất lượng': 'CHI CỤC TĐC',

@@ -22,6 +22,15 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
   // ===== Tài khoản =====
   /** department_id trong dữ liệu gửi lên: null = chưa thuộc phòng, false = không hợp lệ */
   const deptOf = d => { const v = d.department_id; if (v === '' || v == null) return null; return adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(+v) ? +v : false; };
+  /** Quyền hợp với nơi công tác: lãnh đạo phòng sự nghiệp (sub_lead) chỉ ở phòng của đơn vị trực thuộc; lãnh đạo phòng / đơn vị (dept_lead) không ở đó. Trả lỗi hoặc '' */
+  const roleMismatch = (role, dep) => {
+    const child = !!auth.deptParentId(dep);
+    if (role === 'sub_lead' && !child) return 'Quyền "Lãnh đạo phòng sự nghiệp" dành cho lãnh đạo các phòng của đơn vị trực thuộc (Trung tâm…). Hãy chọn một phòng của đơn vị ở ô "Thuộc phòng".';
+    if (role === 'dept_lead' && child) return `${auth.deptLabel(dep)} là phòng của đơn vị trực thuộc: lãnh đạo phòng này dùng quyền "Lãnh đạo phòng sự nghiệp".`;
+    return '';
+  };
+  const posMismatch = (pos, dep) => dep ? `Chức vụ "${pos}" không thuộc ${auth.deptLabel(dep)}. Chọn chức vụ khác, hoặc tick phòng này cho chức vụ ở tab Chức vụ.`
+    : `Chức vụ "${pos}" không dùng ở cấp Sở (tài khoản không thuộc phòng nào). Chọn phòng cho tài khoản, hoặc tick "Cấp Sở" cho chức vụ ở tab Chức vụ.`;
   if (p === '/api/admin/users' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM users ORDER BY id').all().map(row));
   if (p === '/api/admin/users' && m === 'POST') {
     const d = await readBody(req), username = String(d.username || '').trim();
@@ -32,6 +41,8 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     if (r.error) return ok(400, { error: r.error });
     const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
     const pw = auth.genPassword(), t = Date.now(), s = { phone: '', position: '', department: '', email: null, ...r.set };
+    if (!auth.positionFits(s.position, dep)) return ok(400, { error: posMismatch(s.position, dep) });
+    if (roleMismatch(d.role, dep)) return ok(400, { error: roleMismatch(d.role, dep) });
     const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,1,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, t).lastInsertRowid;
     if ('duties' in d) auth.setDuties(id, d.duties);
@@ -50,6 +61,14 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
       if ('department_id' in d) {
         const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
         if (dep !== (u.department_id || null)) { set.department_id = dep; changes.push(`phòng: ${dep ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(dep).name : '(không)'}`); }
+      }
+      if (('position' in set && set.position !== u.position) || 'department_id' in set) { // chỉ kiểm tra khi đổi chức vụ / phòng: dữ liệu cũ không khớp vẫn sửa được các mục khác
+        const pos = 'position' in set ? set.position : u.position, dep = 'department_id' in set ? set.department_id : u.department_id || null;
+        if (!auth.positionFits(pos, dep)) return ok(400, { error: posMismatch(pos, dep) });
+      }
+      if (('role' in d && d.role !== u.role) || 'department_id' in set) { // như trên: chỉ kiểm tra khi đổi quyền / phòng
+        const err = roleMismatch('role' in d ? d.role : u.role, 'department_id' in set ? set.department_id : u.department_id || null);
+        if (err) return ok(400, { error: err });
       }
       if ('role' in d && d.role !== u.role) {
         if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
@@ -120,7 +139,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     const users = adb.prepare('SELECT ud.duty_id, u.id, u.username, u.full_name FROM user_duties ud JOIN users u ON u.id = ud.user_id ORDER BY u.full_name').all();
     const links = db.prepare('SELECT fd.duty_id, f.id, f.code, f.name FROM field_duties fd JOIN fields f ON f.id = fd.field_id WHERE f.is_default = 0 ORDER BY f.id').all();
     const defaults = db.prepare('SELECT id, code, name FROM fields WHERE is_default = 1 ORDER BY id').all();
-    const deps = new Map(adb.prepare('SELECT id, name FROM departments').all().map(x => [x.id, x.name]));
+    const deps = new Map(auth.deptTree().map(x => [x.id, x.label]));
     return ok(200, adb.prepare('SELECT * FROM duties ORDER BY code').all().map(x => ({ ...x, department_name: deps.get(x.department_id) || '', shared: x.department_id == null,
       users: users.filter(r => r.duty_id === x.id).map(({ duty_id, ...r }) => r),
       fields: links.filter(f => f.duty_id === x.id).map(({ duty_id, ...f }) => f), defaults })));
@@ -172,9 +191,13 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM duties WHERE id = ?').get(did));
   }
 
-  // ===== Phòng (lĩnh vực thuộc phòng) =====
-  if (p === '/api/admin/departments' && m === 'GET')
-    return ok(200, adb.prepare('SELECT d.*, (SELECT COUNT(*) FROM duties x WHERE x.department_id = d.id) AS duties, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS users FROM departments d ORDER BY d.sort_order, d.id').all());
+  // ===== Cơ cấu tổ chức: Sở → phòng / đơn vị trực thuộc (Chi cục, Trung tâm) → phòng của đơn vị =====
+  if (p === '/api/admin/departments' && m === 'GET') {
+    const cnt = (sql) => new Map(adb.prepare(sql).all().map(r => [r.k, r.c]));
+    const nd = cnt('SELECT department_id AS k, COUNT(*) AS c FROM duties GROUP BY department_id'), nu = cnt('SELECT department_id AS k, COUNT(*) AS c FROM users GROUP BY department_id');
+    const nc = cnt('SELECT parent_id AS k, COUNT(*) AS c FROM departments WHERE parent_id IS NOT NULL GROUP BY parent_id');
+    return ok(200, auth.deptTree().map(d => ({ ...d, duties: nd.get(d.id) || 0, users: nu.get(d.id) || 0, children: nc.get(d.id) || 0 })));
+  }
   const pm = p.match(/^\/api\/admin\/departments(?:\/(\d+))?$/);
   if (pm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
     const id = pm[1] && +pm[1], cur = id ? adb.prepare('SELECT * FROM departments WHERE id = ?').get(id) : null;
@@ -184,22 +207,83 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
       const nu = adb.prepare('SELECT COUNT(*) AS c FROM users WHERE department_id = ?').get(id).c;
       if (nu) return ok(400, { error: `Phòng "${cur.name}" còn ${nu} tài khoản, hãy chuyển họ sang phòng khác trước` });
       if (n) return ok(400, { error: `Còn ${n} lĩnh vực thuộc "${cur.name}". Chuyển các lĩnh vực sang phòng khác rồi mới xóa được.` });
+      const nc = adb.prepare('SELECT COUNT(*) AS c FROM departments WHERE parent_id = ?').get(id).c;
+      if (nc) return ok(400, { error: `"${cur.name}" còn ${nc} phòng trực thuộc. Xóa hoặc chuyển các phòng đó trước.` });
       adb.prepare('DELETE FROM departments WHERE id = ?').run(id); A('department_delete', cur.name); return ok(200, { deleted: id });
     }
     const body = await readBody(req);
-    if (cur && (body.move === 'up' || body.move === 'down')) { // đổi chỗ với phòng liền trên / dưới
-      const all = adb.prepare('SELECT id FROM departments ORDER BY sort_order, id').all().map(x => x.id), i = all.indexOf(id), j = body.move === 'up' ? i - 1 : i + 1;
+    if (cur && (body.move === 'up' || body.move === 'down')) { // đổi chỗ với phòng liền trên / dưới trong cùng cấp cha
+      const all = adb.prepare('SELECT id FROM departments WHERE parent_id IS ? ORDER BY sort_order, id').all(cur.parent_id ?? null).map(x => x.id), i = all.indexOf(id), j = body.move === 'up' ? i - 1 : i + 1;
       if (j >= 0 && j < all.length) { [all[i], all[j]] = [all[j], all[i]]; const set = adb.prepare('UPDATE departments SET sort_order = ? WHERE id = ?'); all.forEach((x, k) => set.run(k + 1, x)); }
       return ok(200, { ok: true });
     }
     const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
     const short = String('short_name' in body ? body.short_name ?? '' : cur ? cur.short_name : '').replace(/\s+/g, ' ').trim().slice(0, 40); // tên viết tắt hiện ở thanh bên
     if (!name) return ok(400, { error: 'Tên phòng không được để trống' });
-    if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND id <> ?').get(name, id || 0)) return ok(409, { error: `Đã có phòng "${name}"` });
-    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, created_at, sort_order) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, Date.now()).lastInsertRowid
-      : (adb.prepare('UPDATE departments SET name = ?, short_name = ? WHERE id = ?').run(name, short, id), id);
-    A(m === 'POST' ? 'department_create' : 'department_update', name + (short ? ` (${short})` : ''));
+    // Loại: phòng / văn phòng ('phong') hoặc đơn vị trực thuộc ('donvi'). Cấp cha: trống = trực thuộc Sở; chỉ đơn vị trực thuộc Sở mới có phòng con (cây 2 cấp)
+    const kind = 'kind' in body ? (body.kind === 'donvi' ? 'donvi' : 'phong') : cur ? cur.kind : 'phong';
+    const parent = 'parent_id' in body ? (body.parent_id === '' || body.parent_id == null ? null : +body.parent_id) : cur ? cur.parent_id ?? null : null;
+    const children = cur ? adb.prepare('SELECT COUNT(*) AS c FROM departments WHERE parent_id = ?').get(id).c : 0;
+    if (parent != null) {
+      const pr = adb.prepare('SELECT * FROM departments WHERE id = ?').get(parent);
+      if (!pr || pr.id === id || pr.parent_id != null || pr.kind !== 'donvi') return ok(400, { error: 'Chỉ chọn được đơn vị trực thuộc Sở (Chi cục, Trung tâm...) làm cấp trên' });
+      if (kind === 'donvi') return ok(400, { error: 'Đơn vị trực thuộc phải trực thuộc Sở, không nằm trong đơn vị khác' });
+      if (children) return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc nên không chuyển vào đơn vị khác được` });
+    }
+    if (children && kind !== 'donvi') return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc, phải giữ loại "Đơn vị trực thuộc"` });
+    if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND parent_id IS ? AND id <> ?').get(name, parent, id || 0)) return ok(409, { error: `Cùng cấp này đã có "${name}"` });
+    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, created_at, sort_order) VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, Date.now()).lastInsertRowid
+      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ? WHERE id = ?').run(name, short, kind, parent, id), id);
+    A(m === 'POST' ? 'department_create' : 'department_update', (auth.deptLabel(nid) || name) + (short ? ` (${short})` : ''));
     return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
+  }
+
+  // ===== Chức vụ (thuộc phòng nào) =====
+  if (p === '/api/admin/positions' && m === 'GET') {
+    const used = new Map(adb.prepare("SELECT lower(position) AS k, COUNT(*) AS c FROM users WHERE position <> '' GROUP BY lower(position)").all().map(r => [r.k, r.c]));
+    return ok(200, auth.positionList().map(x => ({ ...x, users: used.get(x.name.toLowerCase()) || 0 })));
+  }
+  const om = p.match(/^\/api\/admin\/positions(?:\/(\d+))?$/);
+  if (om && ['POST', 'PATCH', 'DELETE'].includes(m)) {
+    const id = om[1] && +om[1], cur = id ? adb.prepare('SELECT * FROM positions WHERE id = ?').get(id) : null;
+    if (id ? !cur : m !== 'POST') return ok(404, { error: 'Không tìm thấy chức vụ' });
+    const nUsers = () => adb.prepare('SELECT COUNT(*) AS c FROM users WHERE position = ? COLLATE NOCASE').get(cur.name).c;
+    if (m === 'DELETE') {
+      const n = nUsers();
+      if (n) return ok(400, { error: `Còn ${n} tài khoản giữ chức vụ "${cur.name}". Đổi chức vụ cho họ (tab Tài khoản) rồi mới xóa được.` });
+      adb.prepare('DELETE FROM positions WHERE id = ?').run(id); A('position_delete', cur.name); return ok(200, { deleted: id });
+    }
+    const body = await readBody(req);
+    if (cur && (body.move === 'up' || body.move === 'down')) { // đổi chỗ với chức vụ liền trên / dưới
+      const all = adb.prepare('SELECT id FROM positions ORDER BY sort_order, id').all().map(x => x.id), i = all.indexOf(id), j = body.move === 'up' ? i - 1 : i + 1;
+      if (j >= 0 && j < all.length) { [all[i], all[j]] = [all[j], all[i]]; const set = adb.prepare('UPDATE positions SET sort_order = ? WHERE id = ?'); all.forEach((x, k) => set.run(k + 1, x)); }
+      return ok(200, { ok: true });
+    }
+    const name = String(body.name ?? (cur ? cur.name : '')).replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!name) return ok(400, { error: 'Tên chức vụ không được để trống' });
+    if (adb.prepare('SELECT 1 FROM positions WHERE name = ? AND id <> ?').get(name, id || 0)) return ok(409, { error: `Đã có chức vụ "${name}"` });
+    const atSo = 'at_so' in body ? (body.at_so && body.at_so !== '0' ? 1 : 0) : cur ? cur.at_so : 0;
+    // Dùng ở đâu: cấp Sở (atSo) và / hoặc các phòng; không tick gì = dùng chung mọi nơi
+    const valid = new Set(adb.prepare('SELECT id FROM departments').all().map(x => x.id));
+    const deps = 'department_ids' in body ? [...new Set((Array.isArray(body.department_ids) ? body.department_ids : []).map(Number))].filter(x => valid.has(x)) : null;
+    let pid = id;
+    adb.exec('BEGIN');
+    try {
+      if (m === 'POST') pid = adb.prepare('INSERT INTO positions (name, at_so, sort_order, created_at) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?)').run(name, atSo, Date.now()).lastInsertRowid;
+      else {
+        adb.prepare('UPDATE positions SET name = ?, at_so = ? WHERE id = ?').run(name, atSo, id);
+        if (name !== cur.name) adb.prepare('UPDATE users SET position = ?, updated_at = ? WHERE position = ? COLLATE NOCASE').run(name, Date.now(), cur.name); // tài khoản giữ chức vụ này đổi tên theo
+      }
+      if (deps) {
+        adb.prepare('DELETE FROM position_departments WHERE position_id = ?').run(pid);
+        const ins = adb.prepare('INSERT INTO position_departments (position_id, department_id) VALUES (?, ?)');
+        deps.forEach(d => ins.run(pid, d));
+      }
+      adb.exec('COMMIT');
+    } catch (e) { adb.exec('ROLLBACK'); throw e; }
+    const where = [atSo ? 'Cấp Sở' : '', ...(deps || []).map(d => adb.prepare('SELECT name FROM departments WHERE id = ?').get(d).name)].filter(Boolean).join(', ');
+    A(m === 'POST' ? 'position_create' : 'position_update', `${cur && name !== cur.name ? cur.name + ' → ' : ''}${name} • ${where || 'dùng chung mọi nơi'}`);
+    return ok(m === 'POST' ? 201 : 200, auth.positionList().find(x => x.id === pid));
   }
 
   // ===== Phiên đăng nhập =====

@@ -35,7 +35,7 @@
     <div class="sidebar-bottom">
       <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
       <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
-      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author">Konemiz2532</span></div>
+      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author"></span></div>
     </div>
   </aside>
 
@@ -65,7 +65,9 @@
       <section id="page-admin" class="page active">
         <nav class="tabs" role="tablist">
           <button type="button" data-tab="users" class="on"><i class="fa-solid fa-users"></i> Tài khoản <span class="count" id="cUsers"></span></button>
+          <button type="button" data-tab="org"><i class="fa-solid fa-sitemap"></i> Cơ cấu tổ chức <span class="count" id="cOrg"></span></button>
           <button type="button" data-tab="duties"><i class="fa-solid fa-diagram-project"></i> Lĩnh vực <span class="count" id="cDuties"></span></button>
+          <button type="button" data-tab="positions"><i class="fa-solid fa-id-badge"></i> Chức vụ <span class="count" id="cPos"></span></button>
           <button type="button" data-tab="keys"><i class="fa-solid fa-user-shield"></i> admin_key <span class="count" id="cKeys"></span></button>
           <button type="button" data-tab="sessions"><i class="fa-solid fa-laptop"></i> Phiên đăng nhập <span class="count" id="cSess"></span></button>
           <button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button>
@@ -76,7 +78,7 @@
         <div class="tab-pane" data-pane="users">
           <div class="toolbar">
             <input id="uSearch" type="search" placeholder="Tìm theo tên, tên đăng nhập, email, đơn vị..." aria-label="Tìm tài khoản" />
-            <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="admin">Quản trị viên</option><option value="specialist">Chuyên viên</option><option value="dept_lead">Lãnh đạo phòng</option><option value="unit_lead">Lãnh đạo đơn vị</option></select>
+            <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="admin">Quản trị viên</option><option value="unit_lead">Lãnh đạo Sở</option><option value="dept_lead">Lãnh đạo phòng / đơn vị</option><option value="sub_lead">Lãnh đạo phòng sự nghiệp</option><option value="specialist">Chuyên viên</option></select>
             <select id="uDuty" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
             <select id="uState" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="1">Đang hoạt động</option><option value="0">Vô hiệu hóa</option></select>
             <button type="button" id="uAdd" class="btn"><i class="fa-solid fa-user-plus"></i> Thêm tài khoản</button>
@@ -97,13 +99,30 @@
           <div class="table-wrap"><table id="dTable">
             <thead><tr><th>Mã</th><th>Tên lĩnh vực</th><th>Phòng</th><th>Danh mục nhiệm vụ</th><th>Người phụ trách</th><th>Thao tác</th></tr></thead>
             <tbody></tbody></table></div>
+        </div>
 
-          <div class="panel" style="margin-top:16px">
-            <h2><i class="fa-solid fa-building"></i> Phòng <button type="button" id="pAdd" class="btn small" style="margin-left:auto"><i class="fa-solid fa-plus"></i> Thêm phòng</button></h2>
-            <div class="table-wrap"><table id="pTable">
-              <thead><tr><th>Tên phòng</th><th>Tên viết tắt</th><th class="c">Số lĩnh vực</th><th class="c">Số người</th><th>Thao tác</th></tr></thead>
-              <tbody></tbody></table></div>
+        <div class="tab-pane" data-pane="org" hidden>
+          <div class="toolbar"><span style="flex:1"></span><button type="button" id="pAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm phòng / đơn vị</button></div>
+          <p class="note"><i class="fa-solid fa-circle-info"></i> Cây tổ chức: <b>Sở</b> → các <b>phòng</b> (Văn phòng, phòng chuyên môn) và <b>đơn vị trực thuộc</b> (Chi cục, Trung tâm) → các phòng của đơn vị.
+            Bấm <i class="fa-solid fa-folder-plus"></i> ở một đơn vị trực thuộc để thêm phòng cho đơn vị đó. Lãnh đạo phòng của một đơn vị trực thuộc (gán vào chính đơn vị) xem được cả các phòng con;
+            yêu cầu xin quyền xem của phòng con không có lãnh đạo phòng sẽ chuyển lên lãnh đạo đơn vị. Nút <i class="fa-solid fa-arrow-up"></i> <i class="fa-solid fa-arrow-down"></i> đổi thứ tự trong cùng cấp.</p>
+          <div class="table-wrap"><table id="pTable" class="org-table">
+            <thead><tr><th>Tên</th><th>Loại</th><th>Tên viết tắt</th><th class="c">Số lĩnh vực</th><th class="c">Số người</th><th>Thao tác</th></tr></thead>
+            <tbody></tbody></table></div>
+        </div>
+
+        <div class="tab-pane" data-pane="positions" hidden>
+          <div class="toolbar">
+            <input id="oSearch" type="search" placeholder="Tìm theo tên chức vụ, phòng..." aria-label="Tìm chức vụ" />
+            <select id="oDept" aria-label="Lọc theo phòng"><option value="">Tất cả phòng</option><option value="shared">Dùng chung mọi nơi</option><option value="so">Cấp Sở</option></select>
+            <button type="button" id="oAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm chức vụ</button>
           </div>
+          <p class="note"><i class="fa-solid fa-circle-info"></i> Chức vụ chọn ở ô <b>Chức vụ</b> khi thêm / sửa tài khoản. Mỗi chức vụ tick <b>nơi có chức vụ đó</b>: <b>Cấp Sở</b> (người không thuộc phòng nào, VD: Giám đốc / Phó Giám đốc Sở) và / hoặc các phòng
+            (VD: Giám đốc → Cấp Sở + Trung tâm). Tài khoản chỉ chọn được chức vụ của nơi mình thuộc; chức vụ không tick gì thì dùng chung mọi nơi. Thứ tự ở đây (nút <i class="fa-solid fa-arrow-up"></i> <i class="fa-solid fa-arrow-down"></i>) là thứ tự xếp tài khoản trong mỗi nhóm ở tab Tài khoản (chức vụ trên xếp trước).
+            Người không thuộc phòng nào giữ chức vụ cấp Sở (hoặc có quyền Lãnh đạo đơn vị) được xếp vào nhóm <b>Sở</b>. Đổi tên chức vụ thì các tài khoản đang giữ chức vụ đó đổi theo.</p>
+          <div class="table-wrap"><table id="oTable">
+            <thead><tr><th class="c">#</th><th>Chức vụ</th><th>Thuộc phòng</th><th class="c">Số người</th><th>Thao tác</th></tr></thead>
+            <tbody></tbody></table></div>
         </div>
 
         <div class="tab-pane" data-pane="keys" hidden>
@@ -166,7 +185,7 @@
     </main>
 
     <footer class="app-footer">
-      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong>v8.15.3</strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
+      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong class="app-version"></strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
     </footer>
   </div>
 
