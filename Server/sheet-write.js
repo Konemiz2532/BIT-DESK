@@ -8,7 +8,7 @@ const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 const BATCH = 100, MAX_TRIES = 6;
 const enabled = () => !!(cfg.SHEET_WRITE_URL && cfg.SHEET_WRITE_TOKEN);
 const STATUS_TEXT = { nosheet: 'Không thấy trang tính trùng tên người chủ trì', notfound: 'Không thấy dòng khớp STT + nội dung nhiệm vụ',
-  ambiguous: 'Có nhiều dòng trùng STT + nội dung' };
+  ambiguous: 'Có nhiều dòng trùng STT + nội dung', invalid: 'Sheet từ chối dữ liệu' };
 
 let timer = null, running = false;
 /** Gửi sớm (gom các lần sửa liên tiếp trong vài giây) */
@@ -28,9 +28,10 @@ function enqueue(ids) {
 }
 
 /** Gửi một lô lên Apps Script, trả { ok, results }. Google trả trang lỗi HTML (từ chối dữ liệu, hết giờ chạy...) → lỗi có e.html */
-async function post(items) {
-  const r = await fetch(cfg.SHEET_WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120e3),
-    body: JSON.stringify({ token: cfg.SHEET_WRITE_TOKEN, items: items.map(x => ({ id: x.task_id, sheet: x.owner, stt: x.stt, task: x.task, priority: x.priority, field: x.field, reject: !!x.reject })) }) });
+const post = items => call({ items: items.map(x => ({ id: x.task_id, sheet: x.owner, stt: x.stt, task: x.task, priority: x.priority, field: x.field, reject: !!x.reject })) });
+async function call(body, ms = 120e3) {
+  const r = await fetch(cfg.SHEET_WRITE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(ms),
+    body: JSON.stringify({ token: cfg.SHEET_WRITE_TOKEN, ...body }) });
   const text = await r.text();
   let res;
   try { res = JSON.parse(text); } catch {
@@ -86,19 +87,19 @@ async function flush() {
           }
         }
       }
-      const by = new Map((res.results || []).map(x => [x.id, x.status])), now = Date.now();
+      const by = new Map((res.results || []).map(x => [x.id, x])), now = Date.now();
       let ok = 0, bad = 0;
       tx(() => live.forEach(x => {
-        const st = by.get(x.task_id) || 'notfound';
+        const r = by.get(x.task_id) || { status: 'notfound' }, st = r.status;
         if (st === 'skip') return; // đã ghi lỗi ở trên
         if (st === 'ok') { db.prepare('DELETE FROM sheet_outbox WHERE task_id = ?').run(x.task_id); ok++; return; }
-        // không khớp dòng: có thể sheet vừa sửa nội dung mà web chưa đồng bộ → thử lại vài lần rồi mới dừng (hiện ở trang Quản trị)
+        // không khớp dòng (sheet vừa sửa nội dung mà web chưa đồng bộ) / sheet từ chối dữ liệu (invalid: ô bị khóa…) → thử lại vài lần rồi mới dừng (hiện ở trang Quản trị)
         const fail = x.tries + 1 >= MAX_TRIES ? 1 : 0; bad++;
         db.prepare('UPDATE sheet_outbox SET tries = tries + 1, failed = ?, next_at = ?, last_error = ? WHERE task_id = ?')
-          .run(fail, now + 10 * 60e3, STATUS_TEXT[st] || st, x.task_id);
+          .run(fail, now + 10 * 60e3, (STATUS_TEXT[st] || st) + (r.error ? ': ' + String(r.error).slice(0, 300) : ''), x.task_id);
       }));
       if (ok) setMeta('sheet_write_ok_at', new Date().toISOString());
-      log(`Ghi sheet: ${ok} nhiệm vụ` + (bad ? `, ${bad} chưa khớp dòng` : ''));
+      log(`Ghi sheet: ${ok} nhiệm vụ` + (bad ? `, ${bad} chưa ghi được (chưa khớp dòng / sheet từ chối)` : ''));
     }
   } finally { running = false; }
 }
@@ -109,6 +110,41 @@ function status() {
   return { enabled: enabled(), pending: c('SELECT COUNT(*) AS c FROM sheet_outbox WHERE failed = 0'), failed: c('SELECT COUNT(*) AS c FROM sheet_outbox WHERE failed = 1'),
     lastOkAt: meta('sheet_write_ok_at'), lastError: meta('sheet_write_error'),
     failedList: db.prepare(`SELECT o.task_id, o.last_error, t.owner, t.stt, t.task FROM sheet_outbox o LEFT JOIN tasks t ON t.id = o.task_id WHERE o.failed = 1 ORDER BY t.owner, CAST(t.stt AS INTEGER) LIMIT 50`).all() };
+}
+/** Gửi danh sách mã danh mục nhiệm vụ của web → Apps Script thêm mã còn thiếu vào ô thả xuống cột E của sheet.
+ *  Gọi khi thêm / sửa danh mục và lúc khởi động; chỉ gửi khi danh sách khác lần gửi thành công trước (meta sheet_fields).
+ *  Apps Script ghi nhận rồi chạy NỀN (trình kích hoạt) → server hỏi tiến độ mỗi 30 giây (tối đa 20 phút), ghi từng trang tính vào log.
+ *  Apps Script cũ (chưa có chạy nền) trả về không có cờ queued → chưa coi là xong, lần sau gửi lại */
+let syncingFields = false;
+async function syncFields() {
+  if (!enabled() || syncingFields) return;
+  syncingFields = true;
+  try { await syncFieldsOnce(); } finally { syncingFields = false; }
+}
+async function syncFieldsOnce() {
+  const codes = db.prepare("SELECT code FROM fields WHERE code <> '' ORDER BY id").all().map(r => r.code), sig = JSON.stringify(codes);
+  if ((db.prepare("SELECT value FROM meta WHERE key = 'sheet_fields'").get() || {}).value === sig) return;
+  try {
+    const sheets = db.prepare("SELECT DISTINCT owner FROM tasks WHERE source = 'sheet'").all().map(r => r.owner); // chỉ trang tính của người có nhiệm vụ sheet
+    const t0 = Date.now(), res = await call({ action: 'fields', fields: codes, sheets });
+    if (!res.queued) return log('Ghi sheet: Apps Script chưa cập nhật bản tự thêm danh mục chạy nền (Server/apps-script/Code.gs) — bỏ qua');
+    log(`Ghi sheet: đã gửi ${codes.length} danh mục, Apps Script đang thêm vào ô thả xuống cột E (chạy nền)…`);
+    let shown = 0, job = null;
+    for (let i = 0; i < 40; i++) { // 40 × 30 giây = 20 phút
+      await new Promise(r => setTimeout(r, 30e3));
+      job = (await call({ action: 'fields_status' })).job;
+      if (!job) break;
+      (job.info || []).slice(shown).forEach(x => log('  ô thả xuống — ' + x)); shown = (job.info || []).length;
+      if (job.done) break;
+    }
+    if (!job || !job.done) return log(`Ghi sheet: thêm danh mục vào ô thả xuống chưa xong sau ${Math.round((Date.now() - t0) / 60e3)} phút (Apps Script: ${job ? 'đã chạy ' + job.runs + ' lượt' : 'không thấy việc'}) — lần sau gửi lại`);
+    setMeta('sheet_fields', sig);
+    // nhiệm vụ đã dừng thử (có thể vì danh mục chưa có trong ô thả xuống) → thử lại từ đầu
+    const again = db.prepare('UPDATE sheet_outbox SET failed = 0, tries = 0, next_at = ? WHERE failed = 1').run(Date.now()).changes;
+    log(`Ghi sheet: xong thêm ${codes.length} danh mục vào ô thả xuống cột E (${job.changed} trang tính có thay đổi, ${Math.round((Date.now() - t0) / 1000)} giây, ${job.runs} lượt)`
+      + (again ? `, thử ghi lại ${again} nhiệm vụ đã dừng` : ''));
+    if (again) kick(1000);
+  } catch (e) { log('Ghi sheet: chưa đồng bộ được danh mục vào ô thả xuống:', e.message); }
 }
 /** Đưa toàn bộ nhiệm vụ vào hàng đợi (lần đầu bật, hoặc ghi lại sau khi sửa sheet) */
 const enqueueAll = () => enqueue(db.prepare("SELECT id FROM tasks WHERE source = 'sheet'").all().map(r => r.id));
@@ -122,7 +158,7 @@ function start() {
     log(`Ghi sheet lần đầu: đưa ${n} nhiệm vụ vào hàng đợi`);
   }
   setInterval(() => flush().catch(e => log('Ghi sheet lỗi:', e.message)), 30e3).unref();
-  kick(5000);
+  syncFields(); kick(5000); // danh mục chạy nền phía Apps Script, không chặn việc ghi nhiệm vụ
 }
 
-module.exports = { enabled, enqueue, enqueueAll, flush, status, start };
+module.exports = { enabled, enqueue, enqueueAll, flush, status, start, syncFields };

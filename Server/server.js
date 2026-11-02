@@ -334,6 +334,7 @@ async function catalog(req, res, kind, id) {
         : db.prepare('INSERT INTO units (name) VALUES (@name)').run(v).lastInsertRowid;
       if (isField) setFieldDuties(nid, v.duty_ids || []);
     });
+    if (isField) sheetWrite.syncFields(); // danh mục mới → thêm vào ô thả xuống cột E của Google Sheet (chạy nền)
     return send(res, 201, db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(nid));
   }
   tx(() => {   // đổi mã/tên → cập nhật luôn dữ liệu đang dùng
@@ -346,6 +347,7 @@ async function catalog(req, res, kind, id) {
       db.prepare('UPDATE units SET name = @name WHERE id = @id').run({ ...v, id });
     }
   });
+  if (isField && v.code !== cur.code) sheetWrite.syncFields(); // đổi mã danh mục → mã mới vào ô thả xuống của Google Sheet
   return send(res, 200, db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(id));
 }
 
