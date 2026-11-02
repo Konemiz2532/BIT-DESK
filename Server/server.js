@@ -574,6 +574,17 @@ http.createServer(async (req, res) => {
   log(`Web chạy tại http://localhost:${cfg.PORT}`);
 });
 
+// Khởi động lại theo yêu cầu: Server/restart-server.cmd tạo Data/restart.flag → máy chủ tự thoát, run-forever.cmd chạy lại sau 5 giây.
+// (Máy chủ chạy nền bằng tác vụ "QLCV Server" nên tài khoản không có quyền quản trị không tắt thẳng tiến trình được)
+const RESTART_FLAG = path.join(cfg.DATA_DIR, 'restart.flag');
+try { fs.unlinkSync(RESTART_FLAG); } catch {}
+setInterval(() => {
+  if (!fs.existsSync(RESTART_FLAG)) return;
+  try { fs.unlinkSync(RESTART_FLAG); } catch {}
+  log('Khởi động lại theo yêu cầu (restart.flag)');
+  process.exit(0);
+}, 2000).unref();
+
 (async () => {
   try { auth.ensureFirstAdmin(); } catch (e) { log('Không khởi tạo được tài khoản:', e.message); }
   try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
