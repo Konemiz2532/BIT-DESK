@@ -12,7 +12,7 @@ module.exports = {
   TEMPLATES_DIR: path.join(DATA_DIR, 'templates'),   // mẫu biên bản .docx (có thông tin người bàn giao)
 
   SHEET_ID: process.env.SHEET_ID || LOCAL.SHEET_ID || '',
-  // Ghi ngược Ưu tiên / Danh mục / Reject vào sheet qua Apps Script (Server/apps-script/Code.gs, Server/sheet-write.js). Để trống = tắt
+  // Ghi ngược Ưu tiên / Danh mục / Reject vào sheet qua Apps Script ("Host config/apps-script/Code.gs" — chạy trên Google, không trong git; Server/sheet-write.js). Để trống = tắt
   SHEET_WRITE_URL: LOCAL.SHEET_WRITE_URL || '',
   SHEET_WRITE_TOKEN: LOCAL.SHEET_WRITE_TOKEN || '',
   // Nhiệm vụ: mỗi người một trang tính, TÊN TRANG TÍNH = HỌ VÀ TÊN tài khoản (không phân biệt hoa thường / khoảng trắng thừa).

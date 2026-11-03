@@ -1,4 +1,4 @@
-// server/sheet-write.js — ghi NGƯỢC 3 trường do web quản lý (Ưu tiên, Danh mục, Reject) vào Google Sheet qua Apps Script (Server/apps-script/Code.gs).
+// server/sheet-write.js — ghi NGƯỢC 3 trường do web quản lý (Ưu tiên, Danh mục, Reject) vào Google Sheet qua Apps Script ("Host config/apps-script/Code.gs" — mã chạy trên Google, chỉ lưu trên máy chủ, không trong git).
 // Web là bản gốc của 3 trường này, chỉ ghi một chiều web → sheet; mọi trường khác vẫn chỉ đọc từ sheet (sheet.js).
 // Mỗi lần sửa: nhiệm vụ vào hàng đợi sheet_outbox (data.db); tiến trình nền gửi theo lô với giá trị MỚI NHẤT trong bảng tasks.
 // Apps Script chỉ ghi khi tìm đúng MỘT dòng khớp cả STT lẫn nội dung nhiệm vụ → không bao giờ ghi nhầm dòng.
@@ -127,7 +127,7 @@ async function syncFieldsOnce() {
   try {
     const sheets = db.prepare("SELECT DISTINCT owner FROM tasks WHERE source = 'sheet'").all().map(r => r.owner); // chỉ trang tính của người có nhiệm vụ sheet
     const t0 = Date.now(), res = await call({ action: 'fields', fields: codes, sheets });
-    if (!res.queued) return log('Ghi sheet: Apps Script chưa cập nhật bản tự thêm danh mục chạy nền (Server/apps-script/Code.gs) — bỏ qua');
+    if (!res.queued) return log('Ghi sheet: Apps Script chưa cập nhật bản tự thêm danh mục chạy nền ("Host config/apps-script/Code.gs") — bỏ qua');
     log(`Ghi sheet: đã gửi ${codes.length} danh mục, Apps Script đang thêm vào ô thả xuống cột E (chạy nền)…`);
     let shown = 0, job = null;
     for (let i = 0; i < 40; i++) { // 40 × 30 giây = 20 phút
