@@ -7,7 +7,7 @@
 //   node users.js enable <tên-đăng-nhập>
 //   node users.js unlock <tên-đăng-nhập>        gỡ khóa tạm do nhập sai mật khẩu nhiều lần
 //   node users.js logout <tên-đăng-nhập>        đăng xuất mọi thiết bị của tài khoản
-const auth = require('./auth'), { adb, ROLES } = auth;
+const auth = require('./auth'), cfg = require('./config-server'), { adb, ROLES } = auth;
 const [cmd, name, ...rest] = process.argv.slice(2);
 const flag = (k, d = '') => { const i = rest.indexOf('--' + k); return i >= 0 && rest[i + 1] ? rest[i + 1] : d; };
 const die = m => { console.error('Lỗi: ' + m); process.exit(1); };
@@ -28,14 +28,14 @@ const now = () => Date.now();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) die('Email không hợp lệ');
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(name, email || name)) die('Tên đăng nhập hoặc email đã tồn tại');
     const pw = auth.genPassword(), t = now();
-    adb.prepare('INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?)')
-      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, t);
-    console.log(`Đã tạo tài khoản ${name} (${role}).\nMật khẩu tạm: ${pw}\n(người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)`);
+    adb.prepare('INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?)')
+      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, t, t);
+    console.log(`Đã tạo tài khoản ${name} (${role}).\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ; người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)`);
   } else if (cmd === 'passwd') {
-    const u = find(name), pw = auth.genPassword();
-    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), now(), u.id);
+    const u = find(name), pw = auth.genPassword(), t = now();
+    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
     adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id); adb.prepare("DELETE FROM login_log WHERE ok = 0 AND username = ?").run(u.username.toLowerCase());
-    console.log(`Đã cấp lại mật khẩu cho ${u.username}.\nMật khẩu tạm: ${pw}\n(phải đổi ở lần đăng nhập kế tiếp; đã đăng xuất mọi thiết bị)`);
+    console.log(`Đã cấp lại mật khẩu cho ${u.username}.\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ, phải đổi ở lần đăng nhập kế tiếp; đã đăng xuất mọi thiết bị)`);
   } else if (cmd === 'role') {
     const u = find(name), role = rest[0];
     if (!ROLES.includes(role)) die('Quyền phải là: ' + ROLES.join(' | '));

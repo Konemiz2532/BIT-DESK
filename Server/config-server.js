@@ -36,8 +36,16 @@ module.exports = {
   SESSION_MAX_HOURS: +process.env.SESSION_MAX_HOURS || 3,
   SESSION_GRACE_MIN: +process.env.SESSION_GRACE_MIN || 15,
   SESSION_IDLE_MIN: +process.env.SESSION_IDLE_MIN || 60,
-  LOGIN_MAX_FAILS: 5,         // sai quá số lần này (cùng tên đăng nhập + cùng máy) trong LOGIN_WINDOW_MIN phút → tạm khóa đến hết cửa sổ đó
-  LOGIN_WINDOW_MIN: 15,
+  // Khóa TÀI KHOẢN khi sai mật khẩu (thử bằng email tính chung với tên đăng nhập): sai LOGIN_MAX_FAILS lần → khóa LOGIN_LOCK_MIN phút;
+  // sau đó mỗi lần sai thêm → khóa gấp đôi lần trước (15' → 30' → 1 giờ → 2 giờ …, tối đa LOGIN_LOCK_MAX_DAYS ngày).
+  // Đăng nhập đúng / quản trị gỡ khóa / không sai thêm trong LOGIN_RESET_HOURS giờ sau khi hết khóa → đếm lại từ đầu
+  LOGIN_MAX_FAILS: 5,
+  LOGIN_LOCK_MIN: 15,
+  LOGIN_LOCK_MAX_DAYS: 30,
+  LOGIN_RESET_HOURS: 24,
+  LOGIN_ALERT_MIN: 60,        // tài khoản bị khóa từ số phút này trở lên → báo mọi quản trị viên (🔔 Thông báo hệ thống)
+  LOGIN_WINDOW_MIN: 15,       // khóa MÁY: một IP sai LOGIN_MAX_FAILS × 6 lần (mọi tên) trong số phút này → khóa máy đến hết cửa sổ
+  TEMP_PASSWORD_HOURS: 5,     // mật khẩu tạm (quản trị cấp / tạo tài khoản) chỉ dùng được trong số giờ này; quá hạn → quản trị cấp lại (không khóa tài khoản)
   // Đứng sau proxy HTTPS chạy trên CHÍNH máy này (Tailscale Funnel / serve, nginx, IIS): bật để lấy IP thật (phần tử CUỐI của X-Forwarded-For, do proxy ghi)
   // và nhận biết HTTPS (X-Forwarded-Proto, hoặc Host trùng PUBLIC_ORIGINS) → cookie có Secure. Chỉ tin header khi kết nối đến từ loopback (127.0.0.1 / ::1)
   TRUST_PROXY: process.env.TRUST_PROXY === '1' || LOCAL.TRUST_PROXY === true,
