@@ -1,0 +1,17 @@
+{
+  "name": "Quản lý công việc – Sở Khoa học và Công nghệ",
+  "short_name": "QLCV",
+  "description": "Quản lý nhiệm vụ, phiếu đề nghị, lịch họp, chứng thư số",
+  "lang": "vi",
+  "start_url": "../index.html",
+  "scope": "../",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "app-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

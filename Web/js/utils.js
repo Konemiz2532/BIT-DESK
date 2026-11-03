@@ -111,7 +111,7 @@ const Utils = {
   },
 
   /** Số dòng mỗi trang: 20 / 50 / 100, nhớ lựa chọn lần trước (mặc định 20) */
-  pageSize() { try { const n = +localStorage.getItem('pageSize'); return CONFIG.PAGE_SIZES.includes(n) ? n : 20; } catch { return 20; } },
+  pageSize() { if (this.isMobile()) return 20; try { const n = +localStorage.getItem('pageSize'); return CONFIG.PAGE_SIZES.includes(n) ? n : 20; } catch { return 20; } }, // điện thoại: luôn 20 dòng, không có ô chọn (layout.css ẩn .page-size)
   setPageSize(n) { try { localStorage.setItem('pageSize', n); } catch { /* bỏ qua */ } },
 
   /** Cắt trang: trả về {items, page, pages} */
