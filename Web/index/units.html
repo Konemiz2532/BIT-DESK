@@ -3,13 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quản lý gói thầu</title>
+  <title>Danh mục đơn vị CTS</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="packages">
+<body data-page="units">
 
   <aside class="app-sidebar">
     <div>
@@ -27,11 +33,11 @@
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
-        <a href="packages.html" class="sidebar-link active" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
         <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
         <div class="sidebar-sep">Danh mục</div>
         <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
-        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+        <a href="units.html" class="sidebar-link active" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
       </nav>
     </div>
     <div class="sidebar-bottom">
@@ -48,7 +54,7 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">QUẢN LÝ GÓI THẦU</div>
+        <div class="title">DANH MỤC ĐƠN VỊ QUẢN LÝ CHỨNG THƯ SỐ</div>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -64,25 +70,17 @@
     </div>
     <main>
 
-      <section id="page-packages" class="page active">
-        <div id="pkgKpis" class="kpi-grid pkg-kpis"></div>
+      <section id="page-units" class="page active">
         <div class="toolbar">
-          <input id="pkgSearch" type="search" placeholder="Tìm theo tên gói thầu, dự án, mã TBMT, nhà thầu, số HĐ, số QĐ..." aria-label="Tìm gói thầu" />
-          <select id="pkgDept" aria-label="Lọc theo phòng" hidden><option value="">Tất cả phòng</option></select>
-          <select id="pkgStage" aria-label="Lọc giai đoạn"><option value="">Tất cả giai đoạn</option></select>
-          <select id="pkgYear" aria-label="Lọc năm kế hoạch"><option value="">Tất cả các năm</option></select>
-          <select id="pkgCat" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
-          <button id="pkgAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm gói thầu</button>
-          <button id="pkgCsv" class="btn ghost" title="Xuất danh sách đang lọc ra file CSV (mở bằng Excel)"><i class="fa-solid fa-file-csv"></i> Xuất Excel</button>
+          <input id="catSearch" type="search" placeholder="Tìm tên đơn vị..." aria-label="Tìm đơn vị" />
+          <button id="catAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm đơn vị</button>
         </div>
-        <p class="note"><i class="fa-solid fa-circle-info"></i> Mỗi gói thầu thuộc một <b>phòng</b>: bạn xem và sửa gói thầu của phòng mình (quản trị viên, lãnh đạo đơn vị xem được tất cả).
-          <b>Giai đoạn</b> tự tính theo các mốc ngày đã nhập; <b>cảnh báo</b> hiện khi hợp đồng / bảo lãnh sắp hết hạn (30 ngày) hoặc có đợt thanh toán quá ngày dự kiến.</p>
-        <div class="table-wrap"><table id="pkgTable">
-          <thead><tr><th>TT</th><th>Tên gói thầu</th><th>Hình thức LCNT</th><th class="r">Giá gói thầu</th><th>Nhà thầu</th><th class="r">Giá trị HĐ</th><th>Giải ngân</th><th>Giai đoạn</th><th>Thao tác</th></tr></thead>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Danh mục dùng để gợi ý khi nhập "Đơn vị quản lý CTS" (gõ chữ đầu là hiện gợi ý, không phân biệt hoa thường). Vẫn có thể gõ tên mới, tên mới sẽ tự được thêm vào đây.</p>
+        <div class="table-wrap"><table id="catTable">
+          <thead><tr><th>STT</th><th>Tên đơn vị</th><th class="c">Số chứng thư</th><th>Thao tác</th></tr></thead>
           <tbody></tbody></table></div>
-        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="pkgTotal"></span><nav class="pager" id="pkgPager" aria-label="Phân trang"></nav></div>
-        <dialog id="pkgDialog"></dialog>
-        <dialog id="pkgForm"></dialog>
+        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="catTotal"></span><nav class="pager" id="catPager" aria-label="Phân trang"></nav></div>
+        <dialog id="catDialog"></dialog>
       </section>
     </main>
 
@@ -99,10 +97,10 @@
   <script src="js/tasktracker.js"></script>
   <script src="js/cts.js"></script>
   <script src="js/catalog.js"></script>
-  <script src="js/packages.js"></script>
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

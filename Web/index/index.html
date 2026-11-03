@@ -3,13 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Phiếu đề nghị</title>
+  <title>Tổng quan</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
-<body data-page="proposals">
+<body data-page="overview">
 
   <aside class="app-sidebar">
     <div>
@@ -19,10 +26,10 @@
       </a>
       <nav>
         <div class="sidebar-sep">Tổng hợp</div>
-        <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
+        <a href="index.html" class="sidebar-link active"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
         <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
-        <a href="proposals.html" class="sidebar-link active"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
+        <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
@@ -48,7 +55,7 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">PHIẾU ĐỀ NGHỊ</div>
+        <div class="title">TỔNG QUAN TÌNH HÌNH THỰC HIỆN NHIỆM VỤ</div>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -64,25 +71,28 @@
     </div>
     <main>
 
-      <section id="page-proposals" class="page active">
-        <div class="tabs" id="propTabs"></div>
-        <div class="toolbar">
-          <input id="propSearch" type="search" placeholder="Tìm theo số phiếu, tiêu đề, nội dung, người đề nghị, người xử lý..." aria-label="Tìm phiếu" />
-          <select id="propStatus" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="open">Chưa xong (đang mở)</option>
-            <option value="sent">Đã gửi</option><option value="received">Đã tiếp nhận</option><option value="processing">Đang xử lý</option><option value="processed">Đã xử lý</option>
-            <option value="done">Hoàn thành</option><option value="rejected">Từ chối</option><option value="cancelled">Đã hủy</option></select>
-          <select id="propType" aria-label="Lọc loại phiếu"><option value="">Tất cả loại phiếu</option></select>
-          <button id="propTypes" class="btn ghost" hidden title="Thêm / sửa loại phiếu và người nhận (chỉ quản trị viên)"><i class="fa-solid fa-sliders"></i> Loại phiếu</button>
-          <button id="propAdd" class="btn"><i class="fa-solid fa-plus"></i> Tạo phiếu</button>
+      <section id="page-overview" class="page active">
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <h2><span class="sec-no"></span>Thống kê tổng hợp theo ưu tiên</h2>
+        <div class="kpi-grid" id="priorityCards"></div>
+        <div class="chart-grid">
+          <div class="chart-box"><h3>Thống kê theo ưu tiên</h3><div class="chart-wrap"><canvas id="chartPriority"></canvas></div></div>
+          <div class="chart-box"><h3>Thống kê theo danh mục nhiệm vụ</h3><div class="chart-wrap"><canvas id="chartField"></canvas></div></div>
+          <div class="chart-box"><h3>Thống kê theo trạng thái</h3><div class="chart-wrap"><canvas id="chartStatus"></canvas></div></div>
         </div>
-        <p class="note"><i class="fa-solid fa-circle-info"></i> Đề nghị tổ chức hội nghị, sửa chữa, mua sắm... gửi thẳng tới lãnh đạo phụ trách (VD Phó Chánh Văn phòng phụ trách cơ sở vật chất).
-          Cột <b>Đang ở</b> cho biết phiếu đang ở phòng nào, ai đang xử lý. Khi việc đã xong, mở phiếu và bấm <b>Hoàn thành</b>.</p>
-        <div class="table-wrap"><table id="propTable">
-          <thead><tr><th>Số</th><th>Tiêu đề</th><th>Người đề nghị</th><th>Đang ở</th><th>Thời hạn</th><th>Ngày gửi</th><th>Trạng thái</th></tr></thead>
+        <!-- Số mục I / II / III do CSS tự đánh (counter, bỏ qua mục ẩn): người không phải lãnh đạo không thấy mục Người chủ trì → Danh mục thành mục II -->
+        <div class="lead-only">
+          <h2><span class="sec-no"></span>Thống kê theo người chủ trì</h2>
+          <div class="table-wrap"><table id="personTable">
+            <thead><tr><th>TT</th><th>Người chủ trì</th><th>Phòng</th><th>Tổng</th><th>Đang TH</th><th>HT trong hạn</th>
+              <th>Lên lịch</th><th>Từ chối HS</th><th>Sắp đến hạn</th><th>Quá hạn</th></tr></thead>
+            <tbody></tbody></table></div>
+        </div>
+        <h2><span class="sec-no"></span>Thống kê theo từng danh mục nhiệm vụ</h2>
+        <div class="table-wrap"><table id="fieldTable">
+          <thead><tr><th>TT</th><th>Danh mục</th><th>Diễn giải</th><th>Tổng</th><th>Đang TH</th><th>HT trong hạn</th>
+            <th>Lên lịch</th><th>Từ chối HS</th><th>Sắp đến hạn</th><th>Quá hạn</th></tr></thead>
           <tbody></tbody></table></div>
-        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="propTotal"></span><nav class="pager" id="propPager" aria-label="Phân trang"></nav></div>
-        <dialog id="propDialog"></dialog>
-        <dialog id="propForm"></dialog>
       </section>
     </main>
 
@@ -99,10 +109,10 @@
   <script src="js/tasktracker.js"></script>
   <script src="js/cts.js"></script>
   <script src="js/catalog.js"></script>
-  <script src="js/proposals.js"></script>
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

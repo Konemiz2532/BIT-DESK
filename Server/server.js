@@ -581,20 +581,24 @@ async function api(req, res, p) {
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
 const ADMIN_PAGES = ['/admin.html'];   // chỉ tài khoản admin mở được
-const isPublic = rel => rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel.startsWith('/asset/');
+const isPublic = rel => rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel.startsWith('/asset/');
+const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó
 const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
 
 function serveStatic(req, res, p) {
   let rel; try { rel = decodeURIComponent(p === '/' ? '/index.html' : p); } catch { return plain(res, 400, 'Địa chỉ không hợp lệ'); }
-  const f = path.join(WEB, rel);
+  // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
+  // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
+  if (/^\/index\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
+  const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? 'index' + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
   const page = path.extname(f) === '.html' || !path.extname(f), user = auth.sessionUser(req, res); // không có đuôi: coi như mở trang
   if (rel === '/login.html' && user) return redirect(res, '/');   // đã đăng nhập thì không cần thấy trang đăng nhập
   if (!isPublic(rel)) {
     if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan
-    if (user.mustChange && rel !== '/change-password.html') return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
+    if (user.mustChange && !MUST_CHANGE_OK.includes(rel)) return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
     if (ADMIN_PAGES.includes(rel) && user.role !== 'admin') return redirect(res, '/');
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
@@ -644,7 +648,7 @@ function sendPacked(req, res, head, c, ext) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-// CSP đang ở chế độ CHỈ BÁO (Report-Only): trình duyệt ghi vi phạm vào Console (F12), không chặn gì. Chạy ổn, không còn vi phạm thì mới đổi sang chặn thật
+// CSP CHẶN THẬT (từ Lần 35, trước đó Report-Only): không có script viết thẳng trong HTML, không onclick=…, không eval — thêm script mới phải để file .js riêng
 const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net", "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
   "font-src 'self' data: https://cdnjs.cloudflare.com", "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'self'",
   "form-action 'self'", "frame-ancestors 'none'"].join('; ');
@@ -659,7 +663,7 @@ function debugHeaders(req, p) {
 http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy-Report-Only', CSP);
+  res.setHeader('Content-Security-Policy', CSP);
   if (auth.isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000'); // đã chạy HTTPS thì trình duyệt luôn dùng HTTPS (1 năm)
   debugHeaders(req, p);
   try {
@@ -687,7 +691,7 @@ http.createServer(async (req, res) => {
   log(`Web chạy tại http://localhost:${cfg.PORT}`);
 });
 
-// Khởi động lại theo yêu cầu: Server/restart-server.cmd tạo Data/restart.flag → máy chủ tự thoát, run-forever.cmd chạy lại sau 5 giây.
+// Khởi động lại theo yêu cầu: "Host config/restart-server.cmd" tạo Data/restart.flag → máy chủ tự thoát, run-forever.cmd chạy lại sau 5 giây.
 // (Máy chủ chạy nền bằng tác vụ "QLCV Server" nên tài khoản không có quyền quản trị không tắt thẳng tiến trình được)
 const RESTART_FLAG = path.join(cfg.DATA_DIR, 'restart.flag');
 try { fs.unlinkSync(RESTART_FLAG); } catch {}

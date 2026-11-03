@@ -8,8 +8,12 @@ const activeAdmins = () => adb.prepare("SELECT COUNT(*) AS c FROM users WHERE ro
 const isLastAdmin = u => u.role === 'admin' && u.active && activeAdmins() < 2;
 const row = u => ({ ...auth.publicUser(u), active: !!u.active, keyBy: u.admin_key_by || '', avatar: u.avatar || '',
   sessions: adb.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(u.id, Date.now()).c,
-  fails: adb.prepare('SELECT COUNT(*) AS c FROM login_log WHERE ok = 0 AND at > ? AND (username = ? OR username = ?)')
-    .get(Date.now() - cfg.LOGIN_WINDOW_MIN * 60e3, u.username.toLowerCase(), 'key:' + u.username.toLowerCase()).c });
+  ...lockInfo(u), tempExpired: auth.tempExpired(u) });
+/** Số lần sai đang tính (đăng nhập + admin_key) và thời điểm hết khóa (0 = không khóa) — xem auth.lockState */
+function lockInfo(u) {
+  const a = auth.lockState(u.username.toLowerCase()), b = auth.lockState('key:' + u.username.toLowerCase()), until = Math.max(a.until, b.until);
+  return { fails: a.fails + b.fails, lockedUntil: until > Date.now() ? until : 0 };
+}
 const fileSize = f => { try { return fs.statSync(f).size + ['-wal', '-shm'].reduce((s, x) => s + (fs.existsSync(f + x) ? fs.statSync(f + x).size : 0), 0); } catch { return 0; } };
 
 /** Trả true nếu đã xử lý. me = admin đang đăng nhập (server.js đã kiểm tra đăng nhập + CSRF). db = CSDL dữ liệu (data.db) */
@@ -43,12 +47,12 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     const pw = auth.genPassword(), t = Date.now(), s = { phone: '', position: '', department: '', email: null, ...r.set };
     if (!auth.positionFits(s.position, dep)) return ok(400, { error: posMismatch(s.position, dep) });
     if (roleMismatch(d.role, dep)) return ok(400, { error: roleMismatch(d.role, dep) });
-    const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,1,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, t).lastInsertRowid;
+    const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, temp_password_at, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,1,?,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, t, t).lastInsertRowid;
     if ('duties' in d) auth.setDuties(id, d.duties);
     if (dep != null) adb.prepare('UPDATE users SET department_id = ? WHERE id = ?').run(dep, id);
     A('user_create', `${username} (${d.role})`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (${d.role})`);
-    return ok(201, { user: row(getUser(id)), tempPassword: pw });
+    return ok(201, { user: row(getUser(id)), tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
   }
   const um = p.match(/^\/api\/admin\/users\/(\d+)(?:\/(reset-password|logout|unlock|key))?$/);
   if (um) {
@@ -101,11 +105,11 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     }
     if (act === 'reset-password' && m === 'POST') {
       const pw = auth.genPassword();
-      adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), Date.now(), u.id);
+      const t = Date.now(); adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
       adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
       adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(u.username.toLowerCase());
       A('user_reset_password', u.username);
-      return ok(200, { tempPassword: pw });
+      return ok(200, { tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
     }
     if (act === 'logout' && m === 'POST') {
       const n = adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id).changes;
@@ -320,7 +324,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
       files: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB) },
       dataDir: cfg.DATA_DIR, node: process.version, platform: `${os.type()} ${os.release()}`, uptime: Math.round(process.uptime()),
       config: { host: cfg.HOST, port: cfg.PORT, sessionMaxHours: cfg.SESSION_MAX_HOURS, sessionGraceMin: cfg.SESSION_GRACE_MIN, sessionIdleMin: cfg.SESSION_IDLE_MIN, loginMaxFails: cfg.LOGIN_MAX_FAILS,
-        loginWindowMin: cfg.LOGIN_WINDOW_MIN, keyUnlockMin: cfg.KEY_UNLOCK_MIN, syncMinutes: cfg.SYNC_MINUTES, sheetId: cfg.SHEET_ID }
+        loginWindowMin: cfg.LOGIN_WINDOW_MIN, loginLockMin: cfg.LOGIN_LOCK_MIN, tempPasswordHours: cfg.TEMP_PASSWORD_HOURS, keyUnlockMin: cfg.KEY_UNLOCK_MIN, syncMinutes: cfg.SYNC_MINUTES, sheetId: cfg.SHEET_ID }
     });
   }
   if (p === '/api/admin/sheet-write' && m === 'POST') { // ghi toàn bộ Ưu tiên / Danh mục / Reject lên sheet

@@ -14,6 +14,11 @@ for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['use
   ['users', 'avatar', 'TEXT'], ['users', 'admin_key_hash', 'TEXT'], ['users', 'admin_key_at', 'INTEGER'], ['users', 'admin_key_by', 'TEXT'], ['users', 'admin_key_used_at', 'INTEGER'],
   ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER']])
   if (!colsOf(t).includes(c)) adb.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+// Thời điểm cấp mật khẩu tạm (hết hạn sau cfg.TEMP_PASSWORD_HOURS). Lần đầu thêm cột: mật khẩu tạm đang chờ tính từ lúc nâng cấp
+if (!colsOf('users').includes('temp_password_at')) {
+  adb.exec('ALTER TABLE users ADD COLUMN temp_password_at INTEGER');
+  adb.prepare('UPDATE users SET temp_password_at = ? WHERE must_change_password = 1').run(Date.now());
+}
 // Phòng của tài khoản (chọn từ bảng departments, admin gán): quyết định lãnh đạo phòng xem nhiệm vụ của ai.
 // Tên viết tắt của phòng (thanh bên): lần đầu thêm cột thì điền theo cfg.DEPARTMENT_SHORT_SEED (so tên không phân biệt hoa/thường, chỉ ghi vào cột mới)
 if (!colsOf('departments').includes('short_name')) {
@@ -130,11 +135,33 @@ const needsRehash = stored => { const [alg, n, r, p] = String(stored).split('$')
 let dummyHash; // so khớp với băm giả khi tên đăng nhập không tồn tại → thời gian phản hồi như nhau, không dò được tên có thật
 const dummy = async () => dummyHash ||= await hashPassword(crypto.randomBytes(12).toString('hex'));
 
+// Chính sách mật khẩu: ≥ 8 ký tự, đủ chữ hoa + chữ thường + số + ký tự đặc biệt; không chứa tên đăng nhập,
+// chuỗi liền nhau (1234, abcd, 4321, qwer), ký tự lặp (aaa, 111) hay từ dễ đoán (password, admin, matkhau… kể cả viết kiểu P@ssw0rd)
+const SEQ_ROWS = ['0123456789', 'abcdefghijklmnopqrstuvwxyz', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', '1qaz2wsx3edc'];
+const COMMON = ['password', 'passwd', 'matkhau', 'admin', 'qwerty', 'welcome', 'iloveyou', 'letmein', 'login', 'changeme', 'secret', 'default',
+  'master', 'dragon', 'monkey', 'football', 'sunshine', 'princess', 'superman', 'batman', 'anhyeuem', 'yeuem', 'emyeuanh', 'vietnam', 'hanoi', 'ninhbinh',
+  'saigon', 'qlcv', 'congviec', 'user', 'guest', 'test'];
+const LEET = { '@': 'a', '4': 'a', '0': 'o', '1': 'i', '!': 'i', '3': 'e', '$': 's', '5': 's', '7': 't', '+': 't' };
+function hasSequence(pw) {
+  const s = pw.toLowerCase();
+  if (/(.)\1\1/u.test(s)) return true;                                     // aaa, 111
+  for (let i = 0; i + 4 <= s.length; i++) {
+    const part = s.slice(i, i + 4), rev = [...part].reverse().join('');
+    if (SEQ_ROWS.some(r => r.includes(part) || r.includes(rev))) return true;
+  }
+  return false;
+}
 function checkPolicy(pw, username) {
   if (typeof pw !== 'string' || pw.length < 8) return 'Mật khẩu mới phải có ít nhất 8 ký tự';
   if (pw.length > 128) return 'Mật khẩu mới tối đa 128 ký tự';
-  if (!/\p{L}/u.test(pw) || !/\d/.test(pw)) return 'Mật khẩu mới phải có cả chữ và số';
-  if (username && pw.toLowerCase() === String(username).toLowerCase()) return 'Mật khẩu không được trùng tên đăng nhập';
+  if (!/\p{Lu}/u.test(pw) || !/\p{Ll}/u.test(pw) || !/\d/.test(pw) || !/[^\p{L}\p{N}\s]/u.test(pw))
+    return 'Mật khẩu mới phải có đủ chữ hoa, chữ thường, số và ký tự đặc biệt (VD: ! @ # $ % & *)';
+  const low = pw.toLowerCase(), u = String(username || '').toLowerCase();
+  const u2 = u.replace(/[^a-z0-9]/g, '');
+  if ((u.length >= 3 && low.includes(u)) || (u2.length >= 3 && low.replace(/[^a-z0-9]/g, '').includes(u2))) return 'Mật khẩu không được chứa tên đăng nhập';
+  if (hasSequence(pw)) return 'Mật khẩu quá đơn giản: không dùng chuỗi liền nhau (1234, abcd, qwer…) hay ký tự lặp (aaa, 111)';
+  const plain = [...low].map(c => LEET[c] || c).join('').replace(/[^a-z]/g, '');
+  if (COMMON.some(w => plain.includes(w))) return 'Mật khẩu quá dễ đoán: không dùng các từ phổ biến như password, admin, matkhau, qwerty…';
   return null;
 }
 // admin_key: 16 ký tự ngẫu nhiên dạng XXXX-XXXX-XXXX-XXXX (~80 bit) → băm SHA-256 là đủ. So khớp không phân biệt hoa/thường, bỏ qua dấu - và khoảng trắng
@@ -142,8 +169,8 @@ const KEY_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const normKey = k => String(k || '').toUpperCase().replace(/[\s-]/g, '');
 const keyHash = k => sha('qlcv-key:' + normKey(k));
 function genKey() { return Array.from({ length: 16 }, (_, i) => (i && i % 4 === 0 ? '-' : '') + KEY_ABC[crypto.randomInt(KEY_ABC.length)]).join(''); }
-function genPassword() { // mật khẩu tạm ngẫu nhiên, bỏ các ký tự dễ nhầm (0/O, 1/l/I)
-  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+function genPassword() { // mật khẩu tạm ngẫu nhiên, bỏ các ký tự dễ nhầm (0/O, 1/l/I), có ký tự đặc biệt cho hợp chính sách
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$%&*?!=+';
   for (;;) { const pw = Array.from({ length: 12 }, () => A[crypto.randomInt(A.length)]).join(''); if (!checkPolicy(pw)) return pw; }
 }
 
@@ -309,20 +336,47 @@ const sessionList = where => adb.prepare(`SELECT s.id, s.user_id, u.username, u.
 // ===== Chặn dò mật khẩu =====
 const WIN = () => cfg.LOGIN_WINDOW_MIN * 60e3;
 const note = (username, ip, ok, reason) => adb.prepare('INSERT INTO login_log (at, username, ip, ok, reason) VALUES (?,?,?,?,?)').run(Date.now(), username, ip, ok, reason);
-/** Số giây còn bị khóa (0 = không khóa). Khóa theo: cùng tên + cùng máy; cùng máy (mọi tên); cùng tên (mọi máy, ngưỡng cao hơn).
- *  IP không phân biệt được (loopback / trống — VD mọi người vào qua proxy mà không có X-Forwarded-For) → chỉ khóa theo tên,
- *  để một người gõ sai không khóa cả cơ quan */
-function lockedFor(username, ip) {
-  const since = Date.now() - WIN(), m = cfg.LOGIN_MAX_FAILS;
-  let wait = 0;
-  const rules = ipKnown(ip) ? [['username = ? AND ip = ?', [username, ip], m], ['ip = ?', [ip], m * 6], ['username = ?', [username], m * 4]] : [['username = ?', [username], m * 4]];
-  for (const [where, params, lim] of rules) {
-    const rows = adb.prepare(`SELECT at FROM login_log WHERE ok = 0 AND at > ? AND ${where} ORDER BY at DESC LIMIT ?`).all(since, ...params, lim);
+/** Khóa theo TÀI KHOẢN (key = tên đăng nhập viết thường; 'key:<tên>' cho admin_key). Đi lần lượt các lần sai (ok = 0) từ lần đúng gần nhất (ok = 1):
+ *  lần sai thứ LOGIN_MAX_FAILS → khóa LOGIN_LOCK_MIN phút, mỗi lần sai sau đó → gấp đôi. Lần thử lúc đang khóa ghi ok = -1, không tính.
+ *  Không sai thêm trong LOGIN_RESET_HOURS giờ sau khi hết khóa → đếm lại. Trả { fails, until } */
+function lockState(key) {
+  const m = cfg.LOGIN_MAX_FAILS, base = cfg.LOGIN_LOCK_MIN * 60e3, cap = cfg.LOGIN_LOCK_MAX_DAYS * 864e5, idle = cfg.LOGIN_RESET_HOURS * 3600e3;
+  let fails = 0, until = 0, last = 0;
+  for (const r of adb.prepare('SELECT at, ok FROM login_log WHERE username = ? AND ok IN (0, 1) ORDER BY at, id').all(key)) {
+    if (r.ok === 1 || (fails && r.at > Math.max(until, last) + idle)) { fails = 0; until = 0; }
+    if (r.ok === 1) continue;
+    fails++; last = r.at;
+    if (fails >= m) until = r.at + Math.min(cap, base * 2 ** (fails - m));
+  }
+  return { fails, until, last };
+}
+/** Số giây còn bị khóa (0 = không khóa): khóa tài khoản (lockState) hoặc khóa máy — một IP phân biệt được sai LOGIN_MAX_FAILS × 6 lần
+ *  (mọi tên) trong LOGIN_WINDOW_MIN phút. IP không phân biệt được (loopback / trống) → chỉ khóa tài khoản, để một người gõ sai không khóa cả cơ quan */
+function lockedFor(key, ip) {
+  let wait = lockState(key).until - Date.now();
+  if (ipKnown(ip)) {
+    const lim = cfg.LOGIN_MAX_FAILS * 6, rows = adb.prepare('SELECT at FROM login_log WHERE ok = 0 AND at > ? AND ip = ? ORDER BY at DESC LIMIT ?').all(Date.now() - WIN(), ip, lim);
     if (rows.length >= lim) wait = Math.max(wait, rows[lim - 1].at + WIN() - Date.now());
   }
   return wait > 0 ? Math.ceil(wait / 1000) : 0;
 }
-const waitMsg = s => `Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${Math.max(1, Math.ceil(s / 60))} phút.`;
+/** Khóa tài khoản theo cách hiển thị: "15 phút", "2 giờ", "1 giờ 30 phút", "3 ngày" */
+const fmtWait = s => { const m = Math.max(1, Math.ceil(s / 60)); if (m < 60) return `${m} phút`; if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return `${h} giờ${r ? ` ${r} phút` : ''}`; } return `${Math.ceil(m / 1440)} ngày`; };
+const waitMsg = s => `Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${fmtWait(s)} hoặc liên hệ quản trị viên để được mở khóa.`;
+/** Lần sai vừa ghi làm tài khoản bị khóa từ LOGIN_ALERT_MIN phút trở lên → báo mọi quản trị viên (🔔 Thông báo hệ thống) để gỡ sớm / phát hiện bị dò.
+ *  Chỉ báo tài khoản có thật; mỗi lần khóa (mỗi nấc gấp đôi) báo một lần. chat.js nạp muộn vì chat.js cũng require auth.js */
+function lockAlert(u, ip) {
+  const s = lockState(u.username.toLowerCase());
+  // gọi ngay sau một lần sai được tính (lúc đang khóa thì bị chặn trước) → s.until là khóa do chính lần sai đó tạo, dài s.until - s.last
+  if (s.until <= Date.now() || s.until - s.last < cfg.LOGIN_ALERT_MIN * 60e3) return;
+  const text = `Tài khoản ${u.full_name || u.username} (${u.username}) bị khóa đăng nhập đến ${new Date(s.until).toLocaleString('vi-VN')} sau ${s.fails} lần sai mật khẩu`
+    + `${ipKnown(ip) ? ` (lần sai cuối từ IP ${ip})` : ''}. Nếu đúng là người dùng quên mật khẩu: Quản trị → Tài khoản → Gỡ khóa; nếu không, có thể có người đang dò mật khẩu.`;
+  try { const chat = require('./chat'); adb.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all().forEach(a => chat.notify(a.id, text)); }
+  catch (e) { log('Không gửi được thông báo khóa tài khoản:', e.message); }
+}
+/** Mật khẩu tạm đã quá TEMP_PASSWORD_HOURS giờ chưa (chỉ với tài khoản đang phải đổi mật khẩu) */
+const tempExpired = u => !!u.must_change_password && !!u.temp_password_at && Date.now() - u.temp_password_at > cfg.TEMP_PASSWORD_HOURS * 3600e3;
+const TEMP_MSG = () => `Mật khẩu tạm đã hết hạn (chỉ dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ kể từ khi cấp). Vui lòng liên hệ quản trị viên để được cấp lại.`;
 
 // ===== API /api/auth/* =====
 async function handle(req, res, p, readBody, send) {
@@ -334,16 +388,18 @@ async function handle(req, res, p, readBody, send) {
     const d = await readBody(req), ip = ipOf(req);
     const username = String(d.username || '').trim().toLowerCase().slice(0, 100), pw = String(d.password || '').slice(0, 200);
     if (!username || !pw) return send(res, 400, { error: 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.' }), true;
-    const wait = lockedFor(username, ip);
-    if (wait) { note(username, ip, -1, 'locked'); return send(res, 429, { error: waitMsg(wait), retryAfter: wait }), true; }
-    const u = adb.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, username);
+    // Khóa theo TÀI KHOẢN: thử bằng email hay tên đăng nhập đều đếm chung vào tên đăng nhập (tên không tồn tại: đếm theo chuỗi đã gõ, phản hồi y như tên có thật)
+    const u = adb.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, username), key = u ? u.username.toLowerCase() : username;
+    const wait = lockedFor(key, ip);
+    if (wait) { note(key, ip, -1, 'locked'); return send(res, 429, { error: waitMsg(wait), retryAfter: wait }), true; }
     const ok = await verifyPassword(pw, u ? u.password_hash : await dummy());
-    if (!u || !ok) { note(username, ip, 0, u ? 'bad_password' : 'no_user'); return send(res, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' }), true; }
+    if (!u || !ok) { note(key, ip, 0, u ? 'bad_password' : 'no_user'); if (u) lockAlert(u, ip); return send(res, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' }), true; }
     if (needsRehash(u.password_hash)) adb.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(pw), u.id); // nâng thông số băm, không đổi mật khẩu
-    if (!u.active) { note(username, ip, 0, 'inactive'); return send(res, 403, { error: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.' }), true; }
+    if (!u.active) { note(key, ip, 0, 'inactive'); return send(res, 403, { error: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.' }), true; }
+    // Mật khẩu tạm quá hạn: từ chối nhưng KHÔNG tính là lần sai (ok = 2) → không khóa tài khoản; quản trị cấp lại là dùng được
+    if (tempExpired(u)) { note(key, ip, 2, 'temp_expired'); return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG() }), true; }
     const old = getCookie(req); if (old) adb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(old)); // phiên mới cho mỗi lần đăng nhập
-    adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ? AND ip = ?').run(username, ip);
-    note(username, ip, 1, 'login');
+    note(key, ip, 1, 'login'); // lần đúng → lockState đếm lại từ đầu (giữ các lần sai trong nhật ký cho quản trị xem)
     adb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(Date.now(), u.id);
     createSession(u, req, res, !!d.remember);
     log(`Đăng nhập: ${u.username} (${u.role}) từ ${ip}`);
@@ -366,11 +422,13 @@ async function handle(req, res, p, readBody, send) {
     const wait = lockedFor(key, ip);
     if (wait) return send(res, 429, { error: waitMsg(wait), retryAfter: wait }), true;
     const row = adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-    if (!await verifyPassword(cur, row.password_hash)) { note(key, ip, 0, 'pwchange'); return send(res, 400, { error: 'Mật khẩu hiện tại không đúng.' }), true; }
+    if (!await verifyPassword(cur, row.password_hash)) { note(key, ip, 0, 'pwchange'); lockAlert(row, ip); return send(res, 400, { error: 'Mật khẩu hiện tại không đúng.' }), true; }
+    if (tempExpired(row)) return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG() }), true;
     const bad = checkPolicy(next, user.username) || (next === cur ? 'Mật khẩu mới phải khác mật khẩu hiện tại' : null);
     if (bad) return send(res, 400, { error: bad }), true;
     const now = Date.now();
-    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ?, updated_at = ? WHERE id = ?').run(await hashPassword(next), now, now, user.id);
+    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_at = NULL, password_changed_at = ?, updated_at = ? WHERE id = ?').run(await hashPassword(next), now, now, user.id);
+    adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(key); // đổi được mật khẩu → bỏ các lần gõ sai trước đó
     adb.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(user.id, user.sid); // đăng xuất mọi nơi khác
     log(`Đổi mật khẩu: ${user.username}`);
     return send(res, 200, { ok: true }), true;
@@ -421,7 +479,7 @@ async function handle(req, res, p, readBody, send) {
       return send(res, 400, { error: 'admin_key không đúng.' }), true;
     }
     const now = Date.now(), until = now + cfg.KEY_UNLOCK_MIN * 60e3;
-    adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ? AND ip = ?').run(lk, ip);
+    adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(lk);
     adb.prepare('UPDATE sessions SET unlock_until = ? WHERE id = ?').run(until, user.sid);
     // key dùng MỘT lần: mở khóa xong là hết hiệu lực, lần sau quản trị viên cấp key mới
     adb.prepare('UPDATE users SET admin_key_used_at = ?, admin_key_hash = NULL WHERE id = ?').run(now, user.id);
@@ -438,21 +496,22 @@ async function handle(req, res, p, readBody, send) {
 // ===== Khởi tạo & dọn dẹp =====
 function ensureFirstAdmin() {
   if (adb.prepare('SELECT COUNT(*) AS c FROM users').get().c) return;
-  const pw = genPassword(), now = Date.now();
-  hashPassword(pw).then(h => {
-    adb.prepare("INSERT INTO users (username, full_name, password_hash, role, must_change_password, created_at, updated_at) VALUES ('admin', 'Quản trị viên', ?, 'admin', 1, ?, ?)").run(h, now, now);
+  // KHÔNG ghi mật khẩu ra nhật ký (Data/logs/server.log lưu lâu, ai mở máy cũng đọc được): tạo admin với mật khẩu ngẫu nhiên không ai biết,
+  // người cài đặt lấy mật khẩu tạm bằng lệnh users.js passwd (chỉ in ra cửa sổ lệnh)
+  const now = Date.now();
+  hashPassword(crypto.randomBytes(24).toString('base64')).then(h => {
+    adb.prepare("INSERT INTO users (username, full_name, password_hash, role, must_change_password, temp_password_at, created_at, updated_at) VALUES ('admin', 'Quản trị viên', ?, 'admin', 1, ?, ?, ?)").run(h, now, now, now);
     log('==========================================================');
-    log(' Chưa có tài khoản nào → đã tạo tài khoản quản trị:');
-    log(`   Tên đăng nhập: admin     Mật khẩu tạm: ${pw}`);
-    log(' (sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)');
+    log(' Chưa có tài khoản nào → đã tạo tài khoản quản trị "admin".');
+    log(' Lấy mật khẩu tạm: mở cửa sổ lệnh trong thư mục Server, chạy:  node users.js passwd admin');
     log('==========================================================');
   });
 }
 function cleanup() {
   adb.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
-  adb.prepare('DELETE FROM login_log WHERE at < ?').run(Date.now() - 30 * 864e5);
+  adb.prepare('DELETE FROM login_log WHERE at < ?').run(Date.now() - (cfg.LOGIN_LOCK_MAX_DAYS + 30) * 864e5); // giữ đủ lâu để tính khóa tăng dần
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
 module.exports = { adb, ROLES, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
-  genKey, keyHash, audit, ipOf, isHttps, lockedFor, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };
+  genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };

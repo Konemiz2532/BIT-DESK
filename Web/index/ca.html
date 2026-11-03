@@ -3,13 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nhiệm vụ tới hạn</title>
+  <title>Thống kê CTS</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
-<body data-page="soon">
+<body data-page="ca">
 
   <aside class="app-sidebar">
     <div>
@@ -20,11 +27,11 @@
       <nav>
         <div class="sidebar-sep">Tổng hợp</div>
         <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
-        <a href="soon.html" class="sidebar-link active"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
+        <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
-        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="ca.html" class="sidebar-link active" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
         <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
@@ -48,7 +55,7 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">NHIỆM VỤ TỚI HẠN – SẮP ĐẾN HẠN VÀ QUÁ HẠN</div>
+        <div class="title">THỐNG KÊ QUẢN LÝ CHỨNG THƯ CHỮ KÝ SỐ CHUYÊN DÙNG</div>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -64,14 +71,21 @@
     </div>
     <main>
 
-      <section id="page-soon" class="page active">
-        <h2>Nhiệm vụ sắp đến hạn (≤ 3 ngày)</h2>
-        <div class="table-wrap"><table id="soonTable">
-          <thead><tr><th>STT</th><th>Tên nhiệm vụ</th><th>Căn cứ</th><th>Ưu tiên</th><th>Danh mục</th><th>Còn lại</th><th>Deadline</th></tr></thead>
+      <section id="page-ca" class="page active">
+        <div class="kpi-grid" id="ctsKpis"></div>
+        <h2>I. Thống kê tổng hợp theo loại CTS</h2>
+        <div class="kpi-grid" id="ctsTypeCards"></div>
+        <div class="chart-grid">
+          <div class="chart-box short"><h3>Tình trạng bàn giao</h3><div class="chart-wrap"><canvas id="chartCtsState"></canvas></div></div>
+          <div class="chart-box short"><h3>10 đơn vị quản lý nhiều CTS nhất</h3><div class="chart-wrap"><canvas id="chartCtsManager"></canvas></div></div>
+        </div>
+        <h2>II. Danh mục chứng thư chờ thu hồi</h2>
+        <div class="table-wrap"><table id="revokeTable">
+          <thead><tr><th>STT</th><th>Tên chứng thư số</th><th>Mã thiết bị</th><th>Loại TB</th><th>Văn bản đề nghị</th><th>Ngày nhận</th></tr></thead>
           <tbody></tbody></table></div>
-        <h2>Nhiệm vụ quá hạn</h2>
-        <div class="table-wrap"><table id="lateTable">
-          <thead><tr><th>STT</th><th>Tên nhiệm vụ</th><th>Căn cứ</th><th>Ưu tiên</th><th>Danh mục</th><th>Quá hạn</th><th>Deadline</th></tr></thead>
+        <h2>III. Danh mục chứng thư chờ cấp phát</h2>
+        <div class="table-wrap"><table id="pendingTable">
+          <thead><tr><th>STT</th><th>Tên chứng thư số</th><th>Đơn vị yêu cầu</th><th>Loại TB</th><th>Văn bản đề nghị</th><th>Đơn vị cấp phát</th></tr></thead>
           <tbody></tbody></table></div>
       </section>
     </main>
@@ -92,6 +106,7 @@
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

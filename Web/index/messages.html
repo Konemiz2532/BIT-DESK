@@ -3,13 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chứng Thư Số</title>
+  <title>Tin nhắn</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="certs">
+<body data-page="messages">
 
   <aside class="app-sidebar">
     <div>
@@ -25,7 +31,7 @@
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
-        <a href="certs.html" class="sidebar-link active" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
         <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
         <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
@@ -48,9 +54,9 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">BẢNG DỮ LIỆU CHỨNG THƯ SỐ</div>
+        <div class="title">TIN NHẮN</div>
         <div class="header-right">
-          <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <button type="button" id="btnChat" class="hdr-icon active" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
           <button type="button" id="btnNotice" class="hdr-icon" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
           <div id="noticeMenu" class="notice-menu" hidden></div>
@@ -63,27 +69,18 @@
       <div id="errBanner" class="error-banner" role="alert" hidden></div>
     </div>
     <main>
-
-      <section id="page-certs" class="page active">
-        <div class="toolbar">
-          <input id="ctsSearch" type="search" placeholder="Tìm theo tên, mã thiết bị, mã CTS, văn bản, biên bản..." aria-label="Tìm chứng thư" />
-          <select id="ctsState" aria-label="Lọc tình trạng"><option value="">Tất cả tình trạng</option></select>
-          <select id="ctsHState" aria-label="Lọc bàn giao"><option value="">Tất cả bàn giao</option></select>
-          <select id="ctsType" aria-label="Lọc loại thiết bị"><option value="">Tất cả loại TB</option></select>
-          <select id="ctsManager" aria-label="Lọc đơn vị quản lý"><option value="">Tất cả đơn vị quản lý</option></select>
-          <button id="ctsAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm chứng thư</button>
-          <button id="ctsExport" class="btn" disabled><i class="fa-solid fa-file-word"></i> Xuất biên bản</button>
-          <button id="ctsClear" class="btn ghost" hidden>Bỏ chọn</button>
-        </div>
-        <div class="table-wrap"><table id="ctsTable">
-          <colgroup><col style="width:2.5%"><col style="width:3%"><col style="width:9%"><col style="width:6.5%"><col style="width:8.5%"><col style="width:9.5%"><col style="width:8%">
-            <col style="width:6.5%"><col style="width:6.5%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:7.5%"><col style="width:7.5%"><col style="width:118px"></colgroup>
-          <thead><tr><th></th><th>TT</th><th>Tên chứng thư số</th><th>Mã TB</th><th>Loại TB</th><th>Đơn vị quản lý</th><th>Văn bản đề nghị</th>
-            <th>Ngày nhận</th><th>Ngày bàn giao</th><th>Mã biên bản</th><th class="pw-th"><button type="button" id="pwToggle" class="pw-head" title="Nhập admin_key để xem mật khẩu thiết bị"><i class="fa-solid fa-lock"></i> Mật khẩu</button></th><th>Tình trạng</th><th>Bàn giao</th><th class="stk-r">Thao tác</th></tr></thead>
-          <tbody></tbody></table></div>
-        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="ctsTotal"></span><nav class="pager" id="ctsPager" aria-label="Phân trang"></nav></div>
-        <dialog id="ctsDialog"></dialog>
+      <section class="chat" id="chatApp">
+        <aside class="chat-side">
+          <div class="chat-side-head">
+            <input id="chatSearch" type="search" placeholder="Tìm cuộc trò chuyện…" aria-label="Tìm cuộc trò chuyện">
+            <button type="button" class="btn small" id="chatNew" title="Nhắn tin cho một người"><i class="fa-solid fa-pen-to-square"></i></button>
+            <button type="button" class="btn small ghost" id="chatGroup" title="Tạo nhóm"><i class="fa-solid fa-user-group"></i></button>
+          </div>
+          <div class="chat-list" id="chatList"><div class="chat-hint">Đang tải…</div></div>
+        </aside>
+        <div class="chat-main" id="chatMain"><div class="chat-empty"><i class="fa-regular fa-comments"></i><p>Chọn một cuộc trò chuyện ở bên trái, hoặc bắt đầu cuộc mới.</p></div></div>
       </section>
+      <dialog id="chatDlg" class="chat-dlg"></dialog>
     </main>
 
     <footer class="app-footer">
@@ -102,6 +99,8 @@
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

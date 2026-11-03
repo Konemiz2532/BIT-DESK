@@ -29,6 +29,12 @@ body { display: flex; min-height: 100vh; margin: 0; padding: 0; }
 .page { display: none; } .page.active { display: block; }
 .page h2 { font-size: 15px; margin: 20px 0 10px; color: #1a3a6b; }
 .page h2:first-child { margin-top: 0; }
+/* Tổng quan: tiêu đề mục I / II / III nổi hơn nội dung — chữ to, đậm, vạch màu bên trái */
+#page-overview h2 { display: flex; align-items: center; gap: 8px; margin: 26px 0 12px; font-size: 16.5px; font-weight: 800; color: #0f2a55; letter-spacing: .1px; }
+#page-overview h2::before { content: ""; flex: none; width: 4px; height: 18px; border-radius: 2px; background: #2563eb; }
+#page-overview { counter-reset: sec; }                                   /* số mục I, II, III tự đánh — mục bị ẩn (display: none) không được đếm */
+#page-overview h2 { counter-increment: sec; }
+#page-overview h2 .sec-no::before { content: counter(sec, upper-roman) "."; margin-right: -2px; }
 .table-wrap { overflow-x: auto; border-radius: 10px; }
 .table-wrap table { min-width: 640px; }
 .error-banner { background: #fdecea; color: #c0392b; border: 1px solid #f5c6cb; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; }
@@ -401,6 +407,10 @@ body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_
   .kpi-card { padding: 8px 10px; border-left-width: 3px; }
   .kpi-label { font-size: 10px; letter-spacing: 0; line-height: 1.25; }
   .kpi-value { font-size: 20px; margin-top: 2px; }
+  /* Tổng quan: ô "Tổng số nhiệm vụ" cả hàng (nhãn trái, số phải), 6 ô còn lại 2 hàng × 3; mục I (ưu tiên) 4 ô một hàng */
+  #kpiGrid > .kpi-card:first-child { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #kpiGrid > .kpi-card:first-child .kpi-value { margin-top: 0; }
+  #priorityCards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .chart-grid { display: none; }
 
   /* Bộ lọc phạm vi: chỉ còn 2 ô chọn */
@@ -417,7 +427,6 @@ body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_
   #ctsTable col, #ctsTable :is(th, td):is(:nth-child(1), :nth-child(n+4):nth-child(-n+11), :nth-child(13)) { display: none; }
   #ctsTable .cts-name { cursor: pointer; }
   #ctsTable .icon-act:not([data-act="detail"]) { display: none; }
-  #ctsTable .icon-act[data-act="detail"] { display: inline-block; }
   #ctsTable .cell-select { width: auto; font-size: 11px; padding: 4px 2px; }
   .stk-l1, .stk-l2, .stk-r { position: static; box-shadow: none; }
   .detail-grid { grid-template-columns: 110px 1fr; }
@@ -439,9 +448,7 @@ body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_
   #soonTable, #lateTable, #revokeTable, #pendingTable, #fieldTable { min-width: 0; }
   :is(#soonTable, #lateTable) :is(th, td):nth-child(n+3):not(:last-child) { display: none; }
   :is(#revokeTable, #pendingTable) :is(th, td):nth-child(n+5) { display: none; }
-  #fieldTable tr:not(.total-row) > :is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(8), :nth-child(9)),
-  #fieldTable tr.total-row > :is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8)) { display: none; }
-  #fieldTable th { white-space: normal; }
+  #fieldTable th { white-space: normal; }   /* cột hiện / ẩn của thẻ thống kê: xem "Thẻ thống kê ở Tổng quan" cuối file */
 
   /* Bỏ đoạn giải thích hướng dẫn trên trang (Danh mục, Đơn vị, Nhiệm vụ) */
   main .note { display: none; }
@@ -477,7 +484,7 @@ body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_
 @media (max-width: 860px) {
   html, body { height: auto; }   /* để position: sticky bám theo cả trang (body cao 100% thì sticky dừng sau một màn hình) */
   .app-sidebar { position: sticky; top: 0; z-index: 46; height: 52px; }
-  .topbar { position: sticky; top: 52px; z-index: 44; }
+  .topbar { position: sticky; top: calc(52px + env(safe-area-inset-top)); z-index: 44; }   /* dưới thanh trên (cao thêm phần tai thỏ khi cài như app) */
   /* Avatar (app.js chuyển lên thanh logo, chỗ nút Kích hoạt SIMPKI) */
   .app-sidebar .header-right { align-self: center; }
   .app-sidebar .account-btn { display: inline-flex; align-items: center; padding: 2px !important; border-radius: 999px; cursor: pointer;
@@ -605,7 +612,7 @@ body.ro-cts #ctsTable .cell-select { pointer-events: none; }
 @media (max-width: 860px) {
   .app-sidebar .hdr-icon { width: 34px; height: 34px; font-size: 15px; }
   .app-sidebar .hdr-badge { box-shadow: 0 0 0 2px #0f172a; }
-  .app-sidebar .notice-menu { position: fixed; left: 8px; right: 8px; top: 56px; width: auto; max-width: none; }
+  .app-sidebar .notice-menu { position: fixed; left: 8px; right: 8px; top: calc(56px + env(safe-area-inset-top)); width: auto; max-width: none; }
 }
 
 /* ===== Trang Tin nhắn (messages.html, js/chat.js) ===== */
@@ -780,7 +787,7 @@ dialog.chat-dlg { width: min(480px, 94vw); }
 .cbox-send { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #2563eb; cursor: pointer; font-size: 16px; flex-shrink: 0; }
 .cbox-send:hover { background: #eff6ff; }
 @media (max-width: 860px) {
-  .app-sidebar .chat-menu { position: fixed; left: 8px; right: 8px; top: 56px; width: auto; max-width: none; }
+  .app-sidebar .chat-menu { position: fixed; left: 8px; right: 8px; top: calc(56px + env(safe-area-inset-top)); width: auto; max-width: none; }
   .chat-dock { display: none; }
 }
 
@@ -866,7 +873,7 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
 /* Quản trị: thanh tab (và ô chọn tab trên điện thoại) đứng yên ở đầu vùng nội dung khi cuộn */
 #page-admin .tabs, #page-admin .tab-select { position: sticky; top: -16px; z-index: 10;   /* dưới thanh tiêu đề (z 20) để menu tài khoản / tin nhắn / thông báo không bị che */ background: #f4f6fa; }
 #page-admin .tabs { margin: -16px -16px 16px; padding: 8px 16px 0; }
-@media (max-width: 860px) { #page-admin .tab-select { top: 92px; box-shadow: 0 0 0 6px #f4f6fa; } }
+@media (max-width: 860px) { #page-admin .tab-select { top: calc(52px + env(safe-area-inset-top)); box-shadow: 0 0 0 6px #f4f6fa; } }   /* dưới thanh trên cùng (dính) của giao diện điện thoại */
 /* Quản trị › Tài khoản: tiêu đề nhóm phòng nổi rõ (dải màu, vạch xanh bên trái, cách nhau một khoảng) */
 #uTable tr.grp-row { cursor: pointer; user-select: none; }
 #uTable tr.grp-row td { background: #dce7f7; color: #0f2a55; font-weight: 700; font-size: 14px; padding: 11px 14px; border-top: 6px solid #f4f6fa; box-shadow: inset 4px 0 0 #2563eb; }
@@ -1035,3 +1042,186 @@ a.att-file:hover { border-color: #93c5fd; background: #eff6ff; }
   background: linear-gradient(to right, #2563eb var(--p), #e2e8f0 var(--p)); }
 .td-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #2563eb; box-shadow: 0 1px 3px #0003; }
 .td-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #2563eb; }
+
+/* ===== Điện thoại kiểu app (Lần 39, js/mobile.js): thanh trên = logo + tên trang + tin nhắn / thông báo / avatar (dính trên cùng);
+   thanh dưới 5 mục theo quyền (phần tử riêng trong <body>, không nằm trong menu trái → hết nhấp nháy khi cuộn trên iPhone Safari);
+   bảng → thẻ (mỗi ô "Tên cột: giá trị", tên cột do mobile.js gắn vào data-label). Máy tính: .m-only luôn ẩn, không đổi gì ===== */
+.m-only, .app-sidebar .brand .m-title { display: none; }   /* .brand span (display: block) mạnh hơn .m-only → ghi rõ */
+@media (max-width: 860px) {
+  /* Thanh trên cùng */
+  /* height: auto — bỏ height 52px cũ: app cài trên iPhone (PWA) có tai thỏ ~59px ở padding-top → cao cố định thì logo tràn ra ngoài nền tối */
+  .app-sidebar { position: sticky; top: 0; z-index: 40; height: auto; min-height: calc(52px + env(safe-area-inset-top)); box-sizing: border-box;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px; box-shadow: 0 1px 0 #1e293b; }
+  .app-sidebar .brand { gap: 8px; } .app-sidebar .brand h1 { display: none; }
+  .app-sidebar .brand-logo { width: 30px; height: 30px; }
+  .app-sidebar .brand .m-title.m-only { display: block; min-width: 0; font-size: 16.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .1px; }
+  .app-sidebar nav { display: none !important; }                 /* menu cũ → thay bằng .m-tabbar */
+  .topbar .app-header { display: none; }                         /* tên trang đã lên thanh trên; ngày cập nhật / làm mới: dữ liệu tự làm mới */
+  .app-footer { display: none; }
+  .page-size { display: none !important; }                       /* luôn 20 dòng (Utils.pageSize), chuyển trang bằng nút phân trang */
+  body:not([data-page="messages"]) .app-main-wrap main { overflow: visible; }   /* trang cuộn theo cửa sổ → phần tử dính (sticky) bám đúng dưới thanh trên */
+  .app-main-wrap { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+
+  /* Thanh dưới */
+  .m-tabbar.m-only { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; background: #fff; border-top: 1px solid #e2e8f0;
+    padding: 0 4px env(safe-area-inset-bottom); box-shadow: 0 -2px 10px rgba(15,23,42,.06);
+    transform: translate3d(0, 0, 0); -webkit-backface-visibility: hidden; backface-visibility: hidden; }   /* lớp vẽ riêng: Safari không vẽ lại khi cuộn */
+  .m-tab { flex: 1 1 0; min-width: 0; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; background: none; padding: 0; font: inherit; font-size: 10.5px; color: #64748b; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .m-tab i { font-size: 20px; } .m-tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .m-tab.on { color: #2563eb; font-weight: 600; }
+  .m-tab:active { background: #f1f5f9; }
+  body[data-page="messages"] .app-main-wrap { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+
+  /* Bảng "Thêm" trượt từ dưới lên */
+  .m-sheet-wrap { position: fixed; inset: 0; z-index: 70; background: rgba(15,23,42,0); transition: background .2s; }
+  .m-sheet-wrap.open { background: rgba(15,23,42,.45); }
+  .m-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 80vh; overflow-y: auto; background: #fff; border-radius: 18px 18px 0 0;
+    padding: 6px 14px calc(36px + env(safe-area-inset-bottom));   /* đáy chừa ~ nửa ô (ô cao ~70px) */ transform: translateY(100%); transition: transform .22s ease-out; }
+  .m-sheet-wrap.open .m-sheet { transform: none; }
+  .m-grip { width: 40px; height: 5px; border-radius: 3px; background: #cbd5e1; margin: 6px auto 14px; }
+  .m-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .m-cell { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 14px 4px; border: 0; border-radius: 14px; background: #f1f5f9;
+    color: #1e293b; text-decoration: none; font: inherit; font-size: 12.5px; line-height: 1.25; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .m-cell > i { font-size: 21px; color: #2563eb; } .m-cell .ext { font-size: 9px; color: #94a3b8; } .m-cell.on { background: #e0ecff; }
+  .m-cell:active { background: #e2e8f0; }
+  /* Hàng Tài khoản trên cùng bảng "Thêm" (cả chiều ngang) */
+  .m-acc { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px; background: #f1f5f9; color: #0f172a; text-decoration: none; }
+  .m-acc.on { background: #e0ecff; } .m-acc:active { background: #e2e8f0; }
+  .m-acc > span { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .m-acc b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-acc small { font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-acc > i { color: #94a3b8; font-size: 13px; }
+  .m-acc > .avatar { flex: none; }   /* giữ tròn (không bị flex kéo giãn) */
+
+  /* Nút bấm đủ lớn cho ngón tay; ô nhập ≥ 16px để iPhone không tự phóng to khi chạm vào */
+  .icon-act { width: 36px; height: 36px; font-size: 14px; }
+  .table-wrap .status-btn { padding: 6px 12px; font-size: 12px; } .cell-select { min-height: 36px; } .btn.small { min-height: 32px; padding: 6px 12px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+
+  /* Bảng → thẻ */
+  .table-wrap { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+  .table-wrap table { display: block; width: 100%; min-width: 0 !important; table-layout: auto !important; background: none; }
+  .table-wrap thead { display: none; }
+  .table-wrap tbody, .table-wrap tfoot { display: flex; flex-direction: column; gap: 8px; }
+  .table-wrap tbody tr, .table-wrap tfoot tr { display: flex; flex-direction: column; background: #fff; border-radius: 12px; padding: 8px 12px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+  .table-wrap tbody tr:nth-child(even) td, .table-wrap tbody tr:hover td, .table-wrap tbody td { background: none !important; }
+  /* Ô thường: nhãn cột bên trái (36%), giá trị bên phải; ô là khối thường (không flex) để chữ / nhãn con bên trong chảy tự nhiên */
+  .table-wrap td { display: block; position: relative !important; left: auto !important; right: auto !important; padding: 4px 0 4px calc(36% + 10px) !important; border: 0 !important; min-width: 0 !important;
+    width: auto !important; max-width: none !important; box-shadow: none !important; text-align: left !important; white-space: normal; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.4; }
+  .table-wrap td::before { content: attr(data-label); position: absolute; left: 0; top: 5px; width: 36%; font-size: 12px; line-height: 1.35; color: #64748b; font-weight: 400; white-space: normal; }
+  .table-wrap td:is([data-label=""], [colspan], .m-head, .m-acts)::before { display: none; }
+  .table-wrap td:is([data-label=""], [colspan]) { padding-left: 0 !important; }
+  .table-wrap td[colspan] { text-align: center !important; }
+  /* Ô tiêu đề thẻ: chữ đậm, cả chiều ngang, lên đầu; ô thao tác: hàng nút dồn phải, xuống cuối, kẻ mảnh phía trên */
+  .table-wrap td.m-head { order: -1; padding: 2px 0 6px !important; font-size: 14.5px; font-weight: 600; color: #0f172a; }
+  .table-wrap td.m-acts { order: 99; padding: 8px 0 2px !important; margin-top: 4px; border-top: 1px solid #f1f5f9 !important; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .table-wrap td .badge { white-space: normal; text-align: left; }   /* nhãn dài (VD danh sách phòng của chức vụ) xuống dòng, không đẩy tràn thẻ */
+  .table-wrap td.m-acts .row-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .table-wrap td:empty { display: none; }
+  /* Cột số thứ tự: không cần trên thẻ */
+  .table-wrap td:is([data-label="STT"], [data-label="TT"], [data-label="#"]) { display: none; }
+
+  /* Hộp thoại nhập liệu / chi tiết → bảng trượt từ dưới lên, rộng hết màn hình; hộp xác nhận nhỏ (.ui-dlg) vẫn ở giữa như cảnh báo iOS */
+  dialog:not(.ui-dlg) { width: 100vw !important; max-width: 100vw !important; margin: auto 0 0 !important; box-sizing: border-box;
+    border-radius: 18px 18px 0 0 !important; max-height: 92dvh !important; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  dialog:not(.ui-dlg)[open] { animation: m-sheet-up .24s ease-out; }
+  dialog.td-dlg, dialog.imp-dlg { padding-bottom: 0; }
+  dialog .dlg-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  dialog .dlg-foot .btn, dialog .form-actions .btn { min-height: 40px; }
+  /* Hàng nút Lưu / Hủy dính ở đáy hộp nhập liệu dài (không phải cuộn xuống cuối mới thấy) */
+  dialog:not(.ui-dlg) form > .form-actions:last-child, dialog:not(.ui-dlg) > .form-actions:last-child { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); z-index: 3;
+    margin: 14px -16px calc(-16px - env(safe-area-inset-bottom)); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #eef1f6; }
+  .table-wrap tbody tr:has([data-act="detail"]) { cursor: pointer; -webkit-tap-highlight-color: transparent; position: relative; padding-right: 26px; }
+  .table-wrap tbody tr:has(.icon-act[data-act="detail"])::after { content: "›"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 22px; color: #cbd5e1; }
+  /* Nút 👁 xem chi tiết: thừa vì chạm thẻ đã mở chi tiết; ô thao tác chỉ còn nút đó thì ẩn luôn */
+  .table-wrap td.m-acts .icon-act[data-act="detail"] { display: none; }
+  .table-wrap td.m-acts:not(:has(:is(button, a, select, input):not([data-act="detail"]))), #ctsTable td.m-acts, #pkgTable td.m-acts { display: none; }   /* CTS, gói thầu: điện thoại chỉ có nút chi tiết (sửa / xóa trong hộp chi tiết) */
+  .table-wrap tbody tr:has([data-act="detail"]):active { background: #f1f5f9; }
+}
+@keyframes m-sheet-up { from { transform: translateY(48px); opacity: .5; } to { transform: none; opacity: 1; } }
+
+/* ===== App đã cài (PWA, Lần 43, 47) — lớp html.m-app do mobile.js gắn =====
+   iOS tô dải mờ dưới thanh trạng thái (giờ / pin) theo màu nền trang và chọn chữ đen / trắng theo đó → nền sáng thì thành dải xám đè lên thanh trên.
+   Khi chạy như app: nền html + body tối cùng màu thanh trên, chỉ khung nội dung (.app-main-wrap) nền sáng, cao tối thiểu hết màn hình */
+@media (max-width: 860px) {
+  html.m-app, html.m-app body { background: #0f172a; }
+  html.m-app body { min-height: 100vh; min-height: 100dvh; }
+  /* Không nảy (rubber-band) khi cuộn quá đầu / cuối: iOS kéo giãn cả trang làm thanh trên (dính theo trang) nhảy xuống.
+     Kéo xuống để tải lại (mobile.js pull) vẫn chạy: chỉ vòng tròn trượt xuống, trang đứng yên. Safari thường giữ nảy (cần cho kéo-tải-lại của Safari) */
+  html.m-app, html.m-app body { overscroll-behavior-y: none; }
+  html.m-app .app-main-wrap { background: #f4f6fa; min-height: calc(100dvh - 52px - env(safe-area-inset-top)); }
+  /* Thanh dưới: bỏ viewport-fit=cover (Lần 48) → env(safe-area-inset-bottom) = 0, thanh sát mép dưới bo góc → nút ngoài cùng lẹm vào góc.
+     App: chừa 18px đáy (vạch vuốt) + 12px hai bên; nội dung chừa thêm tương ứng */
+  html.m-app .m-tabbar.m-only { padding: 0 12px 18px; }
+  html.m-app body:not([data-page="messages"]) .app-main-wrap { padding-bottom: 80px; }
+  html.m-app body[data-page="messages"] .app-main-wrap { padding-bottom: 76px; }
+}
+/* Kéo xuống để tải lại (mobile.js pull): vòng tròn ngay dưới thanh trên */
+@media (max-width: 860px) {
+  .m-ptr.m-only { display: flex; position: fixed; left: 50%; top: calc(60px + env(safe-area-inset-top)); z-index: 47; width: 36px; height: 36px;
+    align-items: center; justify-content: center; border-radius: 50%; background: #fff; color: #64748b; font-size: 15px;
+    box-shadow: 0 2px 10px rgba(15,23,42,.18); opacity: 0; transform: translate(-50%, 0); pointer-events: none; transition: color .15s; }
+  .m-ptr.ready, .m-ptr.busy { color: #2563eb; }
+  .m-ptr.busy { opacity: 1; transition: transform .15s; }
+}
+
+/* ===== Thẻ thống kê ở Tổng quan (Lần 45, 48): bảng II (danh mục) và III (người chủ trì) trên điện thoại =====
+   Thẻ xếp 2 thẻ một hàng (mỗi thẻ: tên + Đang TH / HT trong hạn / Quá hạn, nhãn trái số phải; bảng III thêm tên phòng dòng nhỏ); thẻ TỔNG CỘNG kéo ngang cuối, thêm dòng Tổng.
+   Chọn ô theo data-label (mobile.js gắn theo tên cột, có tính colspan) → hàng TỔNG CỘNG (ô đầu gộp cột) vẫn đúng cột */
+@media (max-width: 860px) {
+  :is(#fieldTable, #personTable) tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  :is(#fieldTable, #personTable) td { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 3px 0 !important; font-weight: 600; color: #0f172a; }
+  :is(#fieldTable, #personTable) td::before { position: static; flex: 1 1 auto; width: auto; min-width: 0; }
+  :is(#fieldTable, #personTable) td:is([data-label="TT"]:not([colspan]), [data-label="Diễn giải"], [data-label="Tổng"], [data-label="Lên lịch"], [data-label="Từ chối HS"], [data-label="Sắp đến hạn"]),
+  :is(#fieldTable, #personTable) td:empty { display: none; }
+  :is(#fieldTable, #personTable) td.m-head:not(:empty), :is(#fieldTable, #personTable) tr.total-row td[colspan] {
+    display: block; order: -1; padding: 2px 0 4px !important; font-size: 14.5px; font-weight: 700; text-align: left !important; }
+  :is(#fieldTable, #personTable) tr.total-row td[colspan]::before { display: none; }
+  #personTable td[data-label="Phòng"] { display: block; order: -1; padding: 0 0 4px !important; font-size: 12px; font-weight: 400; color: #64748b; }
+  #personTable td[data-label="Phòng"]::before { display: none; }
+  /* TỔNG CỘNG: cả chiều ngang, số xếp 2 cột */
+  :is(#fieldTable, #personTable) tr.total-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; background: #eef2ff; }
+  :is(#fieldTable, #personTable) tr.total-row td[colspan] { grid-column: 1 / -1; }
+  :is(#fieldTable, #personTable) tr.total-row td[data-label="Tổng"] { display: flex; order: 99; }
+  :is(#fieldTable, #personTable) tr.total-row td[data-label="Tổng"]::before { display: block; }
+  .table-wrap:has(> #personTable) { margin-bottom: 18px; }   /* tách khỏi tiêu đề mục danh mục bên dưới */
+}
+
+#uTable .m-show { display: none; }   /* chữ chỉ hiện trên điện thoại (máy tính ẩn) */
+/* Quản trị › Tài khoản trên điện thoại (Lần 55): hàng tên phòng / đơn vị (nhóm thu gọn) căn trái — kiểu thẻ mặc định căn giữa mọi ô gộp cột (td[colspan]) */
+@media (max-width: 860px) {
+  #uTable tr.grp-row td { text-align: left !important; padding: 11px 14px !important; }
+  #uTable tr.grp-row.grp-sub td { padding-left: 30px !important; }   /* nhóm con (phòng sự nghiệp) thụt vào */
+  /* Thẻ nhóm: nền xanh như máy tính (kiểu thẻ xóa nền ô) — đang mở đậm hơn, nhóm con nhạt hơn */
+  #uTable tr.grp-row { padding: 0; background: #dce7f7; box-shadow: inset 4px 0 0 #2563eb; overflow: hidden; }
+  #uTable tr.grp-row.open { background: #c9daf5; box-shadow: inset 4px 0 0 #1d4ed8; }
+  #uTable tr.grp-row.grp-sub { background: #e9f0fa; box-shadow: inset 4px 0 0 #93b4e8; }
+  /* Thẻ tài khoản (Lần 56): bỏ Liên hệ, Lĩnh vực phụ trách, Phiên (xem ở hộp Sửa); chức vụ / phòng + quyền nằm bên phải, ngang hàng tên */
+  #uTable td:is([data-label="Liên hệ"], [data-label="Lĩnh vực phụ trách"], [data-label="Phiên"]) { display: none; }
+  #uTable tbody tr:not(.grp-row) { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(48%); column-gap: 10px; align-items: start; }   /* cột phải tối đa 48% — chữ dài xuống dòng, không bóp mất tên */
+  #uTable tbody tr:not(.grp-row) > td { grid-column: 1 / -1; }
+  #uTable tbody tr:not(.grp-row) > td.m-head { grid-column: 1; grid-row: 1 / span 2; }
+  #uTable tbody tr:not(.grp-row) > td:is([data-label="Chức vụ / phòng"], [data-label="Quyền"]) { grid-column: 2; max-width: 48vw; padding: 2px 0 0 !important;
+    text-align: right !important; font-size: 12.5px; line-height: 1.35; }
+  #uTable tbody tr:not(.grp-row) > td[data-label="Chức vụ / phòng"] { grid-row: 1; }
+  #uTable tbody tr:not(.grp-row) > td[data-label="Quyền"] { grid-row: 2; padding-bottom: 6px !important; }
+  #uTable tbody tr:not(.grp-row) > td:is([data-label="Chức vụ / phòng"], [data-label="Quyền"])::before { display: none; }
+  /* Trạng thái: ghi chú (chờ đổi mật khẩu, đang khóa…) cùng hàng với nhãn; mật khẩu tạm quá hạn → nhãn đỏ "Mật khẩu tạm đã hết hạn" THAY nhãn Hoạt động (admin.js exp) */
+  #uTable td[data-label="Trạng thái"] br { display: none; }
+  #uTable td[data-label="Trạng thái"] small { margin-left: 6px; }
+  #uTable .m-hide { display: none; } #uTable .m-show { display: inline-block; }
+}
+
+/* ===== Điện thoại (Lần 61): chữ chỉ có trên máy tính (.m-hide); nút tròn "Thêm nhiệm vụ" trôi nổi (account.js addTaskButton) ===== */
+@media (max-width: 860px) {
+  .m-hide { display: none !important; }
+  .m-fab.m-only { display: flex; position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 44; width: 54px; height: 54px;
+    align-items: center; justify-content: center; border-radius: 50%; background: #2563eb; color: #fff; font-size: 22px; text-decoration: none;
+    box-shadow: 0 4px 14px rgba(37,99,235,.42), 0 2px 4px rgba(15,23,42,.18); -webkit-tap-highlight-color: transparent; }
+  .m-fab.m-only:active { transform: scale(.94); background: #1d4ed8; }
+  html.m-app .m-fab.m-only { bottom: 90px; }                       /* trên thanh dưới cao hơn của app (Lần 49) */
+  body:has(.m-fab) .to-top { bottom: calc(138px + env(safe-area-inset-bottom)); }   /* nút lên đầu trang: trên nút cộng */
+  html.m-app body:has(.m-fab) .to-top { bottom: 156px; }
+}

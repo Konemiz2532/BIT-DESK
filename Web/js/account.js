@@ -133,16 +133,24 @@ const Account = {
   },
 
   /** Thanh trên cùng của người không phải admin: thay ngày cập nhật + nút làm mới (ẩn bằng CSS) bằng nút "Thêm nhiệm vụ" —
-   *  chỉ khi được thêm nhiệm vụ trên web (phòng dùng Google Sheet không có). Bấm: sang trang Nhiệm vụ và mở form thêm */
+   *  chỉ khi được thêm nhiệm vụ trên web (phòng dùng Google Sheet không có). Bấm: sang trang Nhiệm vụ và mở form thêm.
+   *  Điện thoại (thanh trên không có chỗ): nút tròn dấu cộng trôi nổi góc dưới phải (.m-fab) — cả admin, mọi trang trừ Nhiệm vụ và Tin nhắn */
   addTaskButton(u) {
     const host = document.querySelector('.app-header .header-left');
-    if (!host || u.role === 'admin' || CONFIG.DEMO || this.addTaskAsked || document.getElementById('taskAdd')) return; // trang Nhiệm vụ đã có nút Thêm nhiệm vụ riêng
+    if (!host || CONFIG.DEMO || this.addTaskAsked || document.getElementById('taskAdd')) return; // trang Nhiệm vụ đã có nút Thêm nhiệm vụ riêng
     this.addTaskAsked = true;
     (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
       if (!m || !m.canCreate) return;
-      const a = document.createElement('a');
-      a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
-      host.append(a);
+      if (u.role !== 'admin') {
+        const a = document.createElement('a');
+        a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
+        host.append(a);
+      }
+      if (document.body.dataset.page === 'messages') return;
+      const f = document.createElement('a');
+      f.className = 'm-fab m-only'; f.href = 'tasks.html?add=1'; f.title = 'Thêm nhiệm vụ'; f.setAttribute('aria-label', 'Thêm nhiệm vụ');
+      f.innerHTML = '<i class="fa-solid fa-plus"></i>';
+      document.body.append(f);
     }).catch(() => { this.addTaskAsked = false; });
   },
 

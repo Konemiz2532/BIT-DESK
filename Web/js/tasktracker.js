@@ -151,7 +151,7 @@ class TaskTracker {
     document.getElementById('kpiGrid').innerHTML =
       k('TỔNG SỐ NHIỆM VỤ', s.total) + k('THƯỜNG XUYÊN', s.frequent, 'success') +
       k('ĐANG THỰC HIỆN', s.open, 'highlight') + k('HT TRONG HẠN', s.ontime, 'success') +
-      k('SẮP ĐẾN HẠN (≤3 ngày)', s.soon, 'warning') + k('TỪ CHỐI HỒ SƠ', s.reject, 'warning') +
+      k('SẮP ĐẾN HẠN<span class="m-hide"> (≤3 ngày)</span>', s.soon, 'warning') + k('TỪ CHỐI HỒ SƠ', s.reject, 'warning') +
       k('TRỄ HẠN', s.late, 'danger');
     const cls = { 'Rất cao': 'danger', 'Cao': 'warning', 'Thường': 'highlight', 'Thấp': '' };
     document.getElementById('priorityCards').innerHTML =

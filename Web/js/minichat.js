@@ -223,7 +223,7 @@ const ChatMsg = {
   reacts(m, view) {
     if (!m.reacts || !m.reacts.length) return '';
     const n = m.reacts.reduce((s, r) => s + r.users.length, 0), who = m.reacts.map(r => `${r.emoji} ${r.users.map(id => this.name(view, id)).join(', ')}`).join('\n');
-    return `<div class="msg-reacts" title="${Utils.esc(who)}">${m.reacts.map(r => r.emoji).join('')}${n > 1 ? `<small>${n}</small>` : ''}</div>`;
+    return `<div class="msg-reacts" title="${Utils.esc(who)}">${Utils.esc(m.reacts.map(r => r.emoji).join(''))}${n > 1 ? `<small>${n}</small>` : ''}</div>`;
   },
   tools(m) {
     if (m.recalled || m.kind !== 'text') return '';

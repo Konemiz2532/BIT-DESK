@@ -1,55 +1,4 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hệ thống quản lý - theo dõi nhiệm vụ</title>
-<link rel="icon" type="image/png" href="asset/logo-qg.png" />
-<link rel="stylesheet" href="css/auth.css">
-</head>
-<body>
-<canvas id="bg"></canvas>
-<div class="shade"></div>
-
-<div class="hero">
-  <h1>CHUYỂN ĐỔI SỐ<span>NINH BÌNH</span></h1>
-  <i></i>
-  <p>Hệ thống quản lý &amp; theo dõi thực hiện nhiệm vụ</p>
-</div>
-
-<main class="page">
-  <form class="card" id="form" novalidate>
-    <img class="logo" alt="Logo Chuyển đổi số Ninh Bình" src="asset/logo-login.jpg">
-    <h2>ĐĂNG NHẬP HỆ THỐNG</h2>
-    <p class="sub">Quản lý công việc – Chuyển đổi số Ninh Bình</p>
-
-    <div class="field">
-      <label for="user">Tên đăng nhập</label>
-      <input id="user" type="text" placeholder="Nhập tên đăng nhập hoặc email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" autofocus>
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-    </div>
-    <div class="field">
-      <label for="pass">Mật khẩu</label>
-      <input id="pass" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password" maxlength="200">
-      <svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-      <button class="eye" type="button" data-eye="pass" aria-label="Hiện hoặc ẩn mật khẩu">
-        <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-      </button>
-    </div>
-
-    <div class="row">
-      <label><input type="checkbox" id="remember"> Ghi nhớ đăng nhập</label>
-      <a href="#" id="forgot">Quên mật khẩu?</a>
-    </div>
-
-    <button class="btn" type="submit" id="submit">Đăng nhập</button>
-    <div class="msg" id="msg" role="alert"></div>
-  </form>
-</main>
-<div class="foot">© 2026 Chuyển đổi số Ninh Bình • Phiên bản v1.0</div>
-
-<script src="js/auth-bg.js"></script>
-<script>
+// Trang Đăng nhập (tách từ login.html để CSP chặn script viết thẳng trong HTML)
 const $=id=>document.getElementById(id);
 const api=(url,body)=>fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Requested-With':'qlcv'},body:body?JSON.stringify(body):undefined})
   .then(async r=>({ok:r.ok,status:r.status,d:await r.json().catch(()=>({}))}));
@@ -82,6 +31,3 @@ $('form').addEventListener('submit',async e=>{
     show('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.');shake();b.disabled=false;b.textContent='Đăng nhập';
   }
 });
-</script>
-</body>
-</html>

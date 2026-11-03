@@ -3,13 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Danh mục nhiệm vụ</title>
+  <title>Lịch họp</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="fields">
+<body data-page="meetings">
 
   <aside class="app-sidebar">
     <div>
@@ -23,14 +29,14 @@
         <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
-        <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
+        <a href="meetings.html" class="sidebar-link active"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
         <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
         <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
         <div class="sidebar-sep">Danh mục</div>
-        <a href="fields.html" class="sidebar-link active"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
         <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
       </nav>
     </div>
@@ -48,7 +54,7 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">DANH MỤC NHIỆM VỤ</div>
+        <div class="title">LỊCH HỌP</div>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -64,18 +70,26 @@
     </div>
     <main>
 
-      <section id="page-fields" class="page active">
-        <div class="toolbar">
-          <input id="catSearch" type="search" placeholder="Tìm theo mã, tên, mô tả hoặc lĩnh vực..." aria-label="Tìm danh mục nhiệm vụ" />
-          <button id="catAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm danh mục</button>
+      <section id="page-meetings" class="page active">
+        <div class="toolbar meet-bar">
+          <div class="seg" id="meetViews"><button type="button" data-view="week"><i class="fa-solid fa-calendar-week"></i> Tuần</button><button type="button" data-view="list"><i class="fa-solid fa-list"></i> Danh sách</button></div>
+          <div class="meet-nav" id="meetWeekNav"><button type="button" class="btn ghost small" id="meetPrev" aria-label="Tuần trước"><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="btn ghost small" id="meetToday">Tuần này</button><button type="button" class="btn ghost small" id="meetNext" aria-label="Tuần sau"><i class="fa-solid fa-chevron-right"></i></button>
+            <b id="meetWeekLabel"></b></div>
+          <select id="meetRange" aria-label="Khoảng thời gian"><option value="next">Sắp tới</option><option value="past">Đã qua (1 năm)</option><option value="cancelled">Đã hủy (sắp tới)</option></select>
+          <input id="meetSearch" type="search" placeholder="Tìm cuộc họp, người chủ trì, thành phần..." aria-label="Tìm cuộc họp" />
+          <select id="meetWho" aria-label="Lọc"><option value="">Tất cả cuộc họp</option><option value="mine">Cuộc họp của tôi</option></select>
+          <select id="meetRoom" aria-label="Lọc địa điểm"><option value="">Mọi địa điểm</option></select>
+          <button id="meetRooms" class="btn ghost" hidden title="Thêm / sửa phòng họp (chỉ quản trị viên)"><i class="fa-solid fa-door-open"></i> Phòng họp</button>
+          <button id="meetAdd" class="btn"><i class="fa-solid fa-plus"></i> Đăng ký lịch họp</button>
         </div>
-        <p class="note"><i class="fa-solid fa-circle-info"></i> Danh mục dùng cho cột <b>Danh mục</b> ở trang Nhiệm vụ và bảng thống kê ở Tổng quan. Mỗi danh mục thuộc một <b>lĩnh vực</b>: bạn chỉ thấy và chọn được danh mục chung cùng danh mục thuộc lĩnh vực mình phụ trách.
-          Ai cũng thêm được danh mục (chọn lĩnh vực mình phụ trách); chỉ quản trị viên xóa được và tạo/sửa danh mục chung.</p>
-        <div class="table-wrap"><table id="catTable">
-          <thead><tr><th>STT</th><th>Mã danh mục</th><th>Tên danh mục</th><th>Lĩnh vực</th><th>Mô tả</th><th class="c">Số nhiệm vụ</th><th>Thao tác</th></tr></thead>
-          <tbody></tbody></table></div>
-        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="catTotal"></span><nav class="pager" id="catPager" aria-label="Phân trang"></nav></div>
-        <dialog id="catDialog"></dialog>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Đăng ký cuộc họp / hội nghị và đặt phòng họp của Sở (không cần duyệt; phòng đã có người đặt trùng giờ thì không đăng ký được).
+          Cần Văn phòng chuẩn bị (hội trường, âm thanh, nước uống...): mở cuộc họp, bấm <b>Đề nghị chuẩn bị họp</b>. <span class="muted-s" id="meetTotal"></span></p>
+        <div class="meet-week" id="meetWeek"></div>
+        <div class="table-wrap" id="meetListWrap" hidden><table id="meetTable">
+          <thead><tr><th>Ngày</th><th>Giờ</th><th>Cuộc họp</th><th>Địa điểm</th><th>Chủ trì</th><th>Trạng thái</th></tr></thead><tbody></tbody></table></div>
+        <dialog id="meetDialog"></dialog>
+        <dialog id="meetForm"></dialog>
       </section>
     </main>
 
@@ -92,9 +106,11 @@
   <script src="js/tasktracker.js"></script>
   <script src="js/cts.js"></script>
   <script src="js/catalog.js"></script>
+  <script src="js/meetings.js"></script>
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

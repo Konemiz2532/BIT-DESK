@@ -12,7 +12,7 @@ const AUDIT_NAMES = {
   task_create: 'Thêm nhiệm vụ', task_assign: 'Giao lại nhiệm vụ', task_delete: 'Xóa nhiệm vụ (thùng rác)', task_restore: 'Khôi phục nhiệm vụ', file_upload: 'Đính kèm file', file_delete: 'Xóa file đính kèm', proposal_create: 'Gửi phiếu đề nghị', proposal_assign: 'Giao xử lý phiếu', proposal_process: 'Phiếu: đã xử lý', proposal_reject: 'Từ chối phiếu', proposal_cancel: 'Hủy phiếu', proposal_complete: 'Phiếu hoàn thành', proposal_more: 'Phiếu: đề nghị bổ sung', proposal_notyet: 'Phiếu: báo chưa xong', proposal_type: 'Loại phiếu đề nghị', proposal_delete: 'Xóa phiếu đề nghị', meeting_create: 'Đăng ký lịch họp', meeting_edit: 'Sửa / dời lịch họp', meeting_cancel: 'Hủy họp', meeting_room: 'Phòng họp', digest: 'Gửi nhắc việc ngay'
 };
 const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu', no_user: 'Không có tài khoản', inactive: 'Tài khoản bị vô hiệu', locked: 'Bị chặn do sai nhiều lần',
-  pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key' };
+  pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key', temp_expired: 'Mật khẩu tạm hết hạn' };
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
 const ROLE_RANK = { unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4 };
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
@@ -25,6 +25,14 @@ window.PageInit = api => {
   const fail = err => Utils.showError(err.message);
   const roleBadge = r => `<span class="badge ${{ admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(ROLE_NAMES[r] || r)}</span>`;
   const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
+  const exp = u => u.mustChange && u.tempExpired;   // mật khẩu tạm quá hạn: điện thoại thay nhãn Hoạt động bằng nhãn này (máy tính: nhãn + ghi chú như cũ)
+  // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Sở → như cũ
+  const deptCell = u => {
+    const d = S.departments.find(x => x.id === u.departmentId) || {}, full = `<b>${e(u.departmentName)}</b>`;
+    if (d.depth > 0) return `<b class="m-hide">${e(u.departmentName)}</b>`;
+    if (d.kind === 'donvi' && u.departmentShort) return `<b class="m-hide">${e(u.departmentName)}</b><b class="m-show">${e(u.departmentShort)}</b>`;
+    return full;
+  };
   const userCell = u => { const a = Account.avatar({ ...u, fullName: u.fullName || u.full_name }, 34).outerHTML;
     return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
 
@@ -82,10 +90,10 @@ window.PageInit = api => {
       + (open(g) ? g.users.map(u => `<tr data-id="${u.id}">
       <td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
-      <td>${e(u.position) || ''}${u.departmentName ? `<br><b>${e(u.departmentName)}</b>` : isSo(u) || u.role === 'admin' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
+      <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'admin' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
       <td>${roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
-      <td>${u.active ? '<span class="badge s-ok">Hoạt động</span>' : '<span class="badge s-bad">Vô hiệu hóa</span>'}
-        ${u.mustChange ? '<br><small class="muted-s">Chờ đổi mật khẩu</small>' : ''}${u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
+      <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : '<span class="badge s-bad">Vô hiệu hóa</span>'}
+        ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
       <td><div class="row-actions">
         <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
@@ -169,7 +177,7 @@ window.PageInit = api => {
     const r = await api.req('POST', '/api/admin/users', d);
     await loadUsers();
     showSecret('Đã tạo tài khoản', `Tài khoản <b>${e(r.user.username)}</b> (${e(ROLE_NAMES[r.user.role])}). Mật khẩu tạm:`, r.tempPassword,
-      'Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần.');
+      `Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
   }));
 
   const userAct = async (act, u) => {
@@ -182,7 +190,7 @@ window.PageInit = api => {
       if (!await Dlg.confirm(`Cấp lại mật khẩu tạm cho "${u.username}"?\nTài khoản sẽ bị đăng xuất mọi nơi và phải đổi mật khẩu khi đăng nhập lại.`)) return;
       const r = await api.req('POST', base + '/reset-password');
       await loadUsers();
-      return showSecret('Đã cấp lại mật khẩu', `Mật khẩu tạm mới của <b>${e(u.username)}</b>:`, r.tempPassword, 'Mật khẩu này chỉ hiện một lần.');
+      return showSecret('Đã cấp lại mật khẩu', `Mật khẩu tạm mới của <b>${e(u.username)}</b>:`, r.tempPassword, `Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
     }
     if (act === 'logout') {
       if (!await Dlg.confirm(`Đăng xuất "${u.username}" khỏi mọi thiết bị?`)) return;
@@ -488,7 +496,7 @@ window.PageInit = api => {
       ['Chứng thư số', c.cts], ['Nhiệm vụ', c.tasks]].map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${e(v)}</div></div>`).join('');
     const up = s.uptime, upText = `${Math.floor(up / 86400)} ngày ${Math.floor(up % 86400 / 3600)} giờ ${Math.floor(up % 3600 / 60)} phút`;
     $('sysConfig').innerHTML = [['Địa chỉ', `${cf.host}:${cf.port}`], ['Thư mục dữ liệu', s.dataDir], ['Phiên đăng nhập', `tối đa ${cf.sessionMaxHours} giờ (đang thao tác thì gia hạn ${cf.sessionGraceMin} phút)`],
-      ['Tự đăng xuất', `sau ${cf.sessionIdleMin} phút không thao tác`], ['Chặn dò mật khẩu', `${cf.loginMaxFails} lần sai / ${cf.loginWindowMin} phút`], ['Mở khóa admin_key', cf.keyUnlockMin + ' phút'],
+      ['Tự đăng xuất', `sau ${cf.sessionIdleMin} phút không thao tác`], ['Chặn dò mật khẩu', `sai ${cf.loginMaxFails} lần → khóa ${cf.loginLockMin} phút, mỗi lần sai thêm khóa gấp đôi`], ['Mật khẩu tạm', `hết hạn sau ${cf.tempPasswordHours} giờ`], ['Mở khóa admin_key', cf.keyUnlockMin + ' phút'],
       ['Đồng bộ sheet', `mỗi ${cf.syncMinutes} phút (mỗi tài khoản một trang tính mang họ tên mình)`], ['Node.js', s.node], ['Hệ điều hành', s.platform], ['Đã chạy', upText]]
       .map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('');
     $('sysSync').textContent = 'Lần gần nhất: ' + (s.tasksSyncedAt ? Fmt.time(Date.parse(s.tasksSyncedAt)) : 'chưa đồng bộ');

@@ -3,13 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nhiệm vụ</title>
+  <title>Danh mục nhiệm vụ</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="tasks">
+<body data-page="fields">
 
   <aside class="app-sidebar">
     <div>
@@ -21,7 +27,7 @@
         <div class="sidebar-sep">Tổng hợp</div>
         <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
         <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
-        <a href="tasks.html" class="sidebar-link active"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
@@ -30,7 +36,7 @@
         <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
         <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
         <div class="sidebar-sep">Danh mục</div>
-        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="fields.html" class="sidebar-link active"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
         <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
       </nav>
     </div>
@@ -48,7 +54,7 @@
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
         </div>
-        <div class="title">NHIỆM VỤ – DANH SÁCH NHIỆM VỤ</div>
+        <div class="title">DANH MỤC NHIỆM VỤ</div>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -64,25 +70,18 @@
     </div>
     <main>
 
-      <section id="page-tasks" class="page active">
+      <section id="page-fields" class="page active">
         <div class="toolbar">
-          <input id="searchTask" type="search" placeholder="Tìm nhiệm vụ..." aria-label="Tìm nhiệm vụ" />
-          <select id="scopeDept" class="admin-only" aria-label="Lọc theo phòng"><option value="">Tất cả phòng</option></select>
-          <select id="scopePerson" class="lead-only" aria-label="Lọc theo người chủ trì"><option value="">Tất cả người dùng</option></select>
-          <select id="filterField" aria-label="Lọc danh mục nhiệm vụ"><option value="">Tất cả danh mục</option></select>
-          <select id="filterStatus" aria-label="Lọc trạng thái">
-            <option value="">Tất cả trạng thái</option>
-            <option>Mở</option><option>Hoàn thành</option><option>Trễ</option><option>Lên lịch</option><option>Thường xuyên</option>
-          </select>
-          <button type="button" id="taskTrashBtn" class="btn ghost" hidden><i class="fa-solid fa-trash-can-arrow-up"></i> Thùng rác</button>
-          <button type="button" id="taskAdd" class="btn" hidden><i class="fa-solid fa-plus"></i> Thêm nhiệm vụ</button>
+          <input id="catSearch" type="search" placeholder="Tìm theo mã, tên, mô tả hoặc lĩnh vực..." aria-label="Tìm danh mục nhiệm vụ" />
+          <button id="catAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm danh mục</button>
         </div>
-        <p class="note" id="taskNote"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ghi chú, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
-        <div class="table-wrap"><table id="taskTable">
-          <thead><tr><th class="stk-l1">TT</th><th class="stk-l2">ND Nhiệm vụ/VB chỉ đạo</th><th class="lead-only">Chủ trì</th><th>Ưu tiên</th><th>Danh mục</th><th>Căn cứ</th><th>Kết quả</th><th>Ghi chú</th><th class="c">Reject</th><th>Kết thúc</th><th>Ngày còn lại</th><th class="c">Trạng thái</th></tr></thead>
+        <p class="note"><i class="fa-solid fa-circle-info"></i> Danh mục dùng cho cột <b>Danh mục</b> ở trang Nhiệm vụ và bảng thống kê ở Tổng quan. Mỗi danh mục thuộc một <b>lĩnh vực</b>: bạn chỉ thấy và chọn được danh mục chung cùng danh mục thuộc lĩnh vực mình phụ trách.
+          Ai cũng thêm được danh mục (chọn lĩnh vực mình phụ trách); chỉ quản trị viên xóa được và tạo/sửa danh mục chung.</p>
+        <div class="table-wrap"><table id="catTable">
+          <thead><tr><th>STT</th><th>Mã danh mục</th><th>Tên danh mục</th><th>Lĩnh vực</th><th>Mô tả</th><th class="c">Số nhiệm vụ</th><th>Thao tác</th></tr></thead>
           <tbody></tbody></table></div>
-        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="taskTotal"></span><nav class="pager" id="taskPager" aria-label="Phân trang"></nav></div>
-        <dialog id="taskDialog"></dialog>
+        <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="catTotal"></span><nav class="pager" id="catPager" aria-label="Phân trang"></nav></div>
+        <dialog id="catDialog"></dialog>
       </section>
     </main>
 
@@ -102,6 +101,7 @@
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

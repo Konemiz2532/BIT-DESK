@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS login_log (
   reason   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_login_log_at ON login_log(at);
+CREATE INDEX IF NOT EXISTS idx_login_log_user ON login_log(username, at);   -- khóa tài khoản tăng dần (auth.js lockState)
 
 -- Nhật ký hoạt động: mở khóa admin_key, xuất biên bản, sửa mật khẩu thiết bị, thao tác quản trị tài khoản...
 CREATE TABLE IF NOT EXISTS audit_log (
