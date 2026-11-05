@@ -111,6 +111,7 @@ function qrText(text) {
     console.log(`\n(Khóa đã mã hóa bằng file ${twofa.KEY_FILE} — mất file này phải đăng ký lại.)`);
   } else if (cmd === 'token') {
     const u = find(name), file = rest[0]; if (!file) die('Thiếu đường dẫn file chứng thư (.crt / .cer)');
+    if (!auth.isAdmin(u)) die(`${u.username} không phải root / quản trị viên — token chỉ dùng để đăng nhập quản trị, không thêm.`); // tránh gõ nhầm tên
     const vgca = require('./vgca'), cert = vgca.readCert(require('fs').readFileSync(file)); if (!cert) die('Không đọc được chứng thư trong file ' + file);
     console.log(`Chứng thư: ${cert.subject.replace(/\n/g, ', ')}\nCấp bởi:   ${cert.issuer.replace(/\n/g, ', ')}\nSerial: ${cert.serialNumber} — hạn ${fmt(Date.parse(cert.validFrom))} → ${fmt(Date.parse(cert.validTo))}`);
     const chain = await vgca.chainOf(cert);
