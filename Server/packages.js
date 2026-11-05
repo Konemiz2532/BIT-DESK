@@ -4,8 +4,8 @@
 // Cả trang chỉ dành cho admin, lãnh đạo (phòng / đơn vị) và người phụ trách lĩnh vực trong cfg.PKG_DUTIES (Kế toán, Đấu thầu);
 // người có quyền xem tạm thời lĩnh vực đó chỉ xem.
 const auth = require('./auth'), cfg = require('./config-server'), { adb } = auth;
-const pkgOk = u => !!u && (u.role === 'admin' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.canSee(u, c)));
-const pkgWrite = u => !!u && (u.role === 'admin' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.hasDuty(u, c)));
+const pkgOk = u => !!u && (u.role === 'root' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.canSee(u, c)));
+const pkgWrite = u => !!u && (u.role === 'root' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.hasDuty(u, c)));
 
 const TEXT = ['name', 'project', 'category', 'method', 'mode', 'contract_type', 'funding', 'est_start', 'duration', 'owner', 'code',
   'plan_doc', 'result_doc', 'winner', 'contract_no', 'note'];
@@ -14,7 +14,7 @@ const MONEY = ['price', 'win_price', 'contract_value'];
 const BOOL = ['online', 'cancelled'];
 const MAX_MONEY = 1e15; // số nguyên an toàn (đồng)
 
-const isAdmin = u => u.role === 'admin';
+const isAdmin = u => u.role === 'root'; // quản trị hệ thống: mọi phòng (quản trị viên phòng: như lãnh đạo phòng — auth.isDeptLead)
 const seeAll = u => isAdmin(u) || u.role === 'unit_lead';
 const canView = (u, x) => seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id))));
 const canEdit = (u, x) => auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || (!!u.departmentId && x.department_id === u.departmentId));

@@ -234,7 +234,7 @@ async function handle(req, res, p, u, { readBody, send, card }) {
       if (msg.user_id === u.id) return ok(400, { error: 'Không báo cáo tin nhắn của chính mình.' });
       const reason = txt(d.reason, 300), who = adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(msg.user_id) || {};
       const where = c.kind === 'group' ? `nhóm "${c.title}"` : 'trò chuyện riêng';
-      const admins = adb.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all();
+      const admins = auth.adminsOver(adb.prepare('SELECT id, department_id FROM users WHERE id = ?').get(msg.user_id) || { id: -1, department_id: null }); // root + quản trị viên phòng của người bị báo cáo
       admins.forEach(a => notify(a.id, `${u.fullName} báo cáo tin nhắn của ${who.full_name || who.username || 'một người'} trong ${where}: "${snippet(msg)}"${reason ? '. Lý do: ' + reason : ''}`));
       auth.audit(u, 'chat_report', `Tin #${msg.id} của ${who.username || msg.user_id}${reason ? ': ' + reason : ''}`, req);
       return ok(200, { reported: admins.length });

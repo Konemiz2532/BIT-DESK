@@ -121,7 +121,7 @@ class Api {
     if (m && u && !u.some(x => x.name.toLowerCase() === m.toLowerCase())) u.push({ id: Math.max(0, ...u.map(a => a.id)) + 1, name: m });
   }
 
-  async syncTasks() { if (!CONFIG.DEMO) await this.req('POST', '/api/sync/tasks'); }
+  async syncTasks() { return CONFIG.DEMO ? null : this.req('POST', '/api/sync/tasks'); } // { tasks: số nhiệm vụ }
 
   /** Xuất biên bản: server điền file mẫu .docx rồi trả về, trình duyệt tải xuống.
    *  Thiết bị chưa có ngày bàn giao được tự điền ngày hôm nay vào DB. Trả về { name, filled }. */

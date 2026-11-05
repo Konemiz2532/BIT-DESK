@@ -251,7 +251,9 @@ class TaskTracker {
     const pcls = { 'Rất cao': 'red', 'Cao': 'orange', 'Thường': 'blue', 'Thấp': 'gray' }[t.priority] || 'gray';
     const pct = Math.round((t.progress || 0) * 100), left = Utils.remaining(t);
     const refs = String(t.basis || '').split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
-    const chips = [
+    // Điện thoại: bảng thẻ ẩn 3 cột sửa nhanh (Ưu tiên, Danh mục, Reject) → sửa ngay trong hộp chi tiết, tự lưu như ở bảng máy tính
+    const quick = Utils.isMobile() && t.editable;
+    const chips = quick ? '' : [
       t.priority ? `<span class="chip ${pcls}"><i class="fa-solid fa-fire"></i>Ưu tiên: ${num ? num + ' – ' : ''}${e(t.priority)}</span>` : '',
       t.field ? `<span class="chip blue"><i class="fa-solid fa-building-columns"></i>${e(t.field)}${f && f[1] ? ' – ' + e(f[1]) : ''}</span>` : '',
       `<span class="chip ${t.reject ? 'red' : 'gray'}">Reject: ${t.reject ? 'Có' : 'Không'}</span>`
@@ -266,7 +268,10 @@ class TaskTracker {
         <button type="button" class="dlg-x" data-close aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="dlg-scroll">
-        <div class="td-body"><p class="td-lbl">Nhiệm vụ / văn bản chỉ đạo</p><p class="td-title">${e(t.task)}</p><div class="td-chips">${chips}</div></div>
+        <div class="td-body"><p class="td-lbl">Nhiệm vụ / văn bản chỉ đạo</p><p class="td-title">${e(t.task)}</p>${chips ? `<div class="td-chips">${chips}</div>` : ''}</div>
+        ${quick ? `<div class="td-quick"><label>Ưu tiên${Utils.select('priority', t.priority, CONFIG.PRIORITIES)}</label>
+          <label>Danh mục${Utils.select('field', t.field, CONFIG.FIELDS.map(x => x[0]))}</label>
+          <label class="td-rej"><input type="checkbox" class="reject-cb"${t.reject ? ' checked' : ''}> Từ chối hồ sơ <small>(chọn là lưu ngay)</small></label></div>` : ''}
         <div class="td-prog"><div class="td-card">
           <div class="td-prow"><span>Nhập tiến độ${t.source === 'web' && t.editable ? ' <small>(kéo để sửa, tự lưu)</small>' : ''}</span><span class="td-pct">${pct}%</span></div>
           ${t.source === 'web' && t.editable // nhiệm vụ web: sửa tiến độ ngay tại đây (form thêm / sửa không có ô tiến độ)
@@ -296,6 +301,17 @@ class TaskTracker {
     const ed = d.querySelector('[data-edit]'), del = d.querySelector('[data-del]');
     if (ed) ed.onclick = () => this.openForm(t);
     if (del) del.onclick = () => this.remove(t);
+    const qk = d.querySelector('.td-quick');
+    if (qk) qk.addEventListener('change', async ev => {
+      const el = ev.target.closest('.cell-select, .reject-cb'); if (!el) return;
+      const data = el.classList.contains('reject-cb') ? { reject: el.checked } : { [el.dataset.field]: el.value };
+      try {
+        await this.api.updateTask(t.id, data); Object.assign(t, data); Utils.toast('Đã lưu');
+        if (!el.classList.contains('reject-cb'))   // vẽ lại ô chọn để đổi màu theo giá trị mới
+          el.outerHTML = Utils.select(el.dataset.field, el.value, el.dataset.field === 'priority' ? CONFIG.PRIORITIES : CONFIG.FIELDS.map(x => x[0]));
+        this.fillFieldFilter(); this.renderTasks();
+      } catch (err) { Dlg.alert('Không lưu được: ' + err.message); }
+    });
     const rg = d.querySelector('.td-range');
     if (rg) {
       rg.oninput = () => { d.querySelector('.td-pct').textContent = rg.value + '%'; rg.style.setProperty('--p', (rg.value - 50) * 2 + '%'); }; // thanh kéo 50–100%
@@ -347,8 +363,10 @@ class TaskTracker {
         <div class="wide att-box" data-slot="result"></div>
         <label class="wide">Ghi chú<textarea name="note" rows="2" maxlength="5000">${e(t ? t.note : '')}</textarea></label>
         <div class="wide att-box" data-slot="note"></div>
-        <label class="chk-line"><input type="checkbox" name="done"${t && t.done ? ' checked' : ''}> Đã hoàn thành (Done)</label>
-        <label class="chk-line"><input type="checkbox" name="reject"${t && t.reject ? ' checked' : ''}> Reject (từ chối hồ sơ)</label>
+        <div class="wide st-toggles">
+          <label class="st-toggle done"><input type="checkbox" name="done"${t && t.done ? ' checked' : ''}><i class="fa-solid fa-circle-check"></i><span>Đã hoàn thành</span></label>
+          <label class="st-toggle reject"><input type="checkbox" name="reject"${t && t.reject ? ' checked' : ''}><i class="fa-solid fa-ban"></i><span>Từ chối hồ sơ</span></label>
+        </div>
       </div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Không có ngày kết thúc = nhiệm vụ thường xuyên. Ngày bắt đầu sau hôm nay = lên lịch. File đính kèm: Word, Excel, PDF, zip, ảnh; tối đa 20 MB mỗi file, 10 file mỗi mục.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${t ? 'Lưu' : 'Thêm nhiệm vụ'}</button></div></form>`;
@@ -457,7 +475,8 @@ class TaskTracker {
   bindTasks() {
     if (this.bound) return; this.bound = true;
     document.querySelector('#taskTable tbody').addEventListener('click', ev => {
-      const b = ev.target.closest('[data-act="detail"]') || (Utils.isMobile() && ev.target.closest('td.col-task')); if (!b) return; // điện thoại: bấm tên = xem chi tiết
+      // Bấm ô Trạng thái hoặc tên nhiệm vụ = xem chi tiết (máy tính: trừ khi đang bôi đen chữ trong ô tên để sao chép)
+      const b = ev.target.closest('[data-act="detail"]') || (ev.target.closest('td.col-task') && !String(getSelection()).trim() ? ev.target : null); if (!b) return;
       this.openDetail(this.tasks.find(x => x.id === +b.closest('tr').dataset.id));
     });
     document.querySelector('#taskTable tbody').addEventListener('change', async ev => {

@@ -2,7 +2,7 @@
 -- Thời điểm dùng để tính toán (phiên, khóa đăng nhập) lưu dạng số mili-giây (epoch ms).
 
 -- Tài khoản. Mật khẩu KHÔNG lưu thẳng: chỉ lưu băm scrypt (kèm salt riêng) dạng "scrypt$N$r$p$salt$hash".
--- role: admin = quản trị viên (toàn quyền + trang Quản trị) | unit_lead = lãnh đạo Sở | dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm)
+-- role: root = quản trị hệ thống (đúng một, toàn quyền) | admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, mỗi phòng tối đa một, chỉ trong phòng mình) | unit_lead = lãnh đạo Sở | dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm)
 --       | sub_lead = lãnh đạo phòng sự nghiệp (phòng của đơn vị trực thuộc) | specialist = chuyên viên.
 --       Hiện tại 3 quyền ngoài admin như nhau: xem + thêm/sửa/xóa, không có quyền quản trị. Chức năng theo lĩnh vực phụ trách: bảng duties / user_duties.
 CREATE TABLE IF NOT EXISTS users (
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   email                TEXT UNIQUE COLLATE NOCASE,            -- có thể để trống (NULL); đăng nhập được bằng tên đăng nhập hoặc email
   full_name            TEXT NOT NULL DEFAULT '',
   password_hash        TEXT NOT NULL,
-  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead')),
+  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead')),
   active               INTEGER NOT NULL DEFAULT 1,            -- 0 = vô hiệu hóa (không đăng nhập được, phiên đang mở mất hiệu lực)
   must_change_password INTEGER NOT NULL DEFAULT 0,            -- 1 = bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp
   password_changed_at  INTEGER,
@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS users (
 -- avatar (ảnh đại diện dạng data:image/...;base64, đã thu nhỏ ở trình duyệt),
 -- admin_key_hash (SHA-256 của admin_key — khóa ngẫu nhiên quản trị viên cấp cho từng tài khoản để xem/sửa mật khẩu thiết bị, xuất biên bản),
 -- admin_key_at, admin_key_by (ai cấp), admin_key_used_at. Bảng sessions có thêm unlock_until: phiên đã nhập đúng admin_key đến thời điểm này.
+-- Xác thực 2 lớp (quản trị viên, Lần 71): totp_secret (khóa Google Authenticator, đã mã hóa — twofa.js), totp_at (lúc đăng ký), totp_last (bước thời gian
+-- của mã đúng gần nhất, chống dùng lại), totp_backup (JSON băm SHA-256 các mã dự phòng còn lại). sessions.tier: 'pw' (mật khẩu — người không phải admin),
+-- 'otp' (mật khẩu + mã Google Authenticator: quyền hạn chế, tier.js), 'token' (mật khẩu + token VGCA: toàn quyền). audit_log.tier: hạng phiên lúc thao tác.
 
 -- Phiên đăng nhập. Trình duyệt giữ mã ngẫu nhiên trong cookie HttpOnly; ở đây chỉ lưu băm SHA-256 của mã đó.
 CREATE TABLE IF NOT EXISTS sessions (
@@ -37,6 +40,36 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_agent TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- Token VGCA được phép đăng nhập TOÀN QUYỀN (danh sách trắng, Lần 76): mỗi tài khoản nhiều token (nên ≥ 2 phòng mất / hỏng). cert = chứng thư base64 DER,
+-- fp = vân tay SHA-256 (đối chiếu khi đăng nhập), valid_to = hết hạn (ms). Thêm: Quản trị → Token (file chứng thư / token đang cắm) hoặc node users.js token
+CREATE TABLE IF NOT EXISTS user_tokens (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cert         TEXT NOT NULL,
+  fp           TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  serial       TEXT NOT NULL,
+  issuer       TEXT NOT NULL DEFAULT '',
+  valid_from   INTEGER NOT NULL,
+  valid_to     INTEGER NOT NULL,
+  added_at     INTEGER NOT NULL,
+  added_by     TEXT,
+  via          TEXT,                 -- 'file' (nhập file chứng thư) | 'sign' (ký bằng token đang cắm) | 'cli' (lệnh trên máy chủ)
+  last_used_at INTEGER,
+  UNIQUE (user_id, fp)
+);
+
+-- Đăng nhập dở (quản trị viên): đã đúng mật khẩu, chờ bước 2 (mã OTP / token). Cookie HttpOnly riêng giữ mã ngẫu nhiên, ở đây lưu băm; sống vài phút
+CREATE TABLE IF NOT EXISTS login_pending (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  ip         TEXT
+);
 
 -- Nhật ký đăng nhập: vừa để tra cứu, vừa để chặn dò mật khẩu. ok: 1 = thành công, 0 = thất bại, -1 = bị chặn do thử quá nhiều
 CREATE TABLE IF NOT EXISTS login_log (

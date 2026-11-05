@@ -61,6 +61,18 @@ module.exports = {
   // Mật khẩu thiết bị: mặc định hiện ******. Muốn xem/sửa mật khẩu, xuất biên bản, import phải nhập admin_key (admin cấp riêng cho từng tài khoản ở trang Quản trị).
   // Key của tài khoản thường cố định (dùng lại được đến khi bị cấp lại/thu hồi); key của tài khoản admin chỉ dùng được MỘT lần.
   KEY_UNLOCK_MIN: 15,         // nhập đúng admin_key → phiên đó được mở khóa trong số phút này
+  // Xác thực 2 lớp cho quản trị viên (Lần 71): mật khẩu rồi mã Google Authenticator (phiên hạn chế, tier.js) hoặc token VGCA (toàn quyền).
+  // Đăng ký / gỡ trên máy chủ: node users.js totp <tên> | node users.js 2fa-off <tên>
+  TWOFA_KEY_FILE: process.env.TWOFA_KEY_FILE || path.join(__dirname, '..', 'Host config', '2fa.key'),   // khóa mã hóa khóa TOTP (twofa.js), ngoài Data/ và ngoài git
+  TWOFA_ISSUER: 'QLCV Ninh Binh',   // tên hiện trong Google Authenticator
+  TWOFA_PENDING_MIN: 5,       // đúng mật khẩu → có bấy nhiêu phút để nhập mã bước 2
+  TWOFA_MAX_TRIES: 5,
+  TOKEN_WATCH_HOURS: 6,       // tokenwatch.js: mỗi bấy nhiêu giờ kiểm thu hồi (CRL) + nhắc hạn token (CRL của Ban Cơ yếu cập nhật 2 ngày / lần, tải lại khi tới hạn)
+  TOKEN_CRL_STALE_DAYS: 3,    // không tải được CRL quá bấy nhiêu ngày → báo quản trị viên (đăng nhập bằng token vẫn cho, không khóa admin ngoài)
+  // CA gốc được tin cho token VGCA: vân tay SHA-256 của "RootCA chuyên dùng Chính phủ G2" (Ban Cơ yếu Chính phủ, hạn 2048) — đối chiếu 05/11/2026 giữa
+  // http://ca.gov.vn/pki/pub/crt/rootcag2.crt và kho chứng thư gốc của Windows trên máy chủ (bộ cài VGCA). Chuỗi tin cậy phải kết thúc ĐÚNG ở CA gốc này
+  // (không thì chứng thư tự ký bất kỳ cũng thành "gốc"). Thử nghiệm: biến môi trường TOKEN_ROOTS (thêm, cách nhau dấu phẩy)
+  TOKEN_ROOTS: ['F04BA4B459A7C9A1B971AD9B1CB833E695A80C79AEA63B174B66A70EDFE2FDB8', ...String(process.env.TOKEN_ROOTS || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)],         // sai mã bước 2 bấy nhiêu lần trong một lượt → phải nhập lại mật khẩu (còn khóa tăng dần theo tài khoản như mật khẩu)
   REQUEST_HOURS: [4, 24, 72, 168], // các mốc thời hạn khi xin quyền xem tạm thời một lĩnh vực (giờ)
   // Chức vụ nạp lần đầu nếu bảng positions còn trống: [tên, dùng ở cấp Sở], theo thứ tự trên → dưới. Sau đó quản lý ở trang Quản trị → Chức vụ (tick phòng).
   POSITION_SEED: [['Giám đốc', 1], ['Phó Giám đốc', 1], ['Chánh Văn phòng', 0], ['Chi cục trưởng', 0], ['Trưởng phòng', 0], ['Phó Chánh Văn phòng', 0],

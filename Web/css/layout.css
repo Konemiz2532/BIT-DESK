@@ -107,6 +107,7 @@ th.stk-l1, th.stk-l2, th.stk-r { background: #eef1f6; z-index: 2; }
 tbody tr:hover td.stk-l1, tbody tr:hover td.stk-l2, tbody tr:hover td.stk-r { background: #f9fbff; }
 
 #taskTable { min-width: 1750px; } #taskTable .col-task { min-width: 320px; width: 320px; }
+#taskTable tbody td.col-task { cursor: pointer; } #taskTable tbody td.col-task:hover { color: #2563eb; }   /* bấm tên nhiệm vụ = xem chi tiết (Lần 69) */
 #taskTable td { vertical-align: top; } #taskTable td:nth-child(n+6) { min-width: 90px; }
 #taskTable tr.web-owned td { background: #fffbea; }
 .yes { color: #27ae60; font-weight: 700; } td.c, th.c { text-align: center; }
@@ -335,9 +336,10 @@ dialog.key-dlg h3 i { margin-right: 6px; } dialog.key-dlg .hint { font-size: 12.
 .pw-head.duty { cursor: default; } .pw-head.duty:hover { background: none; color: inherit; }
 
 /* Chức năng theo lĩnh vực: mặc định ẩn, hiện khi tài khoản là admin hoặc phụ trách lĩnh vực đó (account.js gắn lớp duty-<mã> lên body) */
-body:not([data-role="admin"]):not(.duty-cts) [data-duty="cts"] { display: none !important; }
+body:not(.is-root):not(.duty-cts) [data-duty="cts"] { display: none !important; }   /* is-root / is-admin: account.js (root = quản trị hệ thống; is-admin = root hoặc quản trị viên phòng) */
 body:not(.duty-pkg) [data-duty="pkg"] { display: none !important; }   /* Gói thầu: admin, lãnh đạo, lĩnh vực Kế toán / Đấu thầu (account.js gắn lớp duty-pkg) */
-body:not([data-role="admin"]) .admin-only { display: none !important; }
+body:not(.is-admin) .admin-only { display: none !important; }
+body:not(.is-root) .root-only { display: none !important; }
 .field-pick { max-height: 300px; overflow: auto; } .field-pick .chk { min-width: 220px; }
 .duty-pick legend a { font-size: 11.5px; color: #2563eb; text-decoration: none; margin-left: 6px; } .duty-pick legend a:hover { text-decoration: underline; }
 
@@ -352,7 +354,7 @@ body:not([data-role="admin"]) .admin-only { display: none !important; }
 .owner-tag { display: block; margin-top: 3px; font-size: 11px; color: #3c78d8; font-weight: 600; }
 .cell-select:disabled, .reject-cb:disabled { cursor: not-allowed; opacity: .75; }
 /* Chỉ admin + lãnh đạo (xem nhiệm vụ của nhiều người): cột Chủ trì, lọc theo người, thống kê theo người chủ trì */
-body:not([data-role="admin"]):not([data-role="dept_lead"]):not([data-role="unit_lead"]):not([data-role="sub_lead"]) .lead-only { display: none !important; }
+body:not(.is-admin):not([data-role="dept_lead"]):not([data-role="unit_lead"]):not([data-role="sub_lead"]) .lead-only { display: none !important; }
 .owner-cell { white-space: nowrap; font-weight: 600; color: #3c78d8; }
 
 /* ===== Điện thoại: logo + tên ở trên, menu thành thanh biểu tượng dưới đáy ===== */
@@ -944,7 +946,7 @@ dialog.task-trash { width: min(900px, 95vw); }
 
 /* Thanh trên cùng: ngày cập nhật + nút làm mới (yêu cầu server đồng bộ Google Sheet) chỉ dành cho admin — ẩn cả lúc chưa biết quyền.
    Người khác thấy nút "Thêm nhiệm vụ" (nếu phòng nhập nhiệm vụ trên web) */
-body:not([data-role="admin"]) .app-header .updated, body:not([data-role="admin"]) #btnRefresh { display: none !important; }
+body:not(.is-admin) .app-header .updated, body:not(.is-admin) #btnRefresh { display: none !important; }
 .app-header .hdr-add { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; background: #fff2; border: 1px solid #fff4;
   color: #fff; font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .app-header .hdr-add:hover { background: #fff3; }
@@ -1054,7 +1056,8 @@ a.att-file:hover { border-color: #93c5fd; background: #eff6ff; }
     padding: calc(6px + env(safe-area-inset-top)) 10px 6px; box-shadow: 0 1px 0 #1e293b; }
   .app-sidebar .brand { gap: 8px; } .app-sidebar .brand h1 { display: none; }
   .app-sidebar .brand-logo { width: 30px; height: 30px; }
-  .app-sidebar .brand .m-title.m-only { display: block; min-width: 0; font-size: 16.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .1px; }
+  .app-sidebar .brand .m-title.m-only { display: block; min-width: 0; font-size: 15.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .3px;
+    text-transform: uppercase; }   /* tên trang viết HOA (Lần 66): chữ nhỏ hơn 1px cho tên dài vẫn vừa (dài quá thì "…") */
   .app-sidebar nav { display: none !important; }                 /* menu cũ → thay bằng .m-tabbar */
   .topbar .app-header { display: none; }                         /* tên trang đã lên thanh trên; ngày cập nhật / làm mới: dữ liệu tự làm mới */
   .app-footer { display: none; }
@@ -1217,11 +1220,93 @@ a.att-file:hover { border-color: #93c5fd; background: #eff6ff; }
 /* ===== Điện thoại (Lần 61): chữ chỉ có trên máy tính (.m-hide); nút tròn "Thêm nhiệm vụ" trôi nổi (account.js addTaskButton) ===== */
 @media (max-width: 860px) {
   .m-hide { display: none !important; }
-  .m-fab.m-only { display: flex; position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 44; width: 54px; height: 54px;
-    align-items: center; justify-content: center; border-radius: 50%; background: #2563eb; color: #fff; font-size: 22px; text-decoration: none;
-    box-shadow: 0 4px 14px rgba(37,99,235,.42), 0 2px 4px rgba(15,23,42,.18); -webkit-tap-highlight-color: transparent; }
-  .m-fab.m-only:active { transform: scale(.94); background: #1d4ed8; }
-  html.m-app .m-fab.m-only { bottom: 90px; }                       /* trên thanh dưới cao hơn của app (Lần 49) */
-  body:has(.m-fab) .to-top { bottom: calc(138px + env(safe-area-inset-bottom)); }   /* nút lên đầu trang: trên nút cộng */
-  html.m-app body:has(.m-fab) .to-top { bottom: 156px; }
+  /* Nút cộng trôi nổi (mobile.js fab, Lần 65 — kiểu NinhbinhWork): bấm bung 2 nút viên thuốc phía trên, dấu cộng xoay thành X trên nền trắng */
+  .m-fab-wrap.m-only { display: block; position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 48; }
+  html.m-app .m-fab-wrap.m-only { bottom: 90px; }                  /* trên thanh dưới cao hơn của app (Lần 49) */
+  .m-fab { position: relative; z-index: 2; display: flex; width: 56px; height: 56px; align-items: center; justify-content: center; border: 0; border-radius: 50%;
+    background: #1d4ed8; color: #fff; font-size: 24px; cursor: pointer; box-shadow: 0 6px 16px rgba(29,78,216,.4), 0 2px 4px rgba(15,23,42,.18);
+    transition: background .2s, color .2s; -webkit-tap-highlight-color: transparent; }
+  .m-fab i { transition: transform .22s ease; }
+  .m-fab:active { transform: scale(.94); }
+  .m-fab-wrap.open .m-fab { background: #fff; color: #0f172a; box-shadow: 0 6px 18px rgba(15,23,42,.22); }
+  .m-fab-wrap.open .m-fab i { transform: rotate(45deg); }         /* dấu cộng → X */
+  .m-fab-scrim { position: fixed; inset: 0; z-index: 0; display: none; background: rgba(15,23,42,.18); }
+  .m-fab-wrap.open .m-fab-scrim { display: block; }
+  .m-fab-menu { position: absolute; right: 0; bottom: 70px; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; }
+  .m-fab-act { display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px 13px 18px; border-radius: 999px; color: #fff; font-size: 15.5px; font-weight: 700;
+    text-decoration: none; white-space: nowrap; box-shadow: 0 6px 16px rgba(15,23,42,.22); opacity: 0; transform: translateY(14px) scale(.92);
+    transition: opacity .18s, transform .22s cubic-bezier(.2,.9,.3,1.2); -webkit-tap-highlight-color: transparent; }
+  .m-fab-act[hidden] { display: none; }
+  .m-fab-act i { display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 7px; background: #fff; font-size: 14px; }
+  .m-fab-act.task { background: #22a35a; } .m-fab-act.task i { color: #22a35a; }
+  .m-fab-act.msg { background: #f59e0b; } .m-fab-act.msg i { color: #f59e0b; }
+  .m-fab-wrap.open .m-fab-menu { pointer-events: auto; }
+  .m-fab-wrap.open .m-fab-act { opacity: 1; transform: none; }
+  .m-fab-wrap.open .m-fab-act.msg { transition-delay: 0s; } .m-fab-wrap.open .m-fab-act.task { transition-delay: .05s; }   /* bung từ dưới lên */
+  body:has(.m-fab-wrap) .to-top { bottom: calc(140px + env(safe-area-inset-bottom)); }   /* nút lên đầu trang: trên nút cộng */
+  html.m-app body:has(.m-fab-wrap) .to-top { bottom: 158px; }
+  /* Đang bung 2 nút: nút lên đầu trang bị đẩy lên trên nút "Thêm nhiệm vụ" (menu: 70px trên đáy nút cộng + 2 viên 52px + khe 12px ≈ 186px) */
+  body:has(.m-fab-wrap) .to-top { transition: bottom .22s ease; }
+  body:has(.m-fab-wrap.open) .to-top { bottom: calc(268px + env(safe-area-inset-bottom)); }
+  html.m-app body:has(.m-fab-wrap.open) .to-top { bottom: 286px; }
+  /* Thanh dưới: vạch màu phía trên nút đang chọn */
+  .m-tab { position: relative; }
+  .m-tab.on::before { content: ""; position: absolute; top: 0; left: 26%; right: 26%; height: 3px; border-radius: 0 0 3px 3px; background: #2563eb; }
 }
+
+/* Hộp chi tiết nhiệm vụ trên điện thoại (Lần 68): sửa nhanh Ưu tiên / Danh mục / Reject (bảng thẻ không có 3 cột này) */
+.td-quick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; padding: 4px 24px 8px; }
+.td-quick label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #64748b; }
+.td-quick .cell-select { width: 100%; min-height: 38px; font-size: 14px; }
+.td-quick label.td-rej { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: #0f172a; }
+.td-quick .td-rej input { width: 18px; height: 18px; } .td-quick .td-rej small { color: #94a3b8; font-size: 12px; }
+@media (max-width: 860px) { .td-quick { padding: 4px 16px 8px; } }
+
+/* Form thêm / sửa nhiệm vụ (Lần 70): "Đã hoàn thành" / "Từ chối hồ sơ" thành 2 ô bấm lớn (ô tích ẩn, cả ô là nút bật / tắt):
+   tắt = viền xám, biểu tượng nhạt; bật = nền + viền màu (xanh lá / đỏ), dấu tích ở góc phải */
+.st-toggles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 2px; }
+.form-grid label.st-toggle { position: relative; flex-direction: row; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid #dfe4ea; border-radius: 10px;
+  background: #fff; color: #334155; font-size: 14px; font-weight: 600; cursor: pointer; user-select: none; transition: background .15s, border-color .15s, color .15s; }
+.st-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.st-toggle > i { font-size: 20px; color: #cbd5e1; transition: color .15s; }
+.st-toggle::after { content: ""; margin-left: auto; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1.5px solid #cbd5e1;
+  border-radius: 6px; color: #fff; font: 900 11px "Font Awesome 6 Free"; }
+.form-grid label.st-toggle:hover { border-color: #94a3b8; }
+.st-toggle:has(input:focus-visible) { outline: 2px solid #2563eb; outline-offset: 2px; }
+.form-grid label.st-toggle.done:has(input:checked) { border-color: #22a35a; background: #eafaf1; color: #166534; }
+.st-toggle.done:has(input:checked) > i { color: #22a35a; }
+.st-toggle.done:has(input:checked)::after { content: "\f00c"; background: #22a35a; border-color: #22a35a; }
+.form-grid label.st-toggle.reject:has(input:checked) { border-color: #dc2626; background: #fdecea; color: #991b1b; }
+.st-toggle.reject:has(input:checked) > i { color: #dc2626; }
+.st-toggle.reject:has(input:checked)::after { content: "\f00c"; background: #dc2626; border-color: #dc2626; }
+@media (max-width: 860px) {   /* điện thoại: 2 ô hẹp → thu khoảng cách cho chữ vừa một dòng */
+  .form-grid label.st-toggle { gap: 7px; padding: 11px 10px; font-size: 13.5px; white-space: nowrap; }
+  .st-toggle > i { font-size: 17px; }
+}
+
+/* ===== Xác thực 2 lớp (Lần 71): quản trị viên đăng nhập bằng mã OTP = quyền hạn chế (server chặn thật — Server/tier.js; ở đây chỉ ẩn nút cho đỡ bấm nhầm) ===== */
+body.tier-otp .need-full,
+body.tier-otp #btnImport,
+body.tier-otp #uTable .row-actions,
+body.tier-otp :is([data-dact], [data-oact]),
+body.tier-otp [data-pact]:not([data-pact="add"]) { display: none !important; }
+.tier-badge { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.acc-info .tier-badge { display: inline-flex; margin-top: 5px; font-size: 11px; }
+/* Đăng nhập 2 lớp — trang Thông tin tài khoản (Lần 74) */
+.tfa-tier { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13.5px; }
+dialog.tfa-dlg .tfa-qr { display: flex; justify-content: center; margin: 4px 0 10px; }
+dialog.tfa-dlg .tfa-qr svg { width: 220px; height: 220px; background: #fff; }
+dialog.tfa-dlg .tfa-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 14px; }
+dialog.tfa-dlg .tfa-codes code { font: 600 15px/1.6 Consolas, monospace; text-align: center; background: #f1f5f9; border-radius: 6px; padding: 4px 0; letter-spacing: .06em; }
+/* Quản trị → Token (Lần 76) */
+#tTable [data-tok-del] { white-space: nowrap; }
+@media (max-width: 860px) {
+  [data-pane="tokens"] .toolbar { flex-wrap: wrap; }
+  [data-pane="tokens"] .toolbar #tokUser { flex: 1 1 100%; }
+  [data-pane="tokens"] .toolbar .btn { flex: 1 1 0; justify-content: center; }
+  [data-pane="tokens"] .toolbar > span { display: none; }
+}
+/* Nút làm mới / đồng bộ đang chạy (Utils.busy, Lần 78) + thông báo lỗi nền đỏ */
+.toast.err { background: #c0392b; }
+.app-header .upd-busy { font-style: italic; }
+#btnRefresh.is-busy { cursor: wait; opacity: 1; }

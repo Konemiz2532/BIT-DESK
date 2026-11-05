@@ -29,6 +29,7 @@
     <h2>ĐĂNG NHẬP HỆ THỐNG</h2>
     <p class="sub">Quản lý công việc – Chuyển đổi số Ninh Bình</p>
 
+    <div id="step1">
     <div class="field">
       <label for="user">Tên đăng nhập</label>
       <input id="user" type="text" placeholder="Nhập tên đăng nhập hoặc email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" autofocus>
@@ -47,14 +48,36 @@
       <label><input type="checkbox" id="remember"> Ghi nhớ đăng nhập</label>
       <a href="#" id="forgot">Quên mật khẩu?</a>
     </div>
+    </div>
+
+    <!-- Bước 2 (quản trị viên): token VGCA (máy có phần mềm ký số → toàn quyền) hoặc mã Google Authenticator / mã dự phòng (quyền hạn chế) -->
+    <div id="step2" hidden>
+      <div id="tokPane" hidden>
+        <p class="step2-note">Cắm <b>token</b> vào máy, bấm <b>Đăng nhập bằng token</b> rồi chọn chứng thư / nhập <b>PIN</b> trên hộp thoại của phần mềm ký số.</p>
+        <p class="step2-hint" id="tokState"></p>
+      </div>
+      <div id="otpPane">
+      <p class="step2-note">Mở ứng dụng <b>Google Authenticator</b> trên điện thoại và nhập mã 6 số của <b id="step2User"></b>.</p>
+      <div class="field">
+        <label for="otp">Mã xác thực</label>
+        <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 chữ số" maxlength="9" spellcheck="false" autocapitalize="characters">
+        <svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg>
+      </div>
+      <p class="step2-hint">Mất điện thoại? Nhập một <b>mã dự phòng</b> (dạng XXXX-XXXX). Đăng nhập bằng mã chỉ có <b>quyền hạn chế</b>.</p>
+      </div>
+      <div class="step2-switch"><a href="#" id="toOtp" hidden>Đăng nhập bằng mã OTP (quyền hạn chế)</a><a href="#" id="toTok" hidden>Đăng nhập bằng token (toàn quyền)</a></div>
+    </div>
 
     <button class="btn" type="submit" id="submit">Đăng nhập</button>
     <div class="msg" id="msg" role="alert"></div>
+    <div class="row step2-back" id="step2Back" hidden><a href="#" id="back">&larr; Quay lại nhập mật khẩu</a></div>
   </form>
 </main>
-<div class="foot">© 2026 Chuyển đổi số Ninh Bình • Phiên bản v1.0</div>
+<div class="foot" id="foot">© 2026 Bản quyền thuộc về Konemiz2532</div>
 
 <script src="js/auth-bg.js"></script>
+<script src="js/config-web.js"></script>
+<script src="js/vgca.js"></script>
 <script src="js/login.js"></script>
 </body>
 </html>

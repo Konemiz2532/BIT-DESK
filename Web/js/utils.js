@@ -146,9 +146,20 @@ const Utils = {
   },
 
   /** Thông báo ngắn (xanh) ở giữa phía dưới, tự tắt sau vài giây */
-  toast(msg) {
-    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
-    setTimeout(() => t.remove(), 4500);
+  /** Thông báo nổi ở dưới màn hình. kind = 'err': nền đỏ (lỗi) */
+  toast(msg, kind) {
+    const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; document.body.appendChild(t);
+    setTimeout(() => t.remove(), kind === 'err' ? 7000 : 4500);
+  },
+  /** Nút đang chạy việc lâu (làm mới, đồng bộ, gửi…): khóa nút, biểu tượng xoay; text = đổi chữ trên nút trong lúc chạy.
+   *  Trả hàm trả nút về như cũ (gọi khi xong, kể cả lỗi) */
+  busy(btn, text) {
+    if (!btn) return () => {};
+    const html = btn.innerHTML;
+    btn.disabled = true; btn.classList.add('is-busy');
+    if (text) btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${text}`;
+    else { const i = btn.querySelector('i'); if (i) i.classList.add('fa-spin'); }
+    return () => { btn.disabled = false; btn.classList.remove('is-busy'); btn.innerHTML = html; };
   },
 
   showError(msg) {

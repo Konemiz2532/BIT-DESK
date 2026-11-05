@@ -1,6 +1,6 @@
 // server/auth.js — đăng nhập, phiên, đổi mật khẩu, phân quyền. Không cần thư viện ngoài (dùng crypto có sẵn của Node).
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), { promisify } = require('util');
-const cfg = require('./config-server'), open = require('./opendb');
+const cfg = require('./config-server'), open = require('./opendb'), twofa = require('./twofa'), vgca = require('./vgca');
 const scrypt = promisify(crypto.scrypt);
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
@@ -12,7 +12,15 @@ adb.exec(fs.readFileSync(path.join(__dirname, 'accounts.sql'), 'utf8'));
 const colsOf = t => adb.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['users', 'position', "TEXT NOT NULL DEFAULT ''"], ['users', 'department', "TEXT NOT NULL DEFAULT ''"],
   ['users', 'avatar', 'TEXT'], ['users', 'admin_key_hash', 'TEXT'], ['users', 'admin_key_at', 'INTEGER'], ['users', 'admin_key_by', 'TEXT'], ['users', 'admin_key_used_at', 'INTEGER'],
-  ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER']])
+  ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER'],
+  // Xác thực 2 lớp (Lần 71): khóa TOTP đã mã hóa, mã dự phòng, hạng phiên. Phiên admin cũ (chưa có hạng) bị sessionUser bỏ → phải đăng nhập lại qua bước 2
+  ['users', 'totp_secret', 'TEXT'], ['users', 'totp_at', 'INTEGER'], ['users', 'totp_last', 'INTEGER'], ['users', 'totp_backup', 'TEXT'],
+  ['sessions', 'tier', "TEXT NOT NULL DEFAULT 'pw'"], ['audit_log', 'tier', 'TEXT'],
+  // Token VGCA (Lần 74): chứng thư đã ghim (base64 DER) + vân tay SHA-256, tên, hạn; mã thử thách đang chờ ký của lượt đăng nhập dở
+  ['users', 'token_cert', 'TEXT'], ['users', 'token_fp', 'TEXT'], ['users', 'token_subject', 'TEXT'], ['users', 'token_until', 'INTEGER'], ['users', 'token_at', 'INTEGER'],
+  ['login_pending', 'challenge', 'TEXT'], ['sessions', 'token_id', 'INTEGER'],
+  // Lần 77 (tokenwatch.js): token bị thu hồi lúc nào (theo CRL), lần kiểm CRL gần nhất, mốc nhắc hạn đã báo (số ngày còn lại)
+  ['user_tokens', 'revoked_at', 'INTEGER'], ['user_tokens', 'crl_checked_at', 'INTEGER'], ['user_tokens', 'alert_days', 'INTEGER']])
   if (!colsOf(t).includes(c)) adb.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 // Thời điểm cấp mật khẩu tạm (hết hạn sau cfg.TEMP_PASSWORD_HOURS). Lần đầu thêm cột: mật khẩu tạm đang chờ tính từ lúc nâng cấp
 if (!colsOf('users').includes('temp_password_at')) {
@@ -73,10 +81,12 @@ if (!adb.prepare('SELECT COUNT(*) AS c FROM positions').get().c) {
   (cfg.POSITION_SEED || []).forEach(([n, so]) => ins.run(n, so ? 1 : 0, Date.now()));
   adb.prepare("SELECT DISTINCT trim(position) AS n FROM users WHERE trim(position) <> ''").all().forEach(r => ins.run(r.n, 0, Date.now()));
 }
+/** Chức vụ riêng của root (Lần 80): chỉ một tài khoản giữ → ẩn hoàn toàn khỏi danh sách chức vụ (tab Chức vụ, ô chọn), không ai khác chọn / sửa / xóa được */
+const SYS_POSITION = 'Quản trị hệ thống';
 /** Danh sách chức vụ theo thứ tự: [{ id, name, at_so, sort_order, department_ids: [] }]. Không cấp Sở và không phòng nào = dùng chung mọi nơi */
 function positionList() {
   const links = adb.prepare('SELECT position_id, department_id FROM position_departments').all();
-  return adb.prepare('SELECT * FROM positions ORDER BY sort_order, id').all()
+  return adb.prepare('SELECT * FROM positions WHERE name <> ? COLLATE NOCASE ORDER BY sort_order, id').all(SYS_POSITION)
     .map(x => ({ ...x, department_ids: links.filter(l => l.position_id === x.id).map(l => l.department_id) }));
 }
 /** Chức vụ có dùng được cho phòng depId (null = không thuộc phòng = cấp Sở) không. Không tìm thấy chức vụ → true (profileFields đã kiểm tra tên) */
@@ -88,11 +98,17 @@ function positionFits(name, depId) {
   return depId == null ? !!p.at_so : deps.includes(depId);
 }
 
-// Quyền: quản trị viên, lãnh đạo Sở (unit_lead), lãnh đạo phòng / đơn vị (dept_lead), lãnh đạo phòng sự nghiệp (sub_lead: phòng của đơn vị trực thuộc),
-// chuyên viên. Ngoài admin, mọi quyền đều được sửa (không quản trị); khác nhau ở phạm vi xem
-const ROLES = ['admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead'];
+// Quyền: quản trị hệ thống (root — đúng MỘT tài khoản, toàn quyền), quản trị viên phòng / đơn vị (admin — cán bộ kiêm quản trị, mỗi phòng / đơn vị tối đa một,
+// quyền như root nhưng chỉ trong phòng / đơn vị mình kể cả phòng con; không có Hệ thống, Token), lãnh đạo Sở (unit_lead), lãnh đạo phòng / đơn vị (dept_lead),
+// lãnh đạo phòng sự nghiệp (sub_lead: phòng của đơn vị trực thuộc), chuyên viên. Ngoài root / admin, mọi quyền đều được sửa (không quản trị); khác nhau ở phạm vi xem.
+// Lần 80: quyền admin cũ (toàn quyền) đổi tên thành root; không ai (kể cả root) tạo thêm root — chỉ CSDL mới tự tạo một root (ensureFirstAdmin)
+const ROLES = ['root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead'];
+const ADMINS = ['root', 'admin']; // có trang Quản trị + bắt buộc xác thực 2 lớp
+const isRoot = u => !!u && u.role === 'root';
+const isAdmin = u => !!u && ADMINS.includes(u.role);
 const DEPT_LEADS = ['dept_lead', 'sub_lead']; // lãnh đạo cấp phòng: xem nhiệm vụ / lĩnh vực của phòng mình (dept_lead ở đơn vị trực thuộc: cả phòng con)
-const isDeptLead = u => !!u && DEPT_LEADS.includes(u.role);
+// Quản trị viên phòng xem nhiệm vụ / gói thầu của phòng mình như lãnh đạo phòng (không vào danh sách người duyệt — DEPT_LEADS)
+const isDeptLead = u => !!u && (DEPT_LEADS.includes(u.role) || u.role === 'admin');
 // Ràng buộc CHECK của cột role thiếu quyền nào trong ROLES (CSDL cũ: editor / viewer; bản trước 8.18: chưa có sub_lead) → dựng lại bảng users,
 // quyền không còn dùng → chuyên viên. Giữ nguyên id, không mất phiên đăng nhập (tắt khóa ngoại trong lúc dựng)
 {
@@ -102,19 +118,37 @@ const isDeptLead = u => !!u && DEPT_LEADS.includes(u.role);
     const newSql = sql.replace(/^CREATE TABLE\s+"?users"?/i, 'CREATE TABLE users_new')
       .replace(/DEFAULT\s+'\w+'\s+CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, `DEFAULT 'specialist' CHECK (role IN (${inList}))`);
     if (newSql === sql || ROLES.some(r => !newSql.includes(`'${r}'`))) throw new Error('Không nâng cấp được bảng users (cấu trúc lạ)');
+    // Bản trước Lần 80 chưa có root: admin cũ (toàn quyền) → root, tên đăng nhập "admin" → "root", chức vụ "Quản trị hệ thống" (một lần, cùng giao dịch dựng bảng)
+    const toRoot = !sql.includes("'root'");
     adb.exec('PRAGMA foreign_keys = OFF');
     adb.exec('BEGIN');
     try {
       adb.exec(newSql);
-      adb.exec(`INSERT INTO users_new (${cols.join(', ')}) SELECT ${cols.map(c => c === 'role' ? `CASE WHEN role IN (${inList}) THEN role ELSE 'specialist' END` : c).join(', ')} FROM users`);
+      adb.exec(`INSERT INTO users_new (${cols.join(', ')}) SELECT ${cols.map(c => c === 'role' ? `CASE WHEN role = 'admin' AND ${toRoot ? 1 : 0} THEN 'root' WHEN role IN (${inList}) THEN role ELSE 'specialist' END` : c).join(', ')} FROM users`);
       adb.exec('DROP TABLE users');
       adb.exec('ALTER TABLE users_new RENAME TO users');
+      if (toRoot) {
+        const roots = adb.prepare("SELECT id, username FROM users WHERE role = 'root' ORDER BY id").all();
+        // chỉ được một root: nếu trước đây có nhiều admin, giữ root cho tài khoản tên "admin" (hoặc tài khoản tạo sớm nhất), còn lại về chuyên viên
+        const keep = roots.find(r => r.username.toLowerCase() === 'admin') || roots[0];
+        roots.filter(r => r !== keep).forEach(r => { adb.prepare("UPDATE users SET role = 'specialist' WHERE id = ?").run(r.id); log(`Chỉ một root: ${r.username} (admin cũ) chuyển về chuyên viên`); });
+        if (keep) {
+          const name = keep.username.toLowerCase() === 'admin' && !adb.prepare("SELECT 1 FROM users WHERE username = 'root'").get() ? 'root' : keep.username;
+          adb.prepare("INSERT OR IGNORE INTO positions (name, at_so, sort_order, created_at) VALUES ('Quản trị hệ thống', 1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?)").run(Date.now());
+          adb.prepare("UPDATE users SET username = ?, position = 'Quản trị hệ thống', department_id = NULL, updated_at = ? WHERE id = ?").run(name, Date.now(), keep.id); // cấp Sở, không thuộc phòng
+          log(`Quản trị hệ thống (root): ${keep.username}${name !== keep.username ? ' → ' + name : ''}`);
+        }
+      }
       adb.exec('COMMIT');
     } catch (e) { adb.exec('ROLLBACK'); throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
     log(`Đã nâng cấp danh sách quyền tài khoản: ${ROLES.join(', ')}`);
   }
 }
-const COOKIE = 'qlcv_sid';
+// Chặn ở mức CSDL: đúng một root; mỗi phòng / đơn vị tối đa một quản trị viên (dựng lại bảng users làm mất chỉ mục → tạo sau khối trên)
+adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_root ON users(role) WHERE role = 'root'");
+adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_dept_admin ON users(department_id) WHERE role = 'admin'");
+const COOKIE = 'qlcv_sid', PRE_COOKIE = 'qlcv_pre', PRE_PATH = '/api/auth/'; // PRE_COOKIE: đăng nhập dở của quản trị viên (chờ bước 2), chỉ gửi kèm /api/auth/*
+const TIERS = ['otp', 'token']; // hạng phiên quản trị viên hợp lệ (tier.js)
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 // ===== Mật khẩu: băm scrypt, mỗi mật khẩu một salt riêng =====
@@ -187,13 +221,14 @@ const ipOf = req => {
 /** IP có phân biệt được người dùng không: loopback / trống = mọi người đi qua proxy đều giống nhau → không dùng để khóa theo máy */
 const ipKnown = ip => !!ip && !LOOPBACK.test(ip);
 const isHttps = req => !!req.socket.encrypted || (fromProxy(req) && (req.headers['x-forwarded-proto'] === 'https' || cfg.PUBLIC_ORIGINS.includes('https://' + req.headers.host)));
-const getCookie = req => {
-  for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === COOKIE) return part.slice(i + 1).trim(); }
+const getCookie = (req, name = COOKIE) => {
+  for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim(); }
   return '';
 };
-function setCookie(req, res, value, maxAgeSec) {
-  const c = `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax` + (maxAgeSec != null ? `; Max-Age=${maxAgeSec}` : '') + (isHttps(req) ? '; Secure' : '');
-  res.setHeader('Set-Cookie', c);
+function setCookie(req, res, value, maxAgeSec, name = COOKIE, where = '/') {
+  const c = `${name}=${value}; Path=${where}; HttpOnly; SameSite=Lax` + (maxAgeSec != null ? `; Max-Age=${maxAgeSec}` : '') + (isHttps(req) ? '; Secure' : '');
+  const had = res.getHeader('Set-Cookie'); // đăng nhập bước 2: vừa xóa cookie đăng nhập dở vừa đặt cookie phiên
+  res.setHeader('Set-Cookie', had ? [].concat(had, c) : c);
 }
 // Chống CSRF: yêu cầu thay đổi dữ liệu phải có header tự đặt (trình duyệt không gửi chéo trang được) và Origin (nếu có) phải trùng máy chủ
 // hoặc là một địa chỉ công khai đã khai báo (cfg.PUBLIC_ORIGINS — proxy có thể đổi Host thành localhost)
@@ -209,6 +244,9 @@ function csrfOk(req) {
 // Tối đa SESSION_MAX_HOURS giờ kể từ lúc đăng nhập; có thao tác trong SESSION_GRACE_MIN phút cuối → gia hạn thêm SESSION_GRACE_MIN phút (một lần).
 // Không thao tác SESSION_IDLE_MIN phút → hết phiên. last_seen = lần thao tác gần nhất (xem isActive)
 const MAX_MS = cfg.SESSION_MAX_HOURS * 36e5, GRACE_MS = cfg.SESSION_GRACE_MIN * 6e4, IDLE_MS = cfg.SESSION_IDLE_MIN * 6e4;
+// Phiên quản trị viên (đã qua xác thực 2 lớp — hạng otp / token): KHÔNG giới hạn thời gian, không tự đăng xuất khi không thao tác (người dùng chốt Lần 72:
+// đã có nhiều lớp xác thực; phiên token đóng được phiên thiết bị khác; phiên OTP vốn bị hạn chế quyền). Chỉ kết thúc khi đăng xuất / bị đóng / đổi mật khẩu
+const FOREVER_MS = 10 * 365 * 864e5;
 /** Thời điểm hết phiên. hard = mốc tối đa; extended = đã được gia hạn (có thao tác trong khoảng gia hạn cuối) */
 function sessionEnd(created, lastSeen) {
   const hard = created + MAX_MS, extended = lastSeen >= hard - GRACE_MS;
@@ -217,12 +255,14 @@ function sessionEnd(created, lastSeen) {
 /** Yêu cầu do người dùng thao tác: mở trang / tải tệp của trang, hoặc API có header X-Activity (web gửi khi vừa bấm, gõ, cuộn).
  *  Tự làm mới dữ liệu định kỳ không có header này → không gia hạn phiên */
 const isActive = req => !String(req.url || '').startsWith('/api/') || req.headers['x-activity'] === '1';
-/** remember ("Ghi nhớ đăng nhập"): đóng trình duyệt mở lại vẫn còn đăng nhập; giới hạn phiên ở trên vẫn áp dụng */
-function createSession(user, req, res, remember) {
-  const token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
-  adb.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, remember, ip, user_agent) VALUES (?,?,?,?,?,?,?,?)')
-    .run(sha(token), user.id, now, now, sessionEnd(now, now).end, remember ? 1 : 0, ipOf(req), String(req.headers['user-agent'] || '').slice(0, 200));
-  setCookie(req, res, token, remember ? Math.ceil((MAX_MS + GRACE_MS) / 1000) : null); // không ghi nhớ: cookie phiên, đóng trình duyệt là mất
+/** remember ("Ghi nhớ đăng nhập"): đóng trình duyệt mở lại vẫn còn đăng nhập; giới hạn phiên ở trên vẫn áp dụng.
+ *  tier: 'pw' (chỉ mật khẩu — người không phải admin) | 'otp' | 'token' (quản trị viên, sau bước 2 — tier.js) */
+function createSession(user, req, res, remember, tier = 'pw', tokenId = null) {
+  const token = crypto.randomBytes(32).toString('base64url'), now = Date.now(), forever = TIERS.includes(tier);
+  adb.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, remember, ip, user_agent, tier, token_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(sha(token), user.id, now, now, forever ? now + FOREVER_MS : sessionEnd(now, now).end, remember || forever ? 1 : 0, ipOf(req), String(req.headers['user-agent'] || '').slice(0, 200), tier, tokenId);
+  // không ghi nhớ: cookie phiên, đóng trình duyệt là mất. Quản trị viên (đã qua 2 lớp): cookie giữ tối đa trình duyệt cho phép (400 ngày)
+  setCookie(req, res, token, forever ? 400 * 86400 : remember ? Math.ceil((MAX_MS + GRACE_MS) / 1000) : null);
 }
 /** Lĩnh vực phụ trách (duty) của một tài khoản: [{ id, code, name }] */
 const dutiesOf = id => adb.prepare('SELECT d.id, d.code, d.name FROM user_duties ud JOIN duties d ON d.id = ud.duty_id WHERE ud.user_id = ? ORDER BY d.code').all(id);
@@ -255,12 +295,12 @@ const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WH
 const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
-  passwordChangedAt: u.password_changed_at || null });
+  passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret });
 
 /** Lĩnh vực chỉ được XEM (ngoài lĩnh vực phụ trách): lãnh đạo phòng → mọi lĩnh vực thuộc phòng mình (phòng là đơn vị trực thuộc: cả các phòng con); lãnh đạo đơn vị → mọi lĩnh vực;
  *  quyền xem tạm thời đã được duyệt và còn hạn (bảng duty_requests). [{ id, code, name, via: 'lead' | 'grant', until }] */
 function viewDutiesOf(row, own) {
-  if (row.role === 'admin') return [];
+  if (isAdmin(row)) return []; // root: mọi lĩnh vực; quản trị viên phòng: mọi lĩnh vực của phòng đã tính là phụ trách (sessionUser)
   const mine = new Set(own.map(d => d.id)), out = new Map();
   const lead = row.role === 'unit_lead' ? adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all()
     : DEPT_LEADS.includes(row.role) && row.department_id ? (sub => adb.prepare(`SELECT id, code, name FROM duties WHERE department_id IN (${sub.map(() => '?').join(',')}) ORDER BY code`).all(...sub))(deptSubtree(row.department_id)) : [];
@@ -274,9 +314,20 @@ function viewDutiesOf(row, own) {
 /** Người dùng của yêu cầu hiện tại (hoặc null nếu chưa đăng nhập / phiên hết hạn / tài khoản bị khóa). Tự gia hạn phiên khi đang dùng. */
 function sessionUser(req, res) {
   const t = getCookie(req); if (!t) return null;
-  const row = adb.prepare(`SELECT s.id AS sid, s.created_at AS s_created, s.last_seen, s.expires_at, s.unlock_until, u.* FROM sessions s JOIN users u ON u.id = s.user_id
+  const row = adb.prepare(`SELECT s.id AS sid, s.created_at AS s_created, s.last_seen, s.expires_at, s.unlock_until, s.tier, s.token_id, u.* FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND u.active = 1`).get(sha(t));
   if (!row) return null;
+  // Quản trị viên phải qua bước 2: phiên chỉ-mật-khẩu (phiên cũ trước Lần 71, tài khoản vừa được nâng lên admin) → bỏ, đăng nhập lại
+  if (isAdmin(row) && !TIERS.includes(row.tier)) { adb.prepare('DELETE FROM sessions WHERE id = ?').run(row.sid); return null; }
+  if (TIERS.includes(row.tier)) { // phiên quản trị viên không giới hạn: chỉ ghi lần thao tác gần nhất (danh sách phiên)
+    if (!isAdmin(row)) { adb.prepare('DELETE FROM sessions WHERE id = ?').run(row.sid); return null; } // bị hạ quyền: phiên 2 lớp cũ hết hiệu lực
+    const now = Date.now();
+    if (isActive(req) && now - row.last_seen > 60e3) adb.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(now, row.sid);
+    const pu = publicUser(row);
+    // Quản trị viên phòng: phụ trách mọi lĩnh vực của phòng / đơn vị mình (kể cả phòng con) — sửa, mật khẩu thiết bị CTS... như root trong phạm vi đó
+    if (row.role === 'admin') { const have = new Set(pu.duties.map(d => d.id)); pu.duties = [...pu.duties, ...scopeDuties(row).filter(d => !have.has(d.id))].sort((a, b) => a.code.localeCompare(b.code)); }
+    return { ...pu, tier: row.tier, tokenId: row.token_id || null, viewDuties: [], unlockMs: 0, sid: row.sid, session: { unlimited: true }, scope: adminScope(row) };
+  }
   const now = Date.now(), cur = sessionEnd(row.s_created, row.last_seen);
   if (cur.end <= now) { adb.prepare('DELETE FROM sessions WHERE id = ?').run(row.sid); return null; }
   let seen = row.last_seen;
@@ -290,10 +341,16 @@ function sessionUser(req, res) {
   // Đã nhập đúng admin_key và còn hạn (cấp lại / thu hồi key → server đặt unlock_until = 0 cho mọi phiên của tài khoản đó)
   const unlockMs = row.unlock_until > now ? row.unlock_until - now : 0;
   const pu = publicUser(row);
-  return { ...pu, viewDuties: viewDutiesOf(row, pu.duties), unlockMs, sid: row.sid, session };
+  return { ...pu, tier: row.tier, viewDuties: viewDutiesOf(row, pu.duties), unlockMs, sid: row.sid, session };
 }
-const canWrite = u => !!u && ROLES.includes(u.role);   // hiện mọi quyền đều được sửa; chỉ admin có trang Quản trị
-const hasDuty = (u, code) => !!u && (u.role === 'admin' || u.duties.some(d => d.code.toLowerCase() === String(code).toLowerCase())); // dùng sau để ẩn/hiện chức năng
+const canWrite = u => !!u && ROLES.includes(u.role);   // hiện mọi quyền đều được sửa; chỉ root / admin có trang Quản trị
+const hasDuty = (u, code) => !!u && (isRoot(u) || u.duties.some(d => d.code.toLowerCase() === String(code).toLowerCase())); // quản trị viên phòng: u.duties gồm mọi lĩnh vực của phòng
+/** Phạm vi quản trị: root → null (toàn Sở); quản trị viên phòng → [id phòng / đơn vị và các phòng con]; người khác → [] */
+const adminScope = u => isRoot(u) ? null : u && u.role === 'admin' ? deptSubtree(u.department_id ?? u.departmentId) : [];
+/** Phòng depId có trong phạm vi quản trị của u không (root: mọi phòng kể cả "không thuộc phòng") */
+const inScope = (u, depId) => { const sc = adminScope(u); return sc === null || (depId != null && sc.includes(depId)); };
+/** Lĩnh vực thuộc phạm vi của quản trị viên phòng */
+const scopeDuties = row => { const sc = deptSubtree(row.department_id); return sc.length ? adb.prepare(`SELECT id, code, name FROM duties WHERE department_id IN (${sc.map(() => '?').join(',')}) ORDER BY code`).all(...sc) : []; };
 /** Được xem lĩnh vực: phụ trách (hasDuty) hoặc chỉ xem (lãnh đạo, quyền xem tạm thời — u.viewDuties). Sửa vẫn phải phụ trách */
 const canSee = (u, code) => hasDuty(u, code) || (!!u && (u.viewDuties || []).some(d => d.code.toLowerCase() === String(code).toLowerCase()));
 const isLead = u => !!u && (isDeptLead(u) || u.role === 'unit_lead');
@@ -301,8 +358,8 @@ const unlocked = u => !!u && u.unlockMs > 0;
 const KEY_REQUIRED = { error: 'Cần nhập admin_key để xem/sửa mật khẩu thiết bị, xuất biên bản hoặc import.', code: 'KEY_REQUIRED' };
 /** Ghi nhật ký hoạt động (trang Quản trị → Nhật ký hoạt động) */
 function audit(user, action, detail, req) {
-  adb.prepare('INSERT INTO audit_log (at, user_id, username, action, detail, ip) VALUES (?,?,?,?,?,?)')
-    .run(Date.now(), user ? user.id : null, user ? user.username : null, action, detail == null ? null : String(detail).slice(0, 500), req ? ipOf(req) : null);
+  adb.prepare('INSERT INTO audit_log (at, user_id, username, action, detail, ip, tier) VALUES (?,?,?,?,?,?,?)')
+    .run(Date.now(), user ? user.id : null, user ? user.username : null, action, detail == null ? null : String(detail).slice(0, 500), req ? ipOf(req) : null, user && user.tier || null);
 }
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const txt = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -317,10 +374,11 @@ function profileFields(d, selfId) {
     set.email = e || null;
   }
   if ('phone' in d) { set.phone = txt(d.phone, 30); if (set.phone && !/^[0-9+()\s.-]{6,30}$/.test(set.phone)) return { error: 'Số điện thoại không hợp lệ' }; }
-  if ('position' in d) {
+  const target = selfId ? adb.prepare('SELECT role, position FROM users WHERE id = ?').get(selfId) : null;
+  if ('position' in d && !(target && target.role === 'root')) { // root luôn giữ chức vụ "Quản trị hệ thống" (bỏ qua nếu gửi lên)
     const v = txt(d.position, 100), std = v && (adb.prepare('SELECT name FROM positions WHERE name = ?').get(v) || {}).name;
-    const cur = selfId ? (adb.prepare('SELECT position FROM users WHERE id = ?').get(selfId) || {}).position : '';
-    if (v && !std && v !== cur) return { error: 'Chức vụ không hợp lệ, hãy chọn trong danh sách' };
+    const cur = target ? target.position : '';
+    if (v && ((!std && v !== cur) || (std && std.toLowerCase() === SYS_POSITION.toLowerCase()))) return { error: 'Chức vụ không hợp lệ, hãy chọn trong danh sách' };
     set.position = std || v;
   }
   if ('department' in d) set.department = txt(d.department, 150);
@@ -330,7 +388,7 @@ const updateUser = (id, set) => {
   const ks = Object.keys(set); if (!ks.length) return;
   adb.prepare(`UPDATE users SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = @_t WHERE id = @_id`).run({ ...set, _t: Date.now(), _id: id });
 };
-const sessionList = where => adb.prepare(`SELECT s.id, s.user_id, u.username, u.full_name, s.created_at, s.last_seen, s.expires_at, s.remember, s.ip, s.user_agent, s.unlock_until
+const sessionList = where => adb.prepare(`SELECT s.id, s.user_id, u.username, u.full_name, s.created_at, s.last_seen, s.expires_at, s.remember, s.ip, s.user_agent, s.unlock_until, s.tier, s.token_id
   FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.expires_at > ? ${where ? 'AND ' + where : ''} ORDER BY s.last_seen DESC`);
 
 // ===== Chặn dò mật khẩu =====
@@ -371,9 +429,97 @@ function lockAlert(u, ip) {
   if (s.until <= Date.now() || s.until - s.last < cfg.LOGIN_ALERT_MIN * 60e3) return;
   const text = `Tài khoản ${u.full_name || u.username} (${u.username}) bị khóa đăng nhập đến ${new Date(s.until).toLocaleString('vi-VN')} sau ${s.fails} lần sai mật khẩu`
     + `${ipKnown(ip) ? ` (lần sai cuối từ IP ${ip})` : ''}. Nếu đúng là người dùng quên mật khẩu: Quản trị → Tài khoản → Gỡ khóa; nếu không, có thể có người đang dò mật khẩu.`;
-  try { const chat = require('./chat'); adb.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all().forEach(a => chat.notify(a.id, text)); }
+  try { const chat = require('./chat'); adminsOver(u).forEach(a => chat.notify(a.id, text)); }
   catch (e) { log('Không gửi được thông báo khóa tài khoản:', e.message); }
 }
+/** Người quản trị một tài khoản: root + quản trị viên phòng / đơn vị chứa tài khoản đó (đơn vị cha của phòng con) — trừ chính người đó */
+function adminsOver(u) {
+  const dep = u.department_id, par = deptParentId(dep);
+  return adb.prepare("SELECT id, role, department_id FROM users WHERE active = 1 AND role IN ('root', 'admin') AND id <> ?").all(u.id)
+    .filter(a => a.role === 'root' || (dep != null && (a.department_id === dep || a.department_id === par)));
+}
+/** Gửi 🔔 Thông báo hệ thống cho quản trị hệ thống (root) */
+function twofaNotify(text) {
+  try { const chat = require('./chat'); adb.prepare("SELECT id FROM users WHERE role = 'root' AND active = 1").all().forEach(a => chat.notify(a.id, text)); }
+  catch (e) { log('Không gửi được thông báo xác thực 2 lớp:', e.message); }
+}
+/** Sai mã bước 2 tới mức bị khóa → báo ngay: ai đó đã có ĐÚNG mật khẩu quản trị (khác sai mật khẩu, báo từ lần khóa đầu) */
+function twofaAlert(u, ip) {
+  const s = lockState('2fa:' + u.username.toLowerCase());
+  if (s.until <= Date.now()) return;
+  twofaNotify(`CẢNH BÁO: tài khoản ${u.username} đã nhập ĐÚNG mật khẩu nhưng sai mã xác thực 2 lớp ${s.fails} lần${ipKnown(ip) ? ` (IP ${ip})` : ''}, bị khóa bước 2 đến `
+    + `${new Date(s.until).toLocaleString('vi-VN')}. Nếu không phải bạn: mật khẩu đã lộ, hãy đổi mật khẩu ngay.`);
+}
+// ===== Token VGCA (Lần 74) =====
+/** Ghim chứng thư token vào tài khoản (đăng ký / đổi token). cert = X509Certificate */
+// Lần 76: nhiều token mỗi tài khoản → bảng user_tokens. Các cột users.token_* (Lần 74, một token) chỉ còn để chuyển dữ liệu cũ sang (một lần)
+for (const u of adb.prepare('SELECT id, token_cert FROM users WHERE token_cert IS NOT NULL').all()) {
+  const c = vgca.readCert(u.token_cert);
+  if (c) adb.prepare('INSERT OR IGNORE INTO user_tokens (user_id, cert, fp, subject, serial, issuer, valid_from, valid_to, added_at, added_by, via) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(u.id, u.token_cert, vgca.fpOf(c), c.subject.replace(/\n/g, ', '), c.serialNumber, c.issuer.replace(/\n/g, ', '), Date.parse(c.validFrom), Date.parse(c.validTo), Date.now(), 'chuyển từ bản cũ', 'cli');
+  adb.prepare('UPDATE users SET token_cert = NULL, token_fp = NULL, token_subject = NULL, token_until = NULL, token_at = NULL WHERE id = ?').run(u.id);
+}
+/** Token được phép của một tài khoản (live = chỉ cái còn hạn và không bị thu hồi — tokenwatch.js) */
+const tokensOf = (userId, live) => adb.prepare(`SELECT * FROM user_tokens WHERE user_id = ?${live ? ' AND valid_to > ? AND valid_from <= ? AND revoked_at IS NULL' : ''} ORDER BY valid_to DESC`).all(...(live ? [userId, Date.now(), Date.now()] : [userId]));
+/** Chứng thư có thêm được vào danh sách token không: còn hạn + chuỗi tin cậy tới CA gốc Ban Cơ yếu (cfg.TOKEN_ROOTS). Trả null (được) hoặc lời báo lỗi */
+async function tokenCertProblem(cert) {
+  if (!cert) return 'Không đọc được chứng thư (cần file .crt / .cer xuất từ token).';
+  const now = Date.now();
+  if (now > Date.parse(cert.validTo)) return 'Chứng thư đã hết hạn.';
+  if (now < Date.parse(cert.validFrom)) return 'Chứng thư chưa có hiệu lực.';
+  const chain = await vgca.chainOf(cert);
+  return chain.ok ? null : 'Chứng thư không có chuỗi tin cậy hợp lệ tới CA gốc của Ban Cơ yếu' + (chain.error ? ` (${chain.error})` : '') + '.';
+}
+/** Thêm token vào danh sách của tài khoản (đã kiểm tokenCertProblem). Trùng → lỗi. Trả id */
+function addToken(userId, cert, by, via) {
+  const fp = vgca.fpOf(cert);
+  if (adb.prepare('SELECT 1 FROM user_tokens WHERE user_id = ? AND fp = ?').get(userId, fp)) throw Object.assign(new Error('Token này đã có trong danh sách của tài khoản.'), { expose: true, code: 409 });
+  return adb.prepare('INSERT INTO user_tokens (user_id, cert, fp, subject, serial, issuer, valid_from, valid_to, added_at, added_by, via) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(userId, cert.raw.toString('base64'), fp, cert.subject.replace(/\n/g, ', '), cert.serialNumber, cert.issuer.replace(/\n/g, ', '), Date.parse(cert.validFrom), Date.parse(cert.validTo), Date.now(), by || null, via).lastInsertRowid;
+}
+/** Gỡ token: các phiên đã đăng nhập bằng token đó cũng bị đóng (mất token → chặn luôn phiên đang mở bằng nó) */
+function removeToken(id) {
+  const t = adb.prepare('SELECT * FROM user_tokens WHERE id = ?').get(id); if (!t) return null;
+  const closed = adb.prepare('DELETE FROM sessions WHERE token_id = ?').run(id).changes;
+  adb.prepare('DELETE FROM user_tokens WHERE id = ?').run(id);
+  return { ...t, closed };
+}
+/** Kiểm một lần ký token. u = tài khoản đăng nhập: chứng thư token trả về phải TRÙNG một token trong danh sách của u (không gửi chứng thư → thử từng token còn hạn);
+ *  u = null (thêm token bằng cách ký): dùng chính chứng thư gửi lên. Còn hạn, chuỗi tin cậy tới CA gốc Ban Cơ yếu (cfg.TOKEN_ROOTS) không sai (không tải được chứng thư
+ *  cấp trên vì mạng → bỏ qua: đã kiểm lúc thêm), chữ ký đúng trên mã thử thách. Trả { ok, how, tokenId } | { ok: false, error } */
+async function tokenCheck(u, challenge, signature, certIn) {
+  const sent = certIn && (certIn.raw ? certIn : vgca.readCert(certIn));
+  let list;
+  if (u) {
+    const mine = tokensOf(u.id, true);
+    if (!mine.length) return { ok: false, error: 'Tài khoản không còn token nào còn hạn trong danh sách.' };
+    list = sent ? mine.filter(t => t.fp === vgca.fpOf(sent)) : mine;
+    const old = !list.length && tokensOf(u.id).find(t => t.fp === vgca.fpOf(sent));
+    if (!list.length) return { ok: false, error: old ? (old.revoked_at ? 'Token đang cắm đã bị Ban Cơ yếu thu hồi.' : 'Token đang cắm đã hết hạn.') : 'Token đang cắm không có trong danh sách token của tài khoản này.' };
+  } else {
+    if (!sent) return { ok: false, error: 'Token không trả về chứng thư.' };
+    const bad = await tokenCertProblem(sent); if (bad) return { ok: false, error: bad };
+    list = [{ id: null, cert: sent }];
+  }
+  for (const t of list) {
+    const cert = t.cert.raw ? t.cert : vgca.readCert(t.cert);
+    if (u) {
+      const chain = await vgca.chainOf(cert);
+      if (!chain.ok && (chain.trusted === false || chain.steps.some(x => x.signedOk === false || !x.live))) return { ok: false, error: 'Chứng thư token không có chuỗi tin cậy hợp lệ tới CA gốc' + (chain.error ? ` (${chain.error})` : '') + '.' };
+      if (!chain.ok) log('Không kiểm được chuỗi tin cậy token (bỏ qua, đã kiểm lúc thêm):', chain.error);
+    }
+    const v = vgca.verifyLogin(challenge, signature, cert);
+    if (v.ok) return { ok: true, how: v.how, tokenId: t.id, cert };
+  }
+  return { ok: false, error: 'Chữ ký token không đúng. Thử ký lại; vẫn lỗi thì đăng nhập bằng mã OTP.' };
+}
+/** Trạng thái xác thực 2 lớp của một tài khoản (trang Thông tin tài khoản) */
+const twofaStatus = r => ({ totp: !!r.totp_secret, totpAt: r.totp_at || null, backupLeft: r.totp_secret ? JSON.parse(r.totp_backup || '[]').length : 0,
+  tokens: tokensOf(r.id).map(t => ({ id: t.id, subject: t.subject, serial: t.serial, from: t.valid_from, until: t.valid_to, lastUsed: t.last_used_at, revoked: t.revoked_at })) });
+// Đăng ký lại trong phiên token: khóa / mã thử thách chờ xác nhận, giữ trong bộ nhớ theo phiên (vài phút)
+const SETUP_MS = 10 * 60e3, setups = new Map();
+const setupOf = sid => { for (const [k, v] of setups) if (Date.now() - v.at > SETUP_MS) setups.delete(k); if (!setups.has(sid)) setups.set(sid, { at: Date.now() }); return setups.get(sid); };
+
 /** Mật khẩu tạm đã quá TEMP_PASSWORD_HOURS giờ chưa (chỉ với tài khoản đang phải đổi mật khẩu) */
 const tempExpired = u => !!u.must_change_password && !!u.temp_password_at && Date.now() - u.temp_password_at > cfg.TEMP_PASSWORD_HOURS * 3600e3;
 const TEMP_MSG = () => `Mật khẩu tạm đã hết hạn (chỉ dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ kể từ khi cấp). Vui lòng liên hệ quản trị viên để được cấp lại.`;
@@ -399,11 +545,88 @@ async function handle(req, res, p, readBody, send) {
     // Mật khẩu tạm quá hạn: từ chối nhưng KHÔNG tính là lần sai (ok = 2) → không khóa tài khoản; quản trị cấp lại là dùng được
     if (tempExpired(u)) { note(key, ip, 2, 'temp_expired'); return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG() }), true; }
     const old = getCookie(req); if (old) adb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(old)); // phiên mới cho mỗi lần đăng nhập
+    // Quản trị viên: KHÔNG có cửa vào chỉ bằng mật khẩu → đăng nhập dở, chờ bước 2 (mã Google Authenticator; token VGCA: giai đoạn sau)
+    if (isAdmin(u)) {
+      const methods = [...(tokensOf(u.id, true).length ? ['token'] : []), ...(u.totp_secret ? ['otp'] : [])]; // token: toàn quyền (máy tính có VGCA SignService); otp: hạn chế
+      if (!methods.length) { note(key, ip, 2, 'no_2fa'); return send(res, 403, { code: 'NO_2FA', error: (u.role === 'root' ? 'Tài khoản quản trị chưa đăng ký xác thực 2 lớp nên chưa đăng nhập được. Trên máy chủ, mở cửa sổ lệnh trong thư mục Server và chạy: node users.js totp ' + u.username
+        : 'Tài khoản quản trị viên phòng / đơn vị phải đăng nhập 2 lớp nhưng chưa đăng ký. Nhờ quản trị hệ thống thêm chứng thư token VGCA của bạn (Quản trị → Token), hoặc đăng ký Google Authenticator trên máy chủ: node users.js totp ' + u.username) }), true; }
+      note(key, ip, 1, 'password'); // đúng mật khẩu → đếm lại số lần sai mật khẩu; bước 2 đếm riêng (khóa '2fa:<tên>')
+      const pre = crypto.randomBytes(32).toString('base64url'), now = Date.now();
+      adb.prepare('DELETE FROM login_pending WHERE user_id = ? OR expires_at < ?').run(u.id, now); // mỗi tài khoản một lượt đăng nhập dở
+      adb.prepare('INSERT INTO login_pending (token_hash, user_id, created_at, expires_at, ip) VALUES (?,?,?,?,?)').run(sha(pre), u.id, now, now + cfg.TWOFA_PENDING_MIN * 60e3, ip);
+      setCookie(req, res, pre, cfg.TWOFA_PENDING_MIN * 60, PRE_COOKIE, PRE_PATH);
+      return send(res, 200, { twofa: true, methods, minutes: cfg.TWOFA_PENDING_MIN }), true;
+    }
     note(key, ip, 1, 'login'); // lần đúng → lockState đếm lại từ đầu (giữ các lần sai trong nhật ký cho quản trị xem)
     adb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(Date.now(), u.id);
     createSession(u, req, res, !!d.remember);
     log(`Đăng nhập: ${u.username} (${u.role}) từ ${ip}`);
     return send(res, 200, { user: publicUser(u), mustChange: !!u.must_change_password }), true;
+  }
+
+  // ----- Bước 2 của quản trị viên: mã 6 số Google Authenticator hoặc mã dự phòng → phiên hạng 'otp' (quyền hạn chế, tier.js) -----
+  // Lượt đăng nhập dở (cookie qlcv_pre) + khóa sai bước 2. Trả { pend, u, ip, key, lk } hoặc đã gửi lỗi (null)
+  const step2 = () => {
+    const ip = ipOf(req), pre = getCookie(req, PRE_COOKIE);
+    const pend = pre && adb.prepare('SELECT * FROM login_pending WHERE token_hash = ? AND expires_at > ?').get(sha(pre), Date.now());
+    const u = pend && adb.prepare('SELECT * FROM users WHERE id = ?').get(pend.user_id);
+    if (!u || !u.active || !isAdmin(u)) return send(res, 401, { code: 'PENDING_EXPIRED', error: 'Lượt đăng nhập đã hết hạn. Vui lòng nhập lại mật khẩu.' }), null;
+    const key = u.username.toLowerCase(), lk = '2fa:' + key, wait = lockedFor(lk, ip);
+    if (wait) { note(lk, ip, -1, 'locked'); return send(res, 429, { error: waitMsg(wait).replace('Đăng nhập sai', 'Xác thực bước 2 sai'), retryAfter: wait }), null; }
+    return { pend, u, ip, key, lk };
+  };
+  // Sai bước 2: ghi nhật ký, đếm (đủ TWOFA_MAX_TRIES trong một lượt → bỏ lượt, nhập lại mật khẩu)
+  const step2Fail = (s, reason, msg) => {
+    note(s.lk, s.ip, 0, reason); twofaAlert(s.u, s.ip);
+    const tries = s.pend.attempts + 1;
+    if (tries >= cfg.TWOFA_MAX_TRIES) { adb.prepare('DELETE FROM login_pending WHERE id = ?').run(s.pend.id); setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH); return send(res, 401, { code: 'PENDING_EXPIRED', error: 'Sai quá nhiều lần. Vui lòng nhập lại mật khẩu.' }), true; }
+    adb.prepare('UPDATE login_pending SET attempts = ? WHERE id = ?').run(tries, s.pend.id);
+    return send(res, 400, { error: msg }), true;
+  };
+  // Qua bước 2: bỏ lượt dở, tạo phiên theo hạng (otp | token) — phiên quản trị viên không giới hạn thời gian
+  const step2Done = (s, tier, how, detail, tokenId = null) => {
+    adb.prepare('DELETE FROM login_pending WHERE id = ?').run(s.pend.id);
+    setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH);
+    note(s.lk, s.ip, 1, how); note(s.key, s.ip, 1, 'login_' + tier);
+    adb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(Date.now(), s.u.id);
+    createSession(s.u, req, res, false, tier, tokenId);
+    audit({ ...s.u, tier }, 'login_2fa', detail, req);
+    log(`Đăng nhập: ${s.u.username} (${s.u.role}, ${tier === 'token' ? 'token VGCA' : 'OTP'}${how === 'backup' ? ' – mã dự phòng' : ''}) từ ${s.ip}`);
+    return send(res, 200, { user: publicUser(s.u), mustChange: !!s.u.must_change_password, tier }), true;
+  };
+
+  if (p === '/api/auth/2fa/otp' && m === 'POST') {
+    const d = await readBody(req), s = step2(); if (!s) return true;
+    const r = twofa.verify(s.u, d.code);
+    if (r.broken) return send(res, 500, { error: 'Máy chủ không đọc được khóa xác thực 2 lớp (file khóa thay đổi?). Đăng ký lại trên máy chủ: node users.js totp ' + s.u.username }), true;
+    if (!r.ok) return step2Fail(s, 'bad_otp', 'Mã xác thực không đúng (hoặc đã dùng). Kiểm tra lại mã đang hiện trong Google Authenticator.');
+    if (r.used === 'otp') adb.prepare('UPDATE users SET totp_last = ? WHERE id = ?').run(r.step, s.u.id);
+    else adb.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(r.backup, s.u.id);
+    if (r.used === 'backup' && r.backupLeft <= 2) twofaNotify(`Tài khoản ${s.u.username} vừa dùng mã dự phòng xác thực 2 lớp, chỉ còn ${r.backupLeft} mã. Tạo mã mới: Thông tin tài khoản → Bảo mật đăng nhập (phiên token) hoặc trên máy chủ: node users.js totp ${s.u.username}`);
+    return step2Done(s, 'otp', r.used === 'otp' ? 'otp' : 'backup', r.used === 'otp' ? 'Đăng nhập bằng mật khẩu + mã Google Authenticator' : `Đăng nhập bằng mã dự phòng (còn ${r.backupLeft} mã)`);
+  }
+
+  // ----- Bước 2 bằng token VGCA (Lần 74) → phiên 'token' (toàn quyền). Trình duyệt ký mã thử thách bằng VGCA SignService trên máy người dùng -----
+  if (p === '/api/auth/2fa/token-challenge' && m === 'POST') {
+    const s = step2(); if (!s) return true;
+    if (!tokensOf(s.u.id, true).length) return send(res, 400, { error: 'Tài khoản chưa có token còn hạn.' }), true;
+    const ch = crypto.randomBytes(32); // dùng một lần: lần ký sau phải xin mã mới
+    adb.prepare('UPDATE login_pending SET challenge = ? WHERE id = ?').run(ch.toString('base64'), s.pend.id);
+    return send(res, 200, { hash: vgca.sha256(ch).toString('base64') }), true;
+  }
+  if (p === '/api/auth/2fa/token' && m === 'POST') {
+    const d = await readBody(req), s = step2(); if (!s) return true;
+    const ch = s.pend.challenge; adb.prepare('UPDATE login_pending SET challenge = NULL WHERE id = ?').run(s.pend.id); // xóa ngay: chống dùng lại
+    if (!ch) return send(res, 400, { error: 'Mã ký đã hết hiệu lực, hãy bấm ký lại.' }), true;
+    const r = await tokenCheck(s.u, Buffer.from(ch, 'base64'), d.signature, d.cert);
+    if (!r.ok) return step2Fail(s, 'bad_token', r.error);
+    adb.prepare('UPDATE user_tokens SET last_used_at = ? WHERE id = ?').run(Date.now(), r.tokenId);
+    return step2Done(s, 'token', 'token', `Đăng nhập bằng mật khẩu + token VGCA serial ${r.cert.serialNumber} (${r.how})`, r.tokenId);
+  }
+  if (p === '/api/auth/2fa/cancel' && m === 'POST') { // bỏ lượt đăng nhập dở (bấm "Quay lại")
+    const pre = getCookie(req, PRE_COOKIE); if (pre) adb.prepare('DELETE FROM login_pending WHERE token_hash = ?').run(sha(pre));
+    setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH);
+    return send(res, 200, { ok: true }), true;
   }
 
   if (p === '/api/auth/logout' && m === 'POST') {
@@ -439,7 +662,7 @@ async function handle(req, res, p, readBody, send) {
   if (p === '/api/auth/profile' && m === 'PATCH') {
     const d = await readBody(req);
     // Họ tên quyết định trang tính nhiệm vụ được xem → chỉ quản trị viên đổi (ở trang Quản trị); người dùng gửi lên thì bỏ qua
-    if (user.role !== 'admin') { delete d.fullName; delete d.position; } // chức vụ quyết định thứ tự trong danh sách tài khoản: cũng chỉ quản trị viên đổi
+    if (!isAdmin(user)) { delete d.fullName; delete d.position; } // chức vụ quyết định thứ tự trong danh sách tài khoản: cũng chỉ quản trị viên đổi
     const r = profileFields(d, user.id);
     if (r.error) return send(res, 400, { error: r.error }), true;
     updateUser(user.id, r.set);
@@ -465,12 +688,40 @@ async function handle(req, res, p, readBody, send) {
     return send(res, 200, { ok: true }), true;
   }
 
+  // ----- Bảo mật đăng nhập của quản trị viên (Thông tin tài khoản): xem trạng thái; đổi chỉ trong phiên token (toàn quyền) -----
+  if (p.startsWith('/api/auth/2fa/') && isAdmin(user)) {
+    const row = adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    if (p === '/api/auth/2fa/status' && m === 'GET') return send(res, 200, twofaStatus(row)), true;
+    if (user.tier !== 'token') return send(res, 403, { code: 'NEED_TOKEN', error: 'Việc này cần đăng nhập bằng token trên máy tính (phiên đăng nhập bằng mã OTP chỉ có quyền hạn chế).' }), true;
+    const mine = setupOf(user.sid);
+    if (p === '/api/auth/2fa/totp/start' && m === 'POST') { // khóa mới chờ xác nhận (chưa lưu): quét QR rồi nhập mã
+      const x = twofa.newSecret(user.username); mine.totp = { secret: x.secret, at: Date.now() };
+      return send(res, 200, { b32: x.b32, uri: x.uri }), true;
+    }
+    if (p === '/api/auth/2fa/totp/confirm' && m === 'POST') {
+      const d = await readBody(req);
+      if (!mine.totp || Date.now() - mine.totp.at > SETUP_MS) return send(res, 400, { error: 'Hết thời gian, hãy bấm đăng ký lại.' }), true;
+      if (twofa.checkCode(mine.totp.secret, String(d.code || '').replace(/\s/g, '')) < 0) return send(res, 400, { error: 'Mã không đúng. Nhập mã đang hiện trong Google Authenticator (mục vừa thêm).' }), true;
+      const backups = twofa.newBackups(), r = twofa.enrollRow(mine.totp.secret, backups); delete mine.totp;
+      adb.prepare('UPDATE users SET totp_secret = ?, totp_at = ?, totp_last = ?, totp_backup = ?, updated_at = ? WHERE id = ?').run(r.totp_secret, r.totp_at, r.totp_last, r.totp_backup, Date.now(), user.id);
+      audit(user, 'totp_enroll', 'Đăng ký lại Google Authenticator (trang Thông tin tài khoản)', req);
+      return send(res, 200, { backups, status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
+    }
+    if (p === '/api/auth/2fa/backups' && m === 'POST') {
+      if (!row.totp_secret) return send(res, 400, { error: 'Chưa đăng ký Google Authenticator.' }), true;
+      const backups = twofa.newBackups();
+      adb.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(twofa.enrollRow(Buffer.alloc(20), backups).totp_backup, user.id);
+      audit(user, 'totp_backups', 'Tạo 10 mã dự phòng mới (mã cũ hết hiệu lực)', req);
+      return send(res, 200, { backups, status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
+    }
+  }
+
   // ----- admin_key: mở khóa mật khẩu thiết bị cho phiên hiện tại -----
   if (p === '/api/auth/unlock' && m === 'POST') {
     const d = await readBody(req), ip = ipOf(req), lk = 'key:' + user.username.toLowerCase();
     const wait = lockedFor(lk, ip);
     if (wait) return send(res, 429, { error: waitMsg(wait).replace('Đăng nhập sai', 'Nhập sai admin_key'), retryAfter: wait }), true;
-    if (user.role === 'admin') return send(res, 400, { error: 'Quản trị viên không cần admin_key.' }), true;
+    if (isAdmin(user)) return send(res, 400, { error: 'Quản trị viên không cần admin_key.' }), true;
     const row = adb.prepare('SELECT admin_key_hash FROM users WHERE id = ?').get(user.id);
     if (!row.admin_key_hash) return send(res, 403, { code: 'NO_KEY', error: 'Tài khoản của bạn chưa được cấp admin_key hoặc key đã được dùng. Vui lòng liên hệ quản trị viên.' }), true;
     const a = Buffer.from(keyHash(d.key), 'hex'), b = Buffer.from(row.admin_key_hash, 'hex');
@@ -500,18 +751,20 @@ function ensureFirstAdmin() {
   // người cài đặt lấy mật khẩu tạm bằng lệnh users.js passwd (chỉ in ra cửa sổ lệnh)
   const now = Date.now();
   hashPassword(crypto.randomBytes(24).toString('base64')).then(h => {
-    adb.prepare("INSERT INTO users (username, full_name, password_hash, role, must_change_password, temp_password_at, created_at, updated_at) VALUES ('admin', 'Quản trị viên', ?, 'admin', 1, ?, ?, ?)").run(h, now, now, now);
+    adb.prepare("INSERT OR IGNORE INTO positions (name, at_so, sort_order, created_at) VALUES ('Quản trị hệ thống', 1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?)").run(now);
+    adb.prepare("INSERT INTO users (username, full_name, position, password_hash, role, must_change_password, temp_password_at, created_at, updated_at) VALUES ('root', 'Quản trị hệ thống', 'Quản trị hệ thống', ?, 'root', 1, ?, ?, ?)").run(h, now, now, now);
     log('==========================================================');
-    log(' Chưa có tài khoản nào → đã tạo tài khoản quản trị "admin".');
-    log(' Lấy mật khẩu tạm: mở cửa sổ lệnh trong thư mục Server, chạy:  node users.js passwd admin');
+    log(' Chưa có tài khoản nào → đã tạo tài khoản quản trị hệ thống "root".');
+    log(' Lấy mật khẩu tạm: mở cửa sổ lệnh trong thư mục Server, chạy:  node users.js passwd root');
     log('==========================================================');
   });
 }
 function cleanup() {
   adb.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  adb.prepare('DELETE FROM login_pending WHERE expires_at < ?').run(Date.now());
   adb.prepare('DELETE FROM login_log WHERE at < ?').run(Date.now() - (cfg.LOGIN_LOCK_MAX_DAYS + 30) * 864e5); // giữ đủ lâu để tính khóa tăng dần
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
-module.exports = { adb, ROLES, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
+module.exports = { tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
   genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };

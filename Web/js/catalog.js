@@ -70,7 +70,7 @@ class CatalogPage {
 
   open(x) {
     const d = document.getElementById('catDialog'), v = x || {}, e = Utils.esc;
-    const admin = document.body.dataset.role === 'admin' || CONFIG.DEMO, duties = this.duties || [];
+    const admin = document.body.classList.contains('is-root') || CONFIG.DEMO, duties = this.duties || []; // danh mục mặc định: chỉ quản trị hệ thống
     const mine = new Set(x ? (x.duties || []).map(d => d.id) : duties.length === 1 ? [duties[0].id] : []);
     const input = ([k, label, type]) => type === 'duty'
       ? `${admin ? `<label class="wide def-chk"><input type="checkbox" name="is_default"${x && x.is_default ? ' checked' : ''}>

@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
-const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages');
+const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings');
 
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -47,14 +47,16 @@ const authed = req => auth.canWrite(req.user);
 const NO_WRITE = 'Tài khoản của bạn chỉ có quyền xem, không được chỉnh sửa.';
 // Mật khẩu thiết bị (xem/sửa, xuất biên bản, import): admin hoặc người có nhiệm vụ Chứng thư số (cfg.CTS_DUTY) luôn được;
 // người khác phải nhập admin_key (auth.unlocked). Chưa được: chỉ báo có hay không có mật khẩu
-const keyed = req => auth.hasDuty(req.user, cfg.CTS_DUTY) || auth.unlocked(req.user);
+const keyed = req => !tier.restricted(req.user) && (auth.hasDuty(req.user, cfg.CTS_DUTY) || auth.unlocked(req.user)); // quản trị viên phiên OTP: mật khẩu thiết bị ẩn như mọi người
+const keyErr = req => tier.restricted(req.user) ? tier.NEED_TOKEN : auth.KEY_REQUIRED; // quản trị viên không có admin_key → báo cần đăng nhập bằng token
 // Chức năng chứng thư số (Thống kê CTS, Chứng Thư Số, Biên bản, Danh mục đơn vị CTS, Import): admin / người phụ trách lĩnh vực CTS;
 // lãnh đạo và người có quyền xem tạm thời chỉ xem (không thêm / sửa / xóa / import / xuất biên bản)
 const ctsOk = u => auth.canSee(u, cfg.CTS_DUTY);
 const NO_CTS = 'Chức năng chứng thư số chỉ dành cho người phụ trách lĩnh vực Chứng thư số.';
 const VIEW_ONLY = 'Bạn chỉ có quyền xem lĩnh vực này, không được chỉnh sửa.';
 const CTS_PAGES = ['/ca.html', '/certs.html', '/minutes.html', '/units.html'];
-const isAdmin = u => !!u && u.role === 'admin';
+const isAdmin = u => auth.isAdmin(u);   // root + quản trị viên phòng / đơn vị (trang Quản trị)
+const isRoot = u => auth.isRoot(u);     // quản trị hệ thống: toàn Sở
 
 // ===== Danh mục nhiệm vụ theo lĩnh vực: mỗi người chỉ thấy/chọn danh mục chung + danh mục thuộc lĩnh vực mình phụ trách =====
 // Một danh mục thuộc được nhiều lĩnh vực (bảng field_duties). Danh mục chưa gắn lĩnh vực nào: chỉ admin thấy
@@ -64,9 +66,9 @@ const seeDutyIds = u => new Set([...u.duties, ...(u.viewDuties || [])].map(d => 
 /** Map field_id → [duty_id] */
 const fieldLinks = () => { const m = new Map(); for (const r of db.prepare('SELECT field_id, duty_id FROM field_duties').all()) (m.get(r.field_id) || m.set(r.field_id, []).get(r.field_id)).push(r.duty_id); return m; };
 // Danh mục mặc định (is_default): lĩnh vực nào cũng có → ai cũng thấy, chỉ admin sửa. own = chỉ tính lĩnh vực phụ trách (chọn danh mục cho nhiệm vụ)
-const fieldVisible = (u, f, ids, own) => isAdmin(u) || !!f.is_default || ids.some(id => (own ? myDutyIds(u) : seeDutyIds(u)).has(id));
+const fieldVisible = (u, f, ids, own) => isRoot(u) || !!f.is_default || ids.some(id => (own ? myDutyIds(u) : seeDutyIds(u)).has(id));
 /** Người thường chỉ sửa được danh mục mà mọi lĩnh vực của nó đều do mình phụ trách (không sửa danh mục dùng chung với lĩnh vực khác) */
-const fieldEditable = (u, f, ids) => isAdmin(u) || (!f.is_default && ids.length > 0 && ids.every(id => myDutyIds(u).has(id)));
+const fieldEditable = (u, f, ids) => isRoot(u) || (!f.is_default && ids.length > 0 && ids.every(id => myDutyIds(u).has(id)));
 /** Mã các danh mục người này KHÔNG được thấy → ẩn luôn nhiệm vụ thuộc các danh mục đó */
 const hiddenFieldCodes = (u, own) => { const L = fieldLinks(); return new Set(db.prepare('SELECT id, code, is_default FROM fields').all().filter(f => !fieldVisible(u, f, L.get(f.id) || [], own)).map(f => f.code)); };
 /** Gắn lại toàn bộ lĩnh vực của một danh mục */
@@ -108,7 +110,7 @@ function syncOwner(owner, rows) {
   return seen.size;
 }
 // ===== Phạm vi xem / quyền với nhiệm vụ =====
-const seesAllTasks = u => isAdmin(u) || u.role === 'unit_lead'; // quản trị viên, lãnh đạo Sở: toàn Sở
+const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead'; // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
 const leadSub = u => auth.isDeptLead(u) && u.departmentId ? auth.deptSubtree(u.departmentId) : []; // lãnh đạo phòng (đơn vị trực thuộc: cả phòng con)
 /** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo Sở, admin) */
 const webVisible = (u, t) => seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id);
@@ -119,7 +121,7 @@ const userNames = () => new Map(auth.adb.prepare('SELECT id, full_name, username
  *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo Sở, admin: bất kỳ ai */
 function assignees(u) {
   const sub = leadSub(u), deps = new Map(auth.deptTree().map(d => [d.id, d]));
-  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'admin' ORDER BY full_name").all() // không giao nhiệm vụ cho tài khoản quản trị
+  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' ORDER BY full_name").all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
     .filter(x => (deps.get(x.department_id) || { tasks_from: 'web' }).tasks_from === 'web' && (x.id === u.id || seesAllTasks(u) || sub.includes(x.department_id)))
     .map(x => ({ id: x.id, name: x.full_name || x.username, departmentId: x.department_id || null, departmentName: x.department_id ? (deps.get(x.department_id) || {}).label || '' : '' }));
 }
@@ -167,11 +169,11 @@ function taskRows(u, list) {
   return list.map(t => {
     if (t.source === 'web') return webRow(u, t, names, files);
     const own = sheet.nameKey(t.owner) === me;
-    return { ...t, mine: own, editable: admin || own, deletable: false };
+    return { ...t, mine: own, editable: (admin || own) && !tier.restricted(u), deletable: false };
   });
 }
 /** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
-const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: true, deletable: webDeletable(u, t),
+const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: !tier.restricted(u), deletable: !tier.restricted(u) && webDeletable(u, t),
   department_name: auth.deptLabel(t.department_id), assigned_by_name: names.get(t.assigned_by) || '', created_by_name: names.get(t.created_by) || '', files: files.get(t.id) || [] });
 // File đính kèm Ghi chú / Kết quả: chỉ nhiệm vụ nhập trên web chưa xóa. Xem được nhiệm vụ = tải được file; thêm / xóa file: người sửa được nhiệm vụ (cũng là webVisible)
 const liveWebTask = id => { const t = getTask(id); return t && t.source === 'web' && !t.deleted_at ? t : null; };
@@ -289,7 +291,7 @@ async function catalog(req, res, kind, id) {
     return send(res, 200, db.prepare('SELECT f.id, f.code, f.name, f.description, f.is_default, (SELECT COUNT(*) FROM tasks t WHERE t.field = f.code) AS used FROM fields f ORDER BY f.id').all()
       .filter(f => fieldVisible(u, f, L.get(f.id) || [])).map(f => {
         const ids = (L.get(f.id) || []).filter(id => dm.has(id));
-        return { ...f, is_default: !!f.is_default, duties: f.is_default ? [] : ids.map(id => dm.get(id)).sort((a, b) => a.code.localeCompare(b.code)), editable: fieldEditable(u, f, ids) };
+        return { ...f, is_default: !!f.is_default, duties: f.is_default ? [] : ids.map(id => dm.get(id)).sort((a, b) => a.code.localeCompare(b.code)), editable: fieldEditable(u, f, ids) && !tier.restricted(u) };
       }));
   }
   if (!['POST', 'PATCH', 'DELETE'].includes(m)) return send(res, 404, { error: 'Không có API này' });
@@ -298,7 +300,7 @@ async function catalog(req, res, kind, id) {
   const curIds = isField && cur ? (fieldLinks().get(cur.id) || []) : [];
   if (id ? !cur || (isField && !fieldVisible(u, cur, curIds)) : m !== 'POST') return send(res, 404, { error: 'Không tìm thấy mục này' });
   // Ai cũng thêm được; chỉ admin xóa được. Danh mục nhiệm vụ: người thường chỉ sửa danh mục chỉ thuộc lĩnh vực mình phụ trách
-  if (m === 'DELETE' && !isAdmin(u)) return send(res, 403, { error: 'Chỉ quản trị viên mới được xóa.' });
+  if (m === 'DELETE' && !(isRoot(u) || (u.role === 'admin' && (isField ? fieldEditable(u, cur, curIds) : auth.hasDuty(u, cfg.CTS_DUTY))))) return send(res, 403, { error: 'Chỉ quản trị viên mới được xóa.' });
   if (isField && m === 'PATCH' && !fieldEditable(u, cur, curIds))
     return send(res, 403, { error: cur.is_default ? 'Danh mục mặc định chỉ quản trị viên sửa được.' : 'Danh mục này dùng chung với lĩnh vực khác, chỉ quản trị viên sửa được.' });
   if (m === 'DELETE') {
@@ -316,16 +318,16 @@ async function catalog(req, res, kind, id) {
   if (isField) {
     v.name = val('name' in d ? d.name : cur && cur.name); v.description = String('description' in d ? d.description : (cur && cur.description) ?? '').trim();
     // Mặc định cho mọi lĩnh vực: chỉ admin bật/tắt. Danh mục mặc định không cần chọn lĩnh vực
-    v.is_default = isAdmin(u) && 'is_default' in d ? (d.is_default ? 1 : 0) : cur ? cur.is_default : 0;
+    v.is_default = isRoot(u) && 'is_default' in d ? (d.is_default ? 1 : 0) : cur ? cur.is_default : 0;
     // Lĩnh vực của danh mục (tick nhiều): bắt buộc ít nhất một (trừ danh mục mặc định). Admin chọn bất kỳ; người khác chỉ lĩnh vực mình phụ trách
     if ('duty_ids' in d) {
       const dm = dutyMap();
       v.duty_ids = [...new Set((Array.isArray(d.duty_ids) ? d.duty_ids : []).map(Number))];
       if (v.duty_ids.some(x => !dm.has(x))) return send(res, 400, { error: 'Lĩnh vực không hợp lệ' });
       if (!v.duty_ids.length && !v.is_default) return send(res, 400, { error: 'Hãy chọn ít nhất một lĩnh vực cho danh mục' });
-      if (!isAdmin(u) && v.duty_ids.some(x => !myDutyIds(u).has(x))) return send(res, 400, { error: 'Bạn chỉ chọn được lĩnh vực mình phụ trách' });
+      if (!isRoot(u) && v.duty_ids.some(x => !myDutyIds(u).has(x))) return send(res, 400, { error: 'Bạn chỉ chọn được lĩnh vực mình phụ trách' });
     } else if (m === 'POST' && !v.is_default) return send(res, 400, { error: 'Hãy chọn ít nhất một lĩnh vực cho danh mục' });
-    if (!isAdmin(u) && !u.duties.length) return send(res, 403, { error: 'Bạn chưa được phân lĩnh vực nào nên chưa thêm được danh mục nhiệm vụ.' });
+    if (!isRoot(u) && !u.duties.length) return send(res, 403, { error: 'Bạn chưa được phân lĩnh vực nào nên chưa thêm được danh mục nhiệm vụ.' });
   }
   if (m === 'POST') {
     let nid;
@@ -442,7 +444,7 @@ async function api(req, res, p) {
     return send(res, 200, webRow(req.user, getTask(t.id)));
   }
   if (m === 'GET' && p === '/api/duties') { // lĩnh vực được chọn khi thêm danh mục nhiệm vụ: admin = tất cả, người khác = lĩnh vực mình phụ trách
-    return send(res, 200, isAdmin(req.user) ? auth.adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all() : req.user.duties);
+    return send(res, 200, isRoot(req.user) ? auth.adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all() : req.user.duties);
   }
   if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList().map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
   if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
@@ -458,7 +460,7 @@ async function api(req, res, p) {
 
   if (p === '/api/import/cts' && m === 'POST') {   // import file Excel: bổ sung mã token / mã CTS / mật khẩu cho chứng thư chờ cấp phát
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });
-    if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);   // file import chứa mật khẩu thiết bị
+    if (!keyed(req)) return send(res, 403, keyErr(req));   // file import chứa mật khẩu thiết bị
     const apply = new URL(req.url, 'http://x').searchParams.get('mode') === 'apply';
     let fileRows; const buf = await readRaw(req);
     try { fileRows = ctsImport.parse(buf); } catch (e) { return send(res, 400, { error: e.message }); }
@@ -477,7 +479,7 @@ async function api(req, res, p) {
 
   if (p === '/api/minutes/export' && m === 'POST') {   // xuất biên bản .docx: điền dữ liệu vào file mẫu trong templates/
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });
-    if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);   // biên bản có mật khẩu thiết bị
+    if (!keyed(req)) return send(res, 403, keyErr(req));   // biên bản có mật khẩu thiết bị
     const d = await readBody(req), ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
     if (!ids.length || ids.length > 500) return send(res, 400, { error: 'Chưa chọn thiết bị nào' });
     const got = new Map(db.prepare(`SELECT * FROM cts WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids).map(r => [r.id, r]));
@@ -553,7 +555,7 @@ async function api(req, res, p) {
     if (m === 'POST' && !id) {
       const d = clean(await readBody(req));
       if (!d.name) return send(res, 400, { error: 'Thiếu tên chứng thư số' });
-      if (d.password && !keyed(req)) return send(res, 403, auth.KEY_REQUIRED);
+      if (d.password && !keyed(req)) return send(res, 403, keyErr(req));
       const ins = insertCTS(d); ensureUnit(d.manager);
       if (d.password) auth.audit(req.user, 'cts_password', `Đặt mật khẩu cho chứng thư mới #${ins.lastInsertRowid} "${d.name}"`, req);
       return send(res, 201, maskCTS(getCTS(ins.lastInsertRowid), req));
@@ -565,7 +567,7 @@ async function api(req, res, p) {
       const old = getCTS(id);
       if (!old) return send(res, 404, { error: 'Không tìm thấy chứng thư' });
       if ('password' in d && d.password !== old.password) {
-        if (!keyed(req)) return send(res, 403, auth.KEY_REQUIRED);
+        if (!keyed(req)) return send(res, 403, keyErr(req));
         auth.audit(req.user, 'cts_password', `Sửa mật khẩu chứng thư #${id} "${old.name}"`, req);
       }
       db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...d, id });
@@ -579,9 +581,20 @@ async function api(req, res, p) {
   send(res, 404, { error: 'Không có API này' });
 }
 
+/** tier.js: nhiệm vụ / phiếu do u tạo trong vài phút gần đây (form thêm mới đính kèm file ngay sau khi tạo) */
+const TIER_CTX = {
+  recent(kind, id, u) {
+    const since = Date.now() - tier.RECENT_MS;
+    if (kind === 'task') return !!db.prepare("SELECT 1 FROM tasks WHERE id = ? AND source = 'web' AND created_by = ? AND created_at > ?").get(id, u.id, since);
+    if (kind === 'proposal') return !!db.prepare('SELECT 1 FROM proposals WHERE id = ? AND created_by = ? AND created_at > ?').get(id, u.id, since);
+    return false;
+  }
+};
+
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
-const ADMIN_PAGES = ['/admin.html'];   // chỉ tài khoản admin mở được
-const isPublic = rel => rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel.startsWith('/asset/');
+const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
+const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
+const isPublic = rel => rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
 const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó
 const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
@@ -599,9 +612,11 @@ function serveStatic(req, res, p) {
   if (!isPublic(rel)) {
     if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan
     if (user.mustChange && !MUST_CHANGE_OK.includes(rel)) return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
-    if (ADMIN_PAGES.includes(rel) && user.role !== 'admin') return redirect(res, '/');
+    if (ADMIN_PAGES.includes(rel) && !isAdmin(user)) return redirect(res, '/');
+    if (ROOT_PAGES.includes(rel) && !isRoot(user)) return redirect(res, '/');
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
+    if (!tier.pageAllowed(user, rel)) return redirect(res, '/'); // quản trị viên phiên OTP: trang bị ẩn hoàn toàn (Đấu thầu)
   }
   let c; try { c = loadFile(f); } catch { return plain(res, 404, 'Không tìm thấy trang'); }
   const ext = path.extname(f), head = { 'Content-Type': MIME[ext] || 'application/octet-stream', Vary: 'Accept-Encoding' };
@@ -650,7 +665,7 @@ function sendPacked(req, res, head, c, ext) {
 
 // CSP CHẶN THẬT (từ Lần 35, trước đó Report-Only): không có script viết thẳng trong HTML, không onclick=…, không eval — thêm script mới phải để file .js riêng
 const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net", "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
-  "font-src 'self' data: https://cdnjs.cloudflare.com", "img-src 'self' data: blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'self'",
+  "font-src 'self' data: https://cdnjs.cloudflare.com", "img-src 'self' data: blob:", "connect-src 'self' wss://127.0.0.1:8987", "object-src 'none'", "base-uri 'self'",
   "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 /** DEBUG_HEADERS: in header proxy để biết proxy (Tailscale Funnel...) gửi gì → cấu hình TRUST_PROXY / PUBLIC_ORIGINS cho đúng */
 function debugHeaders(req, p) {
@@ -674,7 +689,10 @@ http.createServer(async (req, res) => {
     if (!user) return send(res, 401, { error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', code: 'UNAUTHENTICATED' });
     if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
     req.user = user;
+    // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
+    if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
     if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
+    if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)
     if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm
     if (await proposals.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/proposals/*: Phiếu đề nghị
     if (await meetings.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/meetings/*: Lịch họp
@@ -712,4 +730,5 @@ setInterval(() => {
   reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
   sheetWrite.start();
+  require('./tokenwatch').start(); // token VGCA của quản trị viên: kiểm thu hồi (CRL) + nhắc sắp hết hạn
 })();

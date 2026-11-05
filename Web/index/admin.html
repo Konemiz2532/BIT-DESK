@@ -76,20 +76,21 @@
           <button type="button" data-tab="org"><i class="fa-solid fa-sitemap"></i> Cơ cấu tổ chức <span class="count" id="cOrg"></span></button>
           <button type="button" data-tab="duties"><i class="fa-solid fa-diagram-project"></i> Lĩnh vực <span class="count" id="cDuties"></span></button>
           <button type="button" data-tab="positions"><i class="fa-solid fa-id-badge"></i> Chức vụ <span class="count" id="cPos"></span></button>
-          <button type="button" data-tab="keys"><i class="fa-solid fa-user-shield"></i> admin_key <span class="count" id="cKeys"></span></button>
+          <button type="button" data-tab="keys" class="need-full"><i class="fa-solid fa-user-shield"></i> admin_key <span class="count" id="cKeys"></span></button>
+          <button type="button" data-tab="tokens" class="need-full root-only"><i class="fa-solid fa-key"></i> Token <span class="count" id="cTok"></span></button>
           <button type="button" data-tab="sessions"><i class="fa-solid fa-laptop"></i> Phiên đăng nhập <span class="count" id="cSess"></span></button>
           <button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button>
           <button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button>
-          <button type="button" data-tab="system"><i class="fa-solid fa-server"></i> Hệ thống</button>
+          <button type="button" data-tab="system" class="root-only"><i class="fa-solid fa-server"></i> Hệ thống</button>
         </nav>
 
         <div class="tab-pane" data-pane="users">
           <div class="toolbar">
             <input id="uSearch" type="search" placeholder="Tìm theo tên, tên đăng nhập, email, đơn vị..." aria-label="Tìm tài khoản" />
-            <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="admin">Quản trị viên</option><option value="unit_lead">Lãnh đạo Sở</option><option value="dept_lead">Lãnh đạo phòng / đơn vị</option><option value="sub_lead">Lãnh đạo phòng sự nghiệp</option><option value="specialist">Chuyên viên</option></select>
+            <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="root">Quản trị hệ thống</option><option value="admin">Quản trị viên</option><option value="unit_lead">Lãnh đạo Sở</option><option value="dept_lead">Lãnh đạo phòng / đơn vị</option><option value="sub_lead">Lãnh đạo phòng sự nghiệp</option><option value="specialist">Chuyên viên</option></select>
             <select id="uDuty" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
             <select id="uState" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="1">Đang hoạt động</option><option value="0">Vô hiệu hóa</option></select>
-            <button type="button" id="uAdd" class="btn"><i class="fa-solid fa-user-plus"></i> Thêm tài khoản</button>
+            <button type="button" id="uAdd" class="btn need-full"><i class="fa-solid fa-user-plus"></i> Thêm tài khoản</button>
           </div>
           <div class="table-wrap"><table id="uTable">
             <thead><tr><th>Tài khoản</th><th>Liên hệ</th><th>Chức vụ / phòng</th><th>Quyền</th><th>Lĩnh vực phụ trách</th><th>Trạng thái</th><th>Đăng nhập gần nhất</th><th class="c">Phiên</th><th>Thao tác</th></tr></thead>
@@ -99,7 +100,7 @@
         <div class="tab-pane" data-pane="duties" hidden>
           <div class="toolbar">
             <input id="dSearch" type="search" placeholder="Tìm theo mã, tên lĩnh vực, người phụ trách..." aria-label="Tìm lĩnh vực" />
-            <button type="button" id="dAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm lĩnh vực</button>
+            <button type="button" id="dAdd" class="btn need-full"><i class="fa-solid fa-plus"></i> Thêm lĩnh vực</button>
           </div>
           <p class="note"><i class="fa-solid fa-circle-info"></i> Mỗi tài khoản phụ trách được nhiều lĩnh vực (phân ở nút <b>Sửa</b> của tab Tài khoản).
             Tài khoản chỉ thấy các chức năng và danh mục nhiệm vụ thuộc lĩnh vực mình phụ trách (vd: chức năng chứng thư số chỉ dành cho lĩnh vực <b>CTS</b>); quản trị viên luôn thấy tất cả.
@@ -123,7 +124,7 @@
           <div class="toolbar">
             <input id="oSearch" type="search" placeholder="Tìm theo tên chức vụ, phòng..." aria-label="Tìm chức vụ" />
             <select id="oDept" aria-label="Lọc theo phòng"><option value="">Tất cả phòng</option><option value="shared">Dùng chung mọi nơi</option><option value="so">Cấp Sở</option></select>
-            <button type="button" id="oAdd" class="btn"><i class="fa-solid fa-plus"></i> Thêm chức vụ</button>
+            <button type="button" id="oAdd" class="btn need-full"><i class="fa-solid fa-plus"></i> Thêm chức vụ</button>
           </div>
           <p class="note"><i class="fa-solid fa-circle-info"></i> Chức vụ chọn ở ô <b>Chức vụ</b> khi thêm / sửa tài khoản. Mỗi chức vụ tick <b>nơi có chức vụ đó</b>: <b>Cấp Sở</b> (người không thuộc phòng nào, VD: Giám đốc / Phó Giám đốc Sở) và / hoặc các phòng
             (VD: Giám đốc → Cấp Sở + Trung tâm). Tài khoản chỉ chọn được chức vụ của nơi mình thuộc; chức vụ không tick gì thì dùng chung mọi nơi. Thứ tự ở đây (nút <i class="fa-solid fa-arrow-up"></i> <i class="fa-solid fa-arrow-down"></i>) là thứ tự xếp tài khoản trong mỗi nhóm ở tab Tài khoản (chức vụ trên xếp trước).
@@ -139,6 +140,25 @@
             Key chỉ hiện một lần khi cấp (máy chủ chỉ lưu bản băm); quên thì cấp lại. Cấp lại hoặc thu hồi làm key cũ mất hiệu lực ngay.</p>
           <div class="table-wrap"><table id="kTable">
             <thead><tr><th>Tài khoản</th><th>Quyền</th><th>admin_key</th><th>Cấp lúc</th><th>Người cấp</th><th>Dùng lúc</th><th>Thao tác</th></tr></thead>
+            <tbody></tbody></table></div>
+        </div>
+
+        <div class="tab-pane" data-pane="tokens" hidden>
+          <p class="note"><i class="fa-solid fa-circle-info"></i> Danh sách <b>token VGCA được đăng nhập toàn quyền</b> (mật khẩu + ký bằng token). Mỗi quản trị viên nên có
+            <b>ít nhất 2 token còn hạn</b> phòng mất / hỏng. Thêm bằng <b>file chứng thư</b> (.crt / .cer xuất từ token — đăng nhập vẫn cần token thật để ký) hoặc
+            <b>ký bằng token đang cắm</b> trên máy này. Chỉ nhận chứng thư còn hạn, do Ban Cơ yếu cấp (chuỗi tới RootCA chuyên dùng Chính phủ G2).
+            Gỡ token thì các phiên đang đăng nhập bằng token đó bị đóng ngay.</p>
+          <div class="toolbar">
+            <select id="tokUser" aria-label="Tài khoản nhận token"></select>
+            <span style="flex:1"></span>
+            <input type="file" id="tokFile" accept=".crt,.cer,.pem,.der" hidden>
+            <button type="button" class="btn ghost" id="tokCheck" title="Tải danh sách thu hồi mới nhất của Ban Cơ yếu, kiểm mọi token"><i class="fa-solid fa-shield-halved"></i> Kiểm tra thu hồi</button>
+            <button type="button" class="btn ghost" id="tokImport"><i class="fa-solid fa-file-import"></i> Nhập file chứng thư</button>
+            <button type="button" class="btn" id="tokSign"><i class="fa-solid fa-plug"></i> Thêm token đang cắm</button>
+          </div>
+          <p class="muted-s" id="tokCrl" style="margin:0 0 10px"></p>
+          <div class="table-wrap"><table id="tTable">
+            <thead><tr><th>Tài khoản</th><th>Chứng thư</th><th>Serial</th><th>Hiệu lực</th><th>Trạng thái</th><th>Thêm lúc</th><th>Dùng gần nhất</th><th></th></tr></thead>
             <tbody></tbody></table></div>
         </div>
 
@@ -179,9 +199,9 @@
                 <div class="key-box"><div class="grow"><b>Đồng bộ Task Tracker</b><div class="muted-s" id="sysSync"></div></div><button type="button" class="btn small" id="sysSyncBtn"><i class="fa-solid fa-rotate"></i> Đồng bộ ngay</button></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Nhắc việc hằng ngày</b><div class="muted-s" id="sysDigest"></div></div><button type="button" class="btn small" id="sysDigestBtn"><i class="fa-solid fa-bell"></i> Gửi ngay</button></div>
                 <div class="key-box" style="margin-top:10px"><div class="grow"><b>Ghi Ưu tiên / Danh mục / Reject lên sheet</b><div class="muted-s" id="sysWrite"></div></div><button type="button" class="btn small" id="sysWriteBtn"><i class="fa-solid fa-upload"></i> Ghi toàn bộ</button></div>
-                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu dữ liệu</b><div class="muted-s" id="sysData"></div></div><a class="btn small" href="/api/admin/backup/data"><i class="fa-solid fa-download"></i> data.db</a></div>
-                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu tài khoản</b><div class="muted-s" id="sysAcc"></div></div><a class="btn small" href="/api/admin/backup/accounts"><i class="fa-solid fa-download"></i> accounts.db</a></div>
-                <div class="key-box" style="margin-top:10px"><div class="grow"><b>Sao lưu file đính kèm</b><div class="muted-s" id="sysFiles"></div></div><a class="btn small" href="/api/admin/backup/attachments"><i class="fa-solid fa-download"></i> .zip</a></div>
+                <div class="key-box need-full" style="margin-top:10px"><div class="grow"><b>Sao lưu dữ liệu</b><div class="muted-s" id="sysData"></div></div><a class="btn small" href="/api/admin/backup/data"><i class="fa-solid fa-download"></i> data.db</a></div>
+                <div class="key-box need-full" style="margin-top:10px"><div class="grow"><b>Sao lưu tài khoản</b><div class="muted-s" id="sysAcc"></div></div><a class="btn small" href="/api/admin/backup/accounts"><i class="fa-solid fa-download"></i> accounts.db</a></div>
+                <div class="key-box need-full" style="margin-top:10px"><div class="grow"><b>Sao lưu file đính kèm</b><div class="muted-s" id="sysFiles"></div></div><a class="btn small" href="/api/admin/backup/attachments"><i class="fa-solid fa-download"></i> .zip</a></div>
               </div>
               <div class="panel"><h2><i class="fa-solid fa-sitemap"></i> Cấu trúc dữ liệu</h2>
                 <div class="key-box"><div class="grow"><b>Danh mục nhiệm vụ</b><div class="muted-s" id="sysFields"></div></div><a class="btn ghost small" href="fields.html">Quản lý</a></div>
@@ -210,6 +230,7 @@
   <script src="js/import.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/vgca.js"></script>
   <script src="js/admin.js"></script>
   <script src="js/mobile.js"></script>
   <script src="js/app.js"></script>

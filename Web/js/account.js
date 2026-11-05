@@ -1,7 +1,10 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
-// Thứ tự = thứ tự trong ô chọn quyền. unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
-const ROLE_NAMES = { admin: 'Quản trị viên', unit_lead: 'Lãnh đạo Sở', dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
+// Thứ tự = thứ tự trong ô chọn quyền. root = quản trị hệ thống (một, toàn quyền); admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, chỉ trong phòng mình — Lần 80);
+// unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
+const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', unit_lead: 'Lãnh đạo Sở', dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
 const LEAD_ROLES = ['unit_lead', 'dept_lead', 'sub_lead'];
+/** Có trang Quản trị + đăng nhập 2 lớp: root hoặc quản trị viên phòng */
+const isAdminRole = r => r === 'root' || r === 'admin';
 const Fmt = {
   time: t => t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—',
   /** "Chrome trên Windows" từ chuỗi User-Agent */
@@ -22,6 +25,15 @@ const NAV_GROUPS = [
 
 const Account = {
   user: null,
+  /** Quản trị viên phiên hạn chế (đăng nhập bằng mã OTP, chưa phải token). Chỉ để ẩn nút — server tự chặn (tier.js) */
+  limited: u => !!u && isAdminRole(u.role) && !!u.tier && u.tier !== 'token',
+  /** Nhãn hạng phiên: token = toàn quyền, otp = hạn chế (đọc từ hạng server lưu, không đoán theo thiết bị) */
+  tierBadge(t) {
+    const b = document.createElement('span');
+    b.className = 'badge ' + (t === 'token' ? 's-ok' : 's-warn') + ' tier-badge';
+    b.innerHTML = t === 'token' ? '<i class="fa-solid fa-key"></i> Token · Toàn quyền' : '<i class="fa-solid fa-mobile-screen"></i> OTP · Hạn chế';
+    return b;
+  },
   /** Avatar: ảnh đã tải lên, không có thì chữ cái đầu của họ tên trên nền màu cố định theo tên đăng nhập */
   avatar(u, size = 32) {
     const box = document.createElement('span');
@@ -58,7 +70,7 @@ const Account = {
    *  Nhóm đang chứa trang mở thì luôn mở; còn lại nhớ trạng thái lần trước. Người khác giữ thanh bên như cũ */
   navGroups(u) {
     const nav = document.querySelector('.app-sidebar nav'); if (!nav) return;
-    const want = u.role === 'admin' || LEAD_ROLES.includes(u.role);
+    const want = isAdminRole(u.role) || LEAD_ROLES.includes(u.role);
     for (const g of NAV_GROUPS) {
       let box = nav.querySelector(`.nav-group[data-group="${g.key}"]`);
       if (!want) { if (box) { box.replaceWith(...box.querySelector('.nav-sub').children); } continue; }
@@ -95,7 +107,7 @@ const Account = {
     document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    if (CONFIG.DEMO) { document.body.dataset.role = 'admin'; menu.replaceChildren(el('div', '', 'Chế độ dữ liệu mẫu'), el('div', 'muted', 'Mở qua máy chủ (node server.js) để đăng nhập.')); return; }
+    if (CONFIG.DEMO) { document.body.dataset.role = 'root'; document.body.classList.add('is-admin', 'is-root'); menu.replaceChildren(el('div', '', 'Chế độ dữ liệu mẫu'), el('div', 'muted', 'Mở qua máy chủ (node server.js) để đăng nhập.')); return; }
     // Gọi cùng lúc với auth/me (không đợi biết tài khoản): số tin chưa đọc, quyền thêm nhiệm vụ (nút trên thanh trên cùng; trang Nhiệm vụ tự hỏi riêng)
     Inbox.start();
     if (!document.getElementById('taskAdd')) this.taskMeta = api.req('GET', '/api/tasks/meta').catch(() => null);
@@ -111,17 +123,18 @@ const Account = {
       };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
       info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (ROLE_NAMES[u.role] || u.role)));
+      if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Thông tin tài khoản', 'profile.html'),
-        ...(u.role === 'admin' ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
+        ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
         item('fa-key', 'Đổi mật khẩu', 'change-password.html?next=' + encodeURIComponent(page)),
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
       // Thanh bên: thêm mục Quản trị cho admin
       const nav = document.querySelector('.app-sidebar nav');
-      if (u.role === 'admin' && nav && !nav.querySelector('a[href="admin.html"]')) {
+      if (isAdminRole(u.role) && nav && !nav.querySelector('a[href="admin.html"]')) {
         const a = el('a', 'sidebar-link' + (page === 'admin.html' ? ' active' : '')); a.href = 'admin.html';
         a.innerHTML = '<i class="fa-solid fa-screwdriver-wrench"></i> '; a.append('Quản trị');
         nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);
@@ -134,29 +147,28 @@ const Account = {
 
   /** Thanh trên cùng của người không phải admin: thay ngày cập nhật + nút làm mới (ẩn bằng CSS) bằng nút "Thêm nhiệm vụ" —
    *  chỉ khi được thêm nhiệm vụ trên web (phòng dùng Google Sheet không có). Bấm: sang trang Nhiệm vụ và mở form thêm.
-   *  Điện thoại (thanh trên không có chỗ): nút tròn dấu cộng trôi nổi góc dưới phải (.m-fab) — cả admin, mọi trang trừ Nhiệm vụ và Tin nhắn */
+   *  Điện thoại (thanh trên không có chỗ): nút tròn dấu cộng trôi nổi (mobile.js Mobile.fab) — bấm bung "Thêm nhiệm vụ" / "Nhắn tin cho…" */
   addTaskButton(u) {
     const host = document.querySelector('.app-header .header-left');
-    if (!host || CONFIG.DEMO || this.addTaskAsked || document.getElementById('taskAdd')) return; // trang Nhiệm vụ đã có nút Thêm nhiệm vụ riêng
+    if (!host || CONFIG.DEMO || this.addTaskAsked) return;
     this.addTaskAsked = true;
+    const fab = can => { if (typeof Mobile !== 'undefined') Mobile.fab(can); };
+    if (document.getElementById('taskAdd')) return fab(null);   // trang Nhiệm vụ: có nút Thêm riêng, quyền thêm xét lúc bấm nút cộng (nút Thêm đang hiện hay ẩn)
     (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
-      if (!m || !m.canCreate) return;
-      if (u.role !== 'admin') {
+      const can = !!(m && m.canCreate);
+      if (can && u.role !== 'root') { // quản trị viên phòng là cán bộ: vẫn có nút Thêm nhiệm vụ
         const a = document.createElement('a');
         a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
         host.append(a);
       }
-      if (document.body.dataset.page === 'messages') return;
-      const f = document.createElement('a');
-      f.className = 'm-fab m-only'; f.href = 'tasks.html?add=1'; f.title = 'Thêm nhiệm vụ'; f.setAttribute('aria-label', 'Thêm nhiệm vụ');
-      f.innerHTML = '<i class="fa-solid fa-plus"></i>';
-      document.body.append(f);
-    }).catch(() => { this.addTaskAsked = false; });
+      fab(can);
+    }).catch(() => { this.addTaskAsked = false; fab(false); });
   },
 
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   set(u) {
     this.user = window.__user = u; document.body.dataset.role = u.role; this.brand(u); this.navGroups(u);
+    document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa
     const cl = document.body.classList, see = [...(u.duties || []), ...(u.viewDuties || [])];
@@ -164,7 +176,10 @@ const Account = {
     see.forEach(d => cl.add('duty-' + d.code.toLowerCase()));
     (u.viewDuties || []).forEach(d => cl.add('ro-' + d.code.toLowerCase()));
     // Gói thầu: admin, lãnh đạo, hoặc phụ trách / được xem lĩnh vực Kế toán / Đấu thầu → hiện mục có data-duty="pkg"
-    const pkg = u.role === 'admin' || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase()));
+    // Quản trị viên đăng nhập bằng mã OTP: quyền hạn chế (server chặn thật — tier.js), lớp tier-otp ẩn các nút bị cấm (layout.css), Đấu thầu ẩn hẳn
+    const otp = Account.limited(u);
+    document.body.classList.toggle('tier-otp', otp);
+    const pkg = !otp && (isAdminRole(u.role) || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
     document.body.classList.toggle('duty-pkg', pkg);
     this.addTaskButton(u);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
@@ -180,8 +195,8 @@ const Account = {
  *  Phát sự kiện 'key-change' (detail: true = đang mở khóa) để các trang tải lại dữ liệu. */
 const KeyGate = {
   until: 0, timer: null,
-  /** Admin hoặc được phân nhiệm vụ Chứng thư số: mật khẩu thiết bị luôn hiện, không cần admin_key */
-  byDuty() { const u = Account.user; return !!u && (u.role === 'admin' || (u.duties || []).some(d => d.code.toLowerCase() === CONFIG.CTS_DUTY.toLowerCase())); },
+  /** Root hoặc được phân lĩnh vực Chứng thư số (quản trị viên phòng: phòng có lĩnh vực này) — phiên OTP thì không: mật khẩu thiết bị luôn hiện, không cần admin_key */
+  byDuty() { const u = Account.user; return !!u && !Account.limited(u) && (u.role === 'root' || (u.duties || []).some(d => d.code.toLowerCase() === CONFIG.CTS_DUTY.toLowerCase())); },
   unlocked() { return CONFIG.DEMO || this.byDuty() || this.until > Date.now(); },
   remainText() { const s = Math.max(0, Math.round((this.until - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; },
   sync(ms) {
@@ -196,6 +211,7 @@ const KeyGate = {
   /** Hiện hộp nhập admin_key. Trả về true nếu mở khóa thành công, false nếu người dùng hủy. */
   prompt(reason) {
     if (CONFIG.DEMO) return Promise.resolve(true);
+    if (Account.limited(Account.user)) { Utils.toast('Việc này cần đăng nhập bằng token trên máy tính (phiên OTP chỉ có quyền hạn chế).'); return Promise.resolve(false); } // quản trị viên không có admin_key
     return new Promise(resolve => {
       const d = document.createElement('dialog'); d.className = 'key-dlg';
       d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
@@ -230,7 +246,7 @@ const KeyGate = {
 const SessionGuard = {
   KEY: 'qlcv:lastAct', WARN_MS: 5 * 60e3, lastAct: Date.now(), lastPing: Date.now(), s: null, at: 0, leaving: false,
   start(api, s) {
-    if (this.s || !s) return;
+    if (this.s || !s || s.unlimited) return; // phiên quản trị viên (đã qua 2 lớp): không giới hạn, không đếm giờ
     this.api = api; this.set(s); this.mark(true);
     ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove'].forEach(ev => document.addEventListener(ev, () => this.mark(), { passive: true, capture: true }));
     document.addEventListener('scroll', () => this.mark(), { passive: true, capture: true });

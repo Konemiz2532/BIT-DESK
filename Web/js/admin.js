@@ -1,5 +1,7 @@
 // js/admin.js — trang "Quản trị hệ thống" (admin.html): tài khoản, lĩnh vực, phòng, chức vụ, admin_key, phiên đăng nhập, nhật ký, hệ thống
 const AUDIT_NAMES = {
+  login_2fa: 'Đăng nhập 2 lớp', tier_block: 'Bị chặn (cần token)', totp_enroll: 'Đăng ký Google Authenticator', totp_remove: 'Gỡ xác thực 2 lớp',
+  token_enroll: 'Đăng ký token VGCA', token_remove: 'Gỡ token VGCA', token_add: 'Thêm token VGCA', token_revoked: 'Token bị thu hồi (CRL)', token_check: 'Kiểm thu hồi token', totp_backups: 'Tạo mã dự phòng mới', token_test: 'Thử token VGCA',
   key_unlock: 'Mở khóa admin_key', key_fail: 'Nhập sai admin_key', key_issue: 'Cấp admin_key', sheet_write_all: 'Ghi toàn bộ lên Google Sheet', key_revoke: 'Thu hồi admin_key',
   duty_request: 'Xin quyền xem lĩnh vực', duty_approve: 'Duyệt quyền xem lĩnh vực', duty_reject: 'Từ chối quyền xem lĩnh vực',
   duty_revoke: 'Thu hồi quyền xem lĩnh vực', duty_cancel: 'Hủy / thôi xem lĩnh vực',
@@ -12,9 +14,11 @@ const AUDIT_NAMES = {
   task_create: 'Thêm nhiệm vụ', task_assign: 'Giao lại nhiệm vụ', task_delete: 'Xóa nhiệm vụ (thùng rác)', task_restore: 'Khôi phục nhiệm vụ', file_upload: 'Đính kèm file', file_delete: 'Xóa file đính kèm', proposal_create: 'Gửi phiếu đề nghị', proposal_assign: 'Giao xử lý phiếu', proposal_process: 'Phiếu: đã xử lý', proposal_reject: 'Từ chối phiếu', proposal_cancel: 'Hủy phiếu', proposal_complete: 'Phiếu hoàn thành', proposal_more: 'Phiếu: đề nghị bổ sung', proposal_notyet: 'Phiếu: báo chưa xong', proposal_type: 'Loại phiếu đề nghị', proposal_delete: 'Xóa phiếu đề nghị', meeting_create: 'Đăng ký lịch họp', meeting_edit: 'Sửa / dời lịch họp', meeting_cancel: 'Hủy họp', meeting_room: 'Phòng họp', digest: 'Gửi nhắc việc ngay'
 };
 const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu', no_user: 'Không có tài khoản', inactive: 'Tài khoản bị vô hiệu', locked: 'Bị chặn do sai nhiều lần',
-  pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key', temp_expired: 'Mật khẩu tạm hết hạn' };
+  pwchange: 'Sai mật khẩu hiện tại khi đổi', bad_key: 'Sai admin_key', temp_expired: 'Mật khẩu tạm hết hạn',
+  password: 'Đúng mật khẩu, chờ bước 2', login_otp: 'Đăng nhập (mật khẩu + OTP)', login_token: 'Đăng nhập (mật khẩu + token)', token: 'Ký token đúng', bad_token: 'Ký token sai', otp: 'Đúng mã OTP', backup: 'Dùng mã dự phòng', bad_otp: 'Sai mã OTP',
+  no_2fa: 'Admin chưa đăng ký 2 lớp' };
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
-const ROLE_RANK = { unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4 };
+const ROLE_RANK = { unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
 
 window.PageInit = api => {
@@ -23,7 +27,9 @@ window.PageInit = api => {
   const meId = () => Account.user && Account.user.id;
   const fold = s => Utils.fold ? Utils.fold(s) : String(s || '').toLowerCase();
   const fail = err => Utils.showError(err.message);
-  const roleBadge = r => `<span class="badge ${{ admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(ROLE_NAMES[r] || r)}</span>`;
+  // root (quản trị hệ thống): toàn bộ; quản trị viên phòng: chỉ phạm vi phòng mình (máy chủ đã lọc dữ liệu và tự chặn — ở đây chỉ ẩn nút / lựa chọn không dùng được)
+  const isRoot = () => document.body.classList.contains('is-root');
+  const roleBadge = r => `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(ROLE_NAMES[r] || r)}</span>`;
   const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
   const exp = u => u.mustChange && u.tempExpired;   // mật khẩu tạm quá hạn: điện thoại thay nhãn Hoạt động bằng nhãn này (máy tính: nhãn + ghi chú như cũ)
   // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Sở → như cũ
@@ -37,7 +43,7 @@ window.PageInit = api => {
     return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
 
   // ===== Tabs =====
-  const LOADERS = { users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, sessions: loadSessions, logins: loadLogins, audit: loadAudit, system: loadSystem };
+  const LOADERS = { users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, sessions: loadSessions, logins: loadLogins, audit: loadAudit, system: loadSystem };
   const show = tab => {
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -49,18 +55,23 @@ window.PageInit = api => {
   // Điện thoại: hàng thẻ gom thành một ô chọn (tên + số đếm lấy theo nút thẻ, tự cập nhật khi số đếm đổi)
   const tabsNav = document.querySelector('.tabs'), tabSel = document.createElement('select');
   tabSel.className = 'tab-select'; tabSel.setAttribute('aria-label', 'Chọn chức năng quản trị');
-  const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
+  // phiên OTP: bỏ các thẻ toàn quyền (.need-full) khỏi ô chọn — lớp tier-otp có sau khi biết tài khoản (account-ready)
+  const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].filter(b => !(document.body.classList.contains('tier-otp') && b.classList.contains('need-full')) && !(!isRoot() && b.classList.contains('root-only'))).map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
   tabsNav.after(tabSel); syncTabSel();
+  window.addEventListener('account-ready', () => { // biết quyền: vẽ lại theo phạm vi; quản trị viên phòng mở link #system / #tokens → về Tài khoản
+    syncTabSel(); if (!isRoot() && ['tokens', 'system'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
+  });
   new MutationObserver(syncTabSel).observe(tabsNav, { subtree: true, childList: true, characterData: true });
   tabSel.addEventListener('change', () => show(tabSel.value));
   document.querySelector('.tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
-  $('btnRefresh').addEventListener('click', () => LOADERS[S.tab]().catch(fail));
+  (window.RefreshHooks ||= []).push(() => LOADERS[S.tab]()); // nút làm mới trên thanh trên (app.js: nút xoay + thông báo khi xong)
 
   // ===== Tài khoản =====
   S.openGroups = new Set((() => { try { return JSON.parse(localStorage.getItem('admin:openGroups') || '["admin"]'); } catch { return ['admin']; } })());
   async function loadUsers() {
     [S.users, S.duties, S.departments, S.positions] = await Promise.all(['users', 'duties', 'departments', 'positions'].map(k => api.req('GET', '/api/admin/' + k)));
-    $('cUsers').textContent = S.users.length; $('cKeys').textContent = S.users.filter(u => u.hasKey && u.role !== 'admin').length; $('cDuties').textContent = S.duties.length; $('cPos').textContent = S.positions.length; $('cOrg').textContent = S.departments.length;
+    S.loaded.users = true;
+    $('cUsers').textContent = S.users.length; $('cKeys').textContent = S.users.filter(u => u.hasKey && !isAdminRole(u.role)).length; $('cDuties').textContent = S.duties.length; $('cPos').textContent = S.positions.length; $('cOrg').textContent = S.departments.length;
     const sel = $('uDuty'), cur = sel.value; sel.length = 1;
     S.duties.forEach(d => sel.add(new Option(`${d.code} — ${d.name}`, d.id))); sel.value = cur;
     const os = $('oDept'), oc = os.value;
@@ -76,9 +87,9 @@ window.PageInit = api => {
     const posOf = u => S.positions.find(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase());
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
     const isSo = u => u.role === 'unit_lead' || (!u.departmentId && !!(posOf(u) || {}).at_so); // Giám đốc Trung tâm thuộc phòng Trung tâm → nhóm phòng
-    // Quản trị viên luôn là nhóm riêng trên cùng, dù được gán vào phòng nào
-    const groupOf = u => u.role === 'admin' ? 'admin' : isSo(u) ? 'so' : u.departmentId || 'none';
-    const groups = [{ key: 'admin', name: 'Quản trị viên', icon: 'fa-user-shield' }, { key: 'so', name: CONFIG.ORG_NAME, icon: 'fa-landmark' },
+    // Quản trị hệ thống (root) là nhóm riêng trên cùng; quản trị viên phòng là cán bộ → nằm trong nhóm phòng của mình
+    const groupOf = u => u.role === 'root' ? 'admin' : isSo(u) ? 'so' : u.departmentId || 'none';
+    const groups = [{ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }, { key: 'so', name: CONFIG.ORG_NAME, icon: 'fa-landmark' },
       ...S.departments.map(d => ({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0 })), { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
       .map(g => ({ ...g, users: list.filter(u => groupOf(u) === g.key)
         .sort((a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi')) }))
@@ -90,19 +101,19 @@ window.PageInit = api => {
       + (open(g) ? g.users.map(u => `<tr data-id="${u.id}">
       <td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
-      <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'admin' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
+      <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
       <td>${roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
       <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : '<span class="badge s-bad">Vô hiệu hóa</span>'}
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
-      <td><div class="row-actions">
+      <td>${!u.manageable ? '<span class="muted-s" title="Ngoài phạm vi quản trị của bạn (quản trị hệ thống / quản trị viên khác / chính bạn — sửa ở Thông tin tài khoản)">—</span>' : `<div class="row-actions">
         <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
         <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
         <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
         ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
-        <button type="button" class="icon-act danger" data-act="del" title="Xóa tài khoản"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>
-      </div></td></tr>`).join('') : '')).join('') || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
+        <button type="button" class="icon-act danger" data-act="del" title="Xóa tài khoản"${u.id === meId() || u.role === 'root' ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>
+      </div>`}</td></tr>`).join('') : '')).join('') || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
   }
   ['uSearch', 'uRole', 'uState', 'uDuty'].forEach(id => $(id).addEventListener('input', renderUsers));
 
@@ -127,8 +138,17 @@ window.PageInit = api => {
       });
       dep.addEventListener('change', sync); f.querySelector('.user-duties').addEventListener('change', sync); sync();
     }
+    // Cấp Sở (không thuộc phòng) chỉ cho Lãnh đạo Sở: quyền khác → ô "Cấp Sở" khóa, bắt buộc chọn phòng (máy chủ cũng chặn)
+    const role = f && f.querySelector('select[name="role"]'), so = dep && dep.querySelector('[data-so]');
+    if (so && role) {
+      const syncSo = () => {
+        const ok = role.value === 'unit_lead';
+        so.disabled = !ok; so.textContent = ok ? '— Cấp Sở (không thuộc phòng) —' : '— Chọn phòng / đơn vị (chỉ Lãnh đạo Sở thuộc cấp Sở) —'; dep.required = !ok;
+      };
+      role.addEventListener('change', syncSo); syncSo();
+    }
+    if (dep && !so && !dep.value && dep.options.length) dep.selectedIndex = 0; // quản trị viên phòng: không có ô cấp Sở
     // Quyền theo nơi công tác: phòng của đơn vị trực thuộc → "Lãnh đạo phòng sự nghiệp", nơi khác → "Lãnh đạo phòng / đơn vị" (quyền đang chọn vẫn giữ; máy chủ báo lỗi nếu không hợp)
-    const role = f && f.querySelector('select[name="role"]');
     if (dep && role && !role.disabled) {
       const sync = () => {
         const child = !!(S.departments.find(d => String(d.id) === dep.value) || {}).parent_id;
@@ -156,21 +176,24 @@ window.PageInit = api => {
     $('secretCopy').onclick = async () => { try { await navigator.clipboard.writeText(secret); Utils.toast('Đã sao chép'); } catch { getSelection().selectAllChildren($('secretVal')); } };
   };
   const userForm = u => {
-    const roles = Object.entries(ROLE_NAMES).map(([k, v]) => `<option value="${k}"${(u ? u.role : 'specialist') === k ? ' selected' : ''}>${v}</option>`).join('');
+    const cur = u ? u.role : 'specialist', can = k => k === cur || (k !== 'root' && (isRoot() || ['specialist', 'dept_lead', 'sub_lead'].includes(k)));
+    const roles = Object.entries(ROLE_NAMES).filter(([k]) => can(k)).map(([k, v]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${v}</option>`).join('');
     const mine = new Set(u ? u.duties.map(d => d.id) : []);
     const duties = S.duties.length ? S.duties.map(d => `<label class="chk" title="${e(d.description)}" data-dept="${d.shared ? '' : d.department_id}"><input type="checkbox" name="duty" value="${d.id}"${mine.has(d.id) ? ' checked' : ''}>
       <b>${e(d.code)}</b> ${e(d.name)}${d.shared ? ' <small class="badge s-ok">Sở</small>' : ''}</label>`).join('') : '<span class="muted-s">Chưa có lĩnh vực nào — thêm ở tab "Lĩnh vực".</span>';
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
       <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
-      ${PROFILE_FORM.map(([k, l]) => k === 'position' ? `<label>${l}<select name="position">${Utils.positionOptions(u ? u.position : '', S.positions)}</select></label>`
+      ${PROFILE_FORM.map(([k, l]) => k === 'position' ? (u && u.role === 'root' ? `<label>${l}<select disabled><option>${e(u.position)}</option></select></label>`
+        : `<label>${l}<select name="position">${Utils.positionOptions(u ? u.position : '', S.positions)}</select></label>`)
         : `<label>${l}<input name="${k}" value="${e(u ? u[k] : '')}"${k === 'email' ? ' type="email"' : ''}></label>`).join('')}
-      <label>Thuộc phòng<select name="department_id"><option value="">— Cấp Sở / chưa thuộc phòng —</option>${Utils.deptOptions(S.departments, u && u.departmentId)}</select></label>
-      <label>Quyền<select name="role"${u && u.id === meId() ? ' disabled title="Không tự đổi quyền của mình"' : ''}>${roles}</select></label>
+      ${u && u.role === 'root' ? `<label>Thuộc phòng<select disabled><option>${e(CONFIG.ORG_NAME)} (cấp Sở)</option></select></label>`
+        : `<label>Thuộc phòng<select name="department_id">${isRoot() ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (chỉ Lãnh đạo Sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></label>`}
+      <label>Quyền<select name="role"${u && u.id === meId() ? ' disabled title="Không tự đổi quyền của mình"' : u && u.role === 'root' ? ' disabled title="Quản trị hệ thống chỉ có một, không đổi quyền"' : ''}>${roles}</select></label>
       <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Sở)</small></legend>${duties}</fieldset></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> ${u ? 'Đổi quyền có hiệu lực ngay.' : 'Mật khẩu tạm tự sinh, hiện một lần sau khi tạo. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.'}
-        Quản trị viên: toàn quyền + trang Quản trị • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
+        Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
         • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình.
-        Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Không có quyền quản trị ngoài Quản trị viên.</p>
+        Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Quản trị hệ thống (root) chỉ có một, không tạo thêm được.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${u ? 'Lưu' : 'Tạo tài khoản'}</button></div></form>`;
   };
   $('uAdd').addEventListener('click', () => openDialog(userForm(null), async d => {
@@ -237,7 +260,7 @@ window.PageInit = api => {
   const dutyForm = async d => {
     let fields; try { fields = await api.req('GET', '/api/fields'); } catch (err) { return fail(err); } // admin thấy mọi danh mục
     const mine = new Set(d ? d.fields.map(f => f.id) : []);
-    const deps = `<option value=""${d && d.shared ? ' selected' : ''}>${e(CONFIG.ORG_NAME)} — dùng chung cho mọi phòng</option>` +
+    const deps = (isRoot() ? `<option value=""${d && d.shared ? ' selected' : ''}>${e(CONFIG.ORG_NAME)} — dùng chung cho mọi phòng</option>` : '') +
       Utils.deptOptions(S.departments, d ? d.department_id : S.departments[0] && S.departments[0].id);
     const picks = fields.map(f => {
       if (f.is_default) return `<label class="chk" title="${e(f.name)} • danh mục mặc định, lĩnh vực nào cũng có"><input type="checkbox" checked disabled>
@@ -271,18 +294,20 @@ window.PageInit = api => {
     const root = `<tr class="org-root"><td><i class="fa-solid fa-landmark"></i> <b>${e(CONFIG.ORG_NAME)}</b></td><td><span class="muted-s">Cơ quan</span></td><td><span class="muted-s">—</span></td><td><span class="muted-s" title="Lãnh đạo Sở, người chưa thuộc phòng">Nhập trên web</span></td>
       <td class="c" title="Lĩnh vực chung của Sở">${S.duties.filter(d => d.shared).length}</td><td class="c" title="Tài khoản không thuộc phòng nào (cấp Sở)">${S.users.filter(u => !u.departmentId).length}</td>
       <td class="actions"><button type="button" class="icon-act" data-pact="add" title="Thêm phòng / đơn vị trực thuộc Sở"><i class="fa-solid fa-folder-plus"></i></button></td></tr>`;
-    $('pTable').querySelector('tbody').innerHTML = root + S.departments.map(x => {
+    $('pAdd').hidden = !isRoot();
+    $('pTable').querySelector('tbody').innerHTML = (isRoot() ? root : '') + S.departments.map(x => {
       const sib = siblings(x), last = sib.at(-1) === x;
       return `<tr data-id="${x.id}" class="org-d${x.depth}${last ? ' org-last' : ''}"><td><span class="org-name"><i class="fa-solid ${x.kind === 'donvi' ? 'fa-sitemap' : 'fa-building'}"></i> <b>${e(x.name)}</b>${x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span></td>
       <td>${x.kind === 'donvi' ? '<span class="badge s-warn">Đơn vị trực thuộc</span>' : `<span class="badge s-info">${x.depth ? 'Phòng của đơn vị' : 'Phòng'}</span>`}</td>
       <td>${x.short_name ? `<span class="badge s-ok">${e(x.short_name)}</span>` : '<span class="muted-s">—</span>'}</td>
       <td>${x.tasks_from === 'sheet' ? '<span class="badge s-warn" title="Nhiệm vụ kéo từ Google Sheet">Google Sheet</span>' : '<span class="badge s-info" title="Nhiệm vụ nhập trên web">Nhập trên web</span>'}${x.depth && !x.task_source ? ' <small class="muted-s">(theo đơn vị)</small>' : ''}</td>
       <td class="c">${x.duties}</td><td class="c">${x.users}</td>
-      <td class="actions"><button type="button" class="icon-act" data-pact="up" title="Lên trên (trong cùng cấp)"${sib[0] === x ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
-        <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>
+      <td class="actions">${x.editable ? `<button type="button" class="icon-act" data-pact="up" title="Lên trên (trong cùng cấp)"${sib[0] === x ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
+        <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>` : ''}
         ${x.kind === 'donvi' && !x.depth ? '<button type="button" class="icon-act" data-pact="add" title="Thêm phòng cho đơn vị này"><i class="fa-solid fa-folder-plus"></i></button>' : ''}
-        <button type="button" class="icon-act" data-pact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>
-        <button type="button" class="icon-act danger" data-pact="del" title="${x.duties || x.users || x.children ? 'Còn lĩnh vực / tài khoản / phòng con' : 'Xóa'}"${x.duties || x.users || x.children ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button></td></tr>`;
+        ${x.editable ? `<button type="button" class="icon-act" data-pact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act danger" data-pact="del" title="${x.duties || x.users || x.children ? 'Còn lĩnh vực / tài khoản / phòng con' : 'Xóa'}"${x.duties || x.users || x.children ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>`
+          : '<span class="muted-s" title="Phòng / đơn vị của bạn: quản trị hệ thống sửa">—</span>'}</td></tr>`;
     }).join('');
   }
   /** Thêm / sửa phòng, đơn vị. parentId: thêm phòng con cho đơn vị này (nút thư mục +) */
@@ -290,7 +315,7 @@ window.PageInit = api => {
     const par = x ? x.parent_id || null : parentId || null, units = S.departments.filter(d => d.kind === 'donvi' && !d.depth && (!x || d.id !== x.id));
     openDialog(`<form><h3>${x ? 'Sửa ' + e(x.name) : 'Thêm phòng / đơn vị'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(x ? x.name : '')}" maxlength="150" required placeholder="VD: Phòng Chuyển đổi số, Trung tâm…, Phòng Hành chính - Tổng hợp"></label>
-      <label>Trực thuộc<select name="parent_id"><option value="">${e(CONFIG.ORG_NAME)}</option>${units.map(d => `<option value="${d.id}"${d.id === par ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></label>
+      <label>Trực thuộc<select name="parent_id">${isRoot() ? `<option value="">${e(CONFIG.ORG_NAME)}</option>` : ''}${units.map(d => `<option value="${d.id}"${d.id === par ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></label>
       <label>Loại<select name="kind">${Object.entries(KIND_NAMES).map(([k, n]) => `<option value="${k}"${(x ? x.kind : 'phong') === k ? ' selected' : ''}>${n}${k === 'donvi' ? ' (Chi cục, Trung tâm…)' : ' / Văn phòng'}</option>`).join('')}</select></label>
       <label class="wide">Nguồn nhiệm vụ<select name="task_source">
         <option value="" data-child>Theo đơn vị cấp trên</option>
@@ -345,15 +370,16 @@ window.PageInit = api => {
       <td>${x.at_so || x.department_ids.length ? (x.at_so ? '<span class="badge s-warn" title="Người không thuộc phòng nào chọn được (lãnh đạo Sở), xếp vào nhóm Sở">Cấp Sở</span> ' : '')
         + x.department_ids.map(d => `<span class="badge s-info">${e(depName(d))}</span>`).join(' ') : '<span class="badge s-ok" title="Cấp Sở và phòng nào cũng chọn được">Dùng chung mọi nơi</span>'}</td>
       <td class="c">${x.users}</td>
-      <td class="actions"><button type="button" class="icon-act" data-oact="up" title="Lên trên"${x === S.positions[0] ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
-        <button type="button" class="icon-act" data-oact="down" title="Xuống dưới"${x === S.positions.at(-1) ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>
-        <button type="button" class="icon-act" data-oact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>
-        <button type="button" class="icon-act danger" data-oact="del" title="${x.users ? 'Còn tài khoản giữ chức vụ này' : 'Xóa'}"${x.users ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+      <td class="actions">${isRoot() ? `<button type="button" class="icon-act" data-oact="up" title="Lên trên"${x === S.positions[0] ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
+        <button type="button" class="icon-act" data-oact="down" title="Xuống dưới"${x === S.positions.at(-1) ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>` : ''}
+        ${x.editable ? `<button type="button" class="icon-act" data-oact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act danger" data-oact="del" title="${x.users ? 'Còn tài khoản giữ chức vụ này' : 'Xóa'}"${x.users ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>`
+          : '<span class="muted-s" title="Chức vụ dùng chung / cấp Sở / của phòng khác: quản trị hệ thống sửa">—</span>'}</td></tr>`).join('')
       || `<tr><td colspan="5" class="empty">${S.positions.length ? 'Không có chức vụ phù hợp' : 'Chưa có chức vụ nào — bấm "Thêm chức vụ"'}</td></tr>`;
   }
   ['oSearch', 'oDept'].forEach(id => $(id).addEventListener('input', renderPositions));
   const posForm = x => {
-    const mine = new Set(x ? x.department_ids : []), some = !!(x && (x.at_so || x.department_ids.length));
+    const mine = new Set(x ? x.department_ids : []), some = !isRoot() || !!(x && (x.at_so || x.department_ids.length)); // quản trị viên phòng: luôn "chỉ ở một số nơi" (phòng của mình)
     // Theo cây tổ chức: phòng thuộc Sở; mỗi đơn vị trực thuộc một nhóm (chính đơn vị = ban lãnh đạo đơn vị, rồi các phòng của đơn vị)
     const box = (d, text) => `<label class="chk${text ? ' full' : ''}"><input type="checkbox" name="dep" value="${d.id}"${d.kind === 'phong' ? ' data-phong="1"' : ''}${mine.has(d.id) ? ' checked' : ''}><span>${text || e(d.name)}</span></label>`;
     const sec = (key, title, items) => items.length ? `<div class="scope-sec"><h4>${title}<span><a href="#" data-on="${key}">chọn hết</a> · <a href="#" data-off="${key}">bỏ hết</a></span></h4>
@@ -365,13 +391,13 @@ window.PageInit = api => {
     openDialog(`<form class="pos-form"><h3>${x ? 'Sửa chức vụ ' + e(x.name) : 'Thêm chức vụ'}</h3><div class="form-grid">
       <label class="wide">Tên chức vụ *<input name="name" value="${e(x ? x.name : '')}" maxlength="100" required placeholder="VD: Trưởng phòng"></label>
       <div class="wide pos-scope"><div class="scope-label">Phạm vi sử dụng</div>
-        <label class="def-chk"><input type="radio" name="scope" value="all"${some ? '' : ' checked'}>
+        <label class="def-chk"${isRoot() ? '' : ' hidden'}><input type="radio" name="scope" value="all"${some ? '' : ' checked'}>
           <span><b>Dùng chung mọi nơi</b><small>Cấp Sở và mọi phòng, đơn vị đều chọn được. VD: Chuyên viên, Kế toán.</small></span></label>
         <label class="def-chk"><input type="radio" name="scope" value="some"${some ? ' checked' : ''}>
           <span><b>Chỉ ở một số nơi</b><small>Chỉ tài khoản thuộc nơi được chọn mới chọn được chức vụ này.</small></span></label>
         <div class="scope-box"${some ? '' : ' hidden'}>
           <div class="scope-quick"><a href="#" data-allrooms>Chọn mọi phòng</a> <small class="muted-s">(phòng của Sở và của các đơn vị — VD cho Trưởng phòng)</small> · <a href="#" data-clear>Bỏ chọn tất cả</a></div>
-          <div class="scope-sec"><h4><i class="fa-solid fa-landmark"></i> Lãnh đạo Sở</h4><div class="scope-list one"><label class="chk"><input type="checkbox" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}>
+          <div class="scope-sec"${isRoot() ? '' : ' hidden'}><h4><i class="fa-solid fa-landmark"></i> Lãnh đạo Sở</h4><div class="scope-list one"><label class="chk"><input type="checkbox" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}>
             <span>Cấp Sở <small class="muted-s">— người không thuộc phòng nào (Giám đốc, Phó Giám đốc Sở)</small></span></label></div></div>
           ${sec('room', '<i class="fa-solid fa-building"></i> Các phòng thuộc Sở', top.filter(d => d.kind === 'phong').map(d => box(d)))}
           ${unitSecs}
@@ -414,7 +440,7 @@ window.PageInit = api => {
 
   // ===== admin_key =====
   function renderKeys() {
-    $('kTable').querySelector('tbody').innerHTML = S.users.filter(u => u.role !== 'admin').map(u => `<tr data-id="${u.id}"${u.active ? '' : ' style="opacity:.55"'}>
+    $('kTable').querySelector('tbody').innerHTML = S.users.filter(u => !isAdminRole(u.role) && u.manageable).map(u => `<tr data-id="${u.id}"${u.active ? '' : ' style="opacity:.55"'}>
       <td>${userCell(u)}</td><td>${roleBadge(u.role)}</td>
       <td>${u.hasKey ? '<span class="badge s-ok"><i class="fa-solid fa-check"></i> Chưa dùng</span>'
         : u.keyUsedAt ? '<span class="badge s-info">Đã dùng</span>' : '<span class="badge s-warn">Chưa cấp</span>'}</td>
@@ -441,7 +467,84 @@ window.PageInit = api => {
     } catch (err) { fail(err); }
   });
 
+  // ===== Token VGCA (Lần 76): token được đăng nhập toàn quyền của các quản trị viên =====
+  async function loadTokens() {
+    const r = await api.req('GET', '/api/admin/tokens'); S.tok = r; $('cTok').textContent = r.tokens.length;
+    const sel = $('tokUser'), keep = sel.value || String(meId());
+    sel.innerHTML = r.admins.map(u => `<option value="${u.id}">Thêm cho: ${e(u.fullName)} (${e(u.username)})</option>`).join(''); sel.value = keep;
+    renderTokens(); Utils.showError('');
+  }
+  function renderTokens() {
+    const now = Date.now(), day = t => new Date(t).toLocaleDateString('vi-VN'), cn = s => (String(s).split(', ').find(x => x.startsWith('CN=')) || s).replace(/^CN=/, '');
+    const org = s => String(s).split(', ').filter(x => /^(OU|O)=/.test(x)).map(x => x.slice(x.indexOf('=') + 1)).join(' – ');
+    const liveBy = new Map(); S.tok.tokens.forEach(t => { if (t.valid_to > now && !t.revoked_at) liveBy.set(t.user_id, (liveBy.get(t.user_id) || 0) + 1); });
+    // Danh sách thu hồi (CRL) — máy chủ tự kiểm mỗi vài giờ (Server/tokenwatch.js)
+    $('tokCrl').innerHTML = S.tok.crl.length ? S.tok.crl.map(c => `<i class="fa-solid fa-shield-halved"></i> Danh sách thu hồi <code>${e(c.url.replace(/^https?:\/\//, ''))}</code>: `
+      + (c.lastOk ? `bản ${Fmt.time(c.thisUpdate)} (${(c.count || 0).toLocaleString('vi-VN')} chứng thư bị thu hồi), tải lúc ${Fmt.time(c.lastOk)}` : 'chưa tải được')
+      + (c.ok ? '' : ` — <b style="color:#c0392b">lần tải gần nhất lỗi: ${e(c.error || '')}</b>`)
+      + (c.nextUpdate && c.nextUpdate < Date.now() ? ` — <b style="color:#c0392b">bản này đã hết hiệu lực từ ${new Date(c.nextUpdate).toLocaleDateString('vi-VN')}, CA chưa phát hành bản mới</b>` : '')).join('<br>') : '<i class="fa-solid fa-shield-halved"></i> Chưa kiểm danh sách thu hồi lần nào (máy chủ tự kiểm sau khi khởi động và mỗi vài giờ).';
+    const VIA = { file: 'nhập file', sign: 'ký bằng token', cli: 'lệnh máy chủ' };
+    $('tTable').querySelector('tbody').innerHTML = S.tok.tokens.map(t => {
+      const left = t.valid_to - now, dead = left <= 0 || t.revoked_at;
+      const st = (t.revoked_at ? `<span class="badge s-bad" title="Theo danh sách thu hồi (CRL) của Ban Cơ yếu">Bị thu hồi ${new Date(t.revoked_at).toLocaleDateString('vi-VN')}</span>`
+        : left <= 0 ? '<span class="badge s-bad">Hết hạn</span>' : left < 30 * 864e5 ? `<span class="badge s-warn">Còn ${Math.ceil(left / 864e5)} ngày</span>` : '<span class="badge s-ok">Còn hạn</span>')
+        + (t.crl_checked_at && !t.revoked_at ? `<div class="muted-s">CRL: không bị thu hồi (${Fmt.time(t.crl_checked_at)})</div>` : '');
+      return `<tr data-id="${t.id}"${dead ? ' style="opacity:.6"' : ''}>
+        <td>${e(t.username)}${liveBy.get(t.user_id) < 2 && left > 0 ? ' <span class="badge s-warn" title="Nên có ít nhất 2 token còn hạn">chỉ 1 token</span>' : ''}</td>
+        <td><b>${e(cn(t.subject))}</b><div class="muted-s">${e(org(t.subject))}</div><div class="muted-s">Cấp bởi: ${e(cn(t.issuer))}</div></td>
+        <td><code>${e(t.serial)}</code></td><td>${day(t.valid_from)} → <b>${day(t.valid_to)}</b></td>
+        <td>${st}${t.id === S.tok.currentToken ? ' <span class="badge s-info">Phiên này</span>' : t.sessions ? ` <span class="badge s-info">${t.sessions} phiên</span>` : ''}</td>
+        <td>${Fmt.time(t.added_at)}<div class="muted-s">${e(t.added_by || '')}${t.via ? ' • ' + (VIA[t.via] || e(t.via)) : ''}</div></td>
+        <td>${t.last_used_at ? Fmt.time(t.last_used_at) : '—'}</td>
+        <td><button type="button" class="btn ghost small danger-text" data-tok-del><i class="fa-solid fa-trash"></i> Gỡ</button></td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="empty">Chưa có token nào</td></tr>';
+  }
+  $('tTable').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-tok-del]'); if (!b) return;
+    const t = S.tok.tokens.find(x => x.id === +b.closest('tr').dataset.id), now = Date.now();
+    const lastLive = t.valid_to > now && !t.revoked_at && S.tok.tokens.filter(x => x.user_id === t.user_id && x.valid_to > now && !x.revoked_at).length === 1;
+    const msg = `Gỡ token serial ${t.serial} của ${t.username}?` + (t.id === S.tok.currentToken ? ' Phiên này đang đăng nhập bằng token đó → sẽ bị đăng xuất.' : t.sessions ? ` ${t.sessions} phiên đang đăng nhập bằng token này sẽ bị đóng.` : '')
+      + (lastLive ? ' ĐÂY LÀ TOKEN CÒN HẠN CUỐI CÙNG của tài khoản: gỡ xong chỉ đăng nhập được bằng mã OTP (quyền hạn chế).' : '');
+    if (!await Dlg.confirm(msg)) return;
+    try { await api.req('DELETE', '/api/admin/tokens/' + t.id); Utils.toast('Đã gỡ token ' + t.serial); await loadTokens(); } catch (err) { fail(err); }
+  });
+  $('tokCheck').addEventListener('click', async () => {
+    const b = $('tokCheck'); b.disabled = true; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang tải danh sách thu hồi…';
+    try {
+      const r = await api.req('POST', '/api/admin/tokens/check', {}), c = r.crl || {};
+      await loadTokens();
+      if (c.revoked && c.revoked.length) Dlg.alert('CÓ TOKEN BỊ THU HỒI: ' + c.revoked.join(', ') + '. Token đó không đăng nhập được nữa.');
+      else if (c.errors && c.errors.length) Dlg.alert('Chưa kiểm xong: ' + c.errors.join('; '));
+      else Utils.toast(`Đã kiểm ${c.checked || 0} token: không token nào bị thu hồi`);
+    } catch (err) { fail(err); } finally { b.disabled = false; b.innerHTML = '<i class="fa-solid fa-shield-halved"></i> Kiểm tra thu hồi'; }
+  });
+  $('tokImport').addEventListener('click', () => { $('tokFile').value = ''; $('tokFile').click(); });
+  $('tokFile').addEventListener('change', async () => {
+    const f = $('tokFile').files[0]; if (!f) return;
+    if (f.size > 20000) return fail(new Error('File quá lớn — cần file chứng thư .crt / .cer (vài KB).'));
+    const buf = new Uint8Array(await f.arrayBuffer()); let bin = ''; buf.forEach(x => { bin += String.fromCharCode(x); });
+    try { await api.req('POST', '/api/admin/tokens', { user_id: +$('tokUser').value, cert: /-----BEGIN/.test(bin) ? bin : btoa(bin) }); Utils.toast('Đã thêm token từ file ' + f.name); await loadTokens(); }
+    catch (err) { Dlg.alert(err.message); }
+  });
+  /** Thêm token đang cắm: ký mã thử thách (chứng minh có token thật); lệnh ký chưa chắc → thử lệnh còn lại nếu chữ ký không khớp */
+  $('tokSign').addEventListener('click', async () => {
+    const btn = $('tokSign'); btn.disabled = true;
+    try {
+      if (!await VGCA.available()) throw new Error('Không kết nối được phần mềm ký số VGCA SignService trên máy này. Mở phần mềm, cắm token rồi thử lại.');
+      if (!await Dlg.confirm('Cắm token cần thêm vào máy, bấm Đồng ý rồi chọn chứng thư / nhập PIN trên hộp thoại của phần mềm ký số.')) return;
+      const first = VGCA.pref();
+      for (const cmd of [first, first === 'SignMsg' ? 'SignHash' : 'SignMsg']) {
+        const { hash } = await api.req('POST', '/api/admin/tokens/challenge', {});
+        const sig = await VGCA.sign(hash, cmd);
+        try { await api.req('POST', '/api/admin/tokens/sign', { ...sig, user_id: +$('tokUser').value }); VGCA.remember(cmd); Utils.toast('Đã thêm token đang cắm'); return await loadTokens(); }
+        catch (err) { if (cmd !== first || !/Chữ ký/.test(err.message)) throw err; }
+      }
+    } catch (err) { Dlg.alert(err.message); } finally { btn.disabled = false; }
+  });
+
   // ===== Phiên đăng nhập =====
+  /** Nhãn hạng phiên quản trị viên (sessions.tier / audit_log.tier do server ghi): token = toàn quyền, otp = hạn chế */
+  const tierOf = x => x.tier === 'token' || x.tier === 'otp' ? ' ' + Account.tierBadge(x.tier).outerHTML : '';
   async function loadSessions() {
     S.sessions = await api.req('GET', '/api/admin/sessions'); $('cSess').textContent = S.sessions.length; renderSessions(); Utils.showError('');
   }
@@ -449,10 +552,10 @@ window.PageInit = api => {
     const q = fold($('sSearch').value.trim()), now = Date.now();
     const list = S.sessions.filter(s => !q || fold([s.username, s.full_name, s.ip, s.user_agent].join(' ')).includes(q));
     $('sTable').querySelector('tbody').innerHTML = list.map(s => `<tr data-id="${s.id}">
-      <td>${userCell(s)}</td><td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}</td>
-      <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td><td>${Fmt.time(s.expires_at)}</td>
+      <td>${userCell(s)}</td><td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}${tierOf(s)}</td>
+      <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td><td>${s.tier === 'otp' || s.tier === 'token' ? 'Không giới hạn' : Fmt.time(s.expires_at)}</td>
       <td>${s.unlock_until > now ? `<span class="badge s-warn"><i class="fa-solid fa-lock-open"></i> đến ${new Date(s.unlock_until).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>` : '<span class="muted-s">Khóa</span>'}</td>
-      <td>${s.current ? '' : '<button type="button" class="btn ghost small" data-close-s>Đóng phiên</button>'}</td></tr>`).join('')
+      <td>${s.current ? '' : '<button type="button" class="btn ghost small need-full" data-close-s>Đóng phiên</button>'}</td></tr>`).join('')
       || '<tr><td colspan="8" class="empty">Không có phiên phù hợp</td></tr>';
   }
   $('sSearch').addEventListener('input', renderSessions);
@@ -466,7 +569,7 @@ window.PageInit = api => {
   function renderLogins() {
     const q = fold($('lSearch').value.trim()), ok = $('lOk').value;
     const list = S.logins.filter(l => (!q || fold(`${l.username} ${l.ip}`).includes(q)) && (!ok || String(l.ok) === ok));
-    $('lTable').querySelector('tbody').innerHTML = list.map(l => `<tr><td>${Fmt.time(l.at)}</td><td>${e(String(l.username || '').replace(/^key:/, ''))}</td><td>${e(l.ip)}</td>
+    $('lTable').querySelector('tbody').innerHTML = list.map(l => `<tr><td>${Fmt.time(l.at)}</td><td>${e(String(l.username || '').replace(/^(key|2fa):/, ''))}</td><td>${e(l.ip)}</td>
       <td>${l.ok === 1 ? '<span class="badge s-ok">Thành công</span>' : l.ok === -1 ? '<span class="badge s-bad">Bị chặn</span>' : '<span class="badge s-warn">Thất bại</span>'}</td>
       <td>${e(LOGIN_REASONS[l.reason] || l.reason || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Không có bản ghi</td></tr>';
   }
@@ -482,7 +585,7 @@ window.PageInit = api => {
   function renderAudit() {
     const q = fold($('aSearch').value.trim()), act = $('aAction').value;
     const list = S.audit.filter(a => (!q || fold(`${a.username} ${a.detail}`).includes(q)) && (!act || a.action === act));
-    $('aTable').querySelector('tbody').innerHTML = list.map(a => `<tr><td>${Fmt.time(a.at)}</td><td>${e(a.username || '—')}</td>
+    $('aTable').querySelector('tbody').innerHTML = list.map(a => `<tr><td>${Fmt.time(a.at)}</td><td>${e(a.username || '—')}${tierOf(a)}</td>
       <td><span class="badge ${/fail|delete|revoke/.test(a.action) ? 's-bad' : /key|password/.test(a.action) ? 's-warn' : 's-info'}">${e(AUDIT_NAMES[a.action] || a.action)}</span></td>
       <td>${e(a.detail || '')}</td><td>${e(a.ip || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Chưa có hoạt động nào</td></tr>';
   }
@@ -505,7 +608,7 @@ window.PageInit = api => {
     $('sysWrite').innerHTML = !w.enabled ? 'Đang tắt — điền SHEET_WRITE_URL và SHEET_WRITE_TOKEN trong Data/config.json (hướng dẫn trong Server/apps-script/Code.gs)'
       : [`Ghi xong gần nhất: ${w.lastOkAt ? e(Fmt.time(Date.parse(w.lastOkAt))) : 'chưa có'}`, w.pending ? `đang chờ ghi ${w.pending} nhiệm vụ` : 'không còn gì chờ ghi',
         w.failed ? `<span style="color:#c0392b">${w.failed} nhiệm vụ không khớp dòng trên sheet</span>` : '',
-        w.lastError && w.pending ? `<br><span style="color:#c0392b">Lỗi: ${e(w.lastError.replace(/^\S+ /, ''))}</span>` : '',
+        w.lastError && w.pending ? `<br><span style="color:#c0392b">Lỗi lúc ${e(Fmt.time(Date.parse(w.lastError.split(' ')[0])))}: ${e(w.lastError.replace(/^\S+ /, ''))}</span>` : '',
         w.failedList.length ? '<br>' + w.failedList.slice(0, 8).map(x => `${e(x.owner)} • STT ${e(x.stt)}: ${e(x.last_error)}`).join('<br>') : '']
         .filter(Boolean).join(' • ');
     $('sysData').textContent = `Nhiệm vụ, chứng thư, danh mục • ${size(s.files.data)}`;
@@ -520,25 +623,25 @@ window.PageInit = api => {
   $('sysDigestBtn').addEventListener('click', async ev => {
     const b = ev.currentTarget;
     if (!await Dlg.confirm('Gửi bản nhắc việc (quá hạn, sắp đến hạn) cho mọi người ngay bây giờ? Hôm nay sẽ không tự gửi lần nữa.', { title: 'Nhắc việc', ok: 'Gửi' })) return;
-    b.disabled = true;
+    const done = Utils.busy(b, 'Đang gửi…');
     try { const r = await api.req('POST', '/api/admin/digest', {}); Utils.toast(`Đã gửi nhắc việc cho ${r.users} người`); loadSystem(); } catch (err) { Dlg.alert(err.message); }
-    b.disabled = false;
+    done();
   });
   $('sysWriteBtn').addEventListener('click', async ev => {
     const b = ev.currentTarget; // lấy trước khi await: sau đó currentTarget = null
     if (!await Dlg.confirm('Ghi Ưu tiên, Danh mục và Reject của mọi nhiệm vụ lên Google Sheet (cột D, E, I)? Chỉ ghi vào dòng khớp đúng STT và nội dung nhiệm vụ.', { title: 'Ghi toàn bộ lên sheet', ok: 'Ghi' })) return;
-    b.disabled = true;
-    try { const r = await api.req('POST', '/api/admin/sheet-write'); Utils.toast(`Đã đưa ${r.queued} nhiệm vụ vào hàng đợi ghi lên sheet`); await loadSystem(); } catch (err) { fail(err); }
-    b.disabled = false;
+    const done = Utils.busy(b, 'Đang ghi…');
+    try { const r = await api.req('POST', '/api/admin/sheet-write'); Utils.toast(`Đã đưa ${r.queued} nhiệm vụ vào hàng đợi ghi lên sheet`); await loadSystem(); } catch (err) { Utils.toast('Chưa ghi được: ' + err.message, 'err'); }
+    done();
   });
   $('sysSyncBtn').addEventListener('click', async ev => {
-    const b = ev.currentTarget; b.disabled = true;
-    try { const r = await api.req('POST', '/api/admin/sync'); Utils.toast(`Đã đồng bộ ${r.tasks} nhiệm vụ`); await loadSystem(); } catch (err) { fail(err); }
-    b.disabled = false;
+    const done = Utils.busy(ev.currentTarget, 'Đang đồng bộ…');
+    try { const r = await api.req('POST', '/api/admin/sync'); Utils.toast(`Đã đồng bộ ${r.tasks} nhiệm vụ từ Google Sheet`); await loadSystem(); } catch (err) { Utils.toast('Chưa đồng bộ được: ' + err.message, 'err'); }
+    done();
   });
 
   window.addEventListener('account-ready', () => { if (S.users.length) { renderUsers(); renderKeys(); } }); // đánh dấu "bạn" khi đã biết tài khoản đang dùng
   const start = location.hash.slice(1);
-  show(LOADERS[start] ? start : 'users');
+  show(LOADERS[start] && !(['tokens', 'system'].includes(start) && document.body.classList.contains('is-admin') && !isRoot()) ? start : 'users');
   if (start !== 'sessions') loadSessions().catch(() => {}); // để hiện số phiên trên tab
 };

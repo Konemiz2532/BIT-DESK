@@ -313,7 +313,7 @@ class ChatPage {
       if (ev.target.id === 'chatInput' && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && !Utils.isMobile()) { ev.preventDefault(); if (ev.target.value.trim()) this.$('chatForm').requestSubmit(); }
     });
     main.addEventListener('input', ev => { if (ev.target.id === 'chatInput') { this.grow(ev.target); MiniChat.syncSend(this.$('chatForm'), ev.target); } });
-    const rf = this.$('btnRefresh'); if (rf) rf.addEventListener('click', () => { this.loadList().catch(() => {}); this.poll(); });
+    (window.RefreshHooks ||= []).push(() => { this.poll(); return this.loadList(); }); // nút làm mới trên thanh trên (app.js: nút xoay + thông báo khi xong)
   }
   grow(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; t.style.overflowY = t.scrollHeight > 160 ? 'auto' : 'hidden'; }
 }

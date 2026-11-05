@@ -49,7 +49,18 @@ label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
 .links a:hover{text-decoration:underline}
 .btn:disabled{opacity:.8;cursor:wait;transform:none}
 @media(max-width:900px){
- .page{justify-content:center}.hero{display:none}.foot{right:50%;transform:translateX(50%);white-space:nowrap}
+ .page{justify-content:center}.hero{display:none}.foot{right:50%;transform:translateX(50%);width:calc(100% - 32px);text-align:center}
  .page{padding:16px}.card{padding:26px 22px 22px}h2{font-size:19px}
 }
 @media(prefers-reduced-motion:reduce){.card{animation:none}}
+/* Bước 2 đăng nhập quản trị viên (mã Google Authenticator) */
+.step2-note{font-size:14px;line-height:1.5;color:#334155;margin:0 0 16px;text-align:center}
+.step2-hint{font-size:12.5px;line-height:1.45;color:var(--muted);margin:-6px 0 18px}
+#otp{letter-spacing:.3em;font-size:20px;font-weight:700}
+#otp::placeholder{letter-spacing:normal;font-size:15px;font-weight:400}
+.step2-back{justify-content:center;margin:10px 0 0}
+.step2-switch{text-align:center;font-size:13px;margin:-4px 0 14px}
+.step2-switch a{color:var(--blue);font-weight:700;text-decoration:none}
+.step2-switch a:hover{text-decoration:underline}
+#tokState{text-align:center;margin:0 0 14px}
+[hidden]{display:none!important} /* .row (display:flex) không được đè thuộc tính hidden — VD "Quay lại nhập mật khẩu" chỉ hiện ở bước 2 */

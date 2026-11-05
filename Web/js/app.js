@@ -23,11 +23,23 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   loadAll();
   setInterval(loadAll, CONFIG.REFRESH_INTERVAL);
-  // Nút làm mới (chỉ admin thấy): trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước. Người khác: dữ liệu tự tải lại định kỳ
+  // Nút làm mới (chỉ admin thấy): trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước. Người khác: dữ liệu tự tải lại định kỳ.
+  // Trang riêng (Quản trị, Tin nhắn) thêm việc tải lại vào window.RefreshHooks. Đang chạy: nút xoay, "Ngày cập nhật" → "Đang cập nhật…"; xong / lỗi: thông báo nổi
   window.addEventListener('cts-changed', loadAll); // sau khi import chứng thư
+  window.RefreshHooks = window.RefreshHooks || [];
+  let refreshing = false;
   $('btnRefresh').addEventListener('click', async () => {
-    try { if (needTasks && document.body.dataset.role === 'admin') await api.syncTasks(); } catch (e) { Utils.showError(e.message); }
-    loadAll();
+    if (refreshing) return; refreshing = true;
+    const upd = document.querySelector('.app-header .updated'), wait = document.createElement('span'), done = Utils.busy($('btnRefresh'));
+    wait.className = 'updated upd-busy'; wait.textContent = 'Đang cập nhật…';
+    if (upd) { upd.hidden = true; upd.after(wait); }
+    let msg = 'Đã cập nhật dữ liệu', err = null;
+    try {
+      if (needTasks && document.body.classList.contains('is-admin')) { const r = await api.syncTasks(); if (r && r.tasks != null) msg = `Đã đồng bộ ${r.tasks} nhiệm vụ từ Google Sheet`; }
+    } catch (e) { err = e; }
+    try { await Promise.all([loadAll(), ...window.RefreshHooks.map(f => f())]); } catch (e) { err = err || e; }
+    wait.remove(); if (upd) upd.hidden = false; done(); refreshing = false;
+    if (err) Utils.toast(/^Chưa/.test(err.message) ? err.message : 'Chưa cập nhật được: ' + err.message, 'err'); else Utils.toast(msg);
   });
 
   // Tài khoản: avatar + tên, menu (thông tin tài khoản, quản trị, đổi mật khẩu, đăng xuất). (Server đã kiểm tra đăng nhập trước khi trả trang này.)

@@ -21,7 +21,7 @@ const Mobile = {
   /** Trên điện thoại menu trái bị ẩn cả khối → tự xét data-duty giống layout.css (cts: admin luôn thấy; pkg: theo lớp duty-pkg do account.js gắn) */
   dutyOk(a) {
     const d = a.dataset.duty, b = document.body;
-    return !d || b.classList.contains('duty-' + d) || (d === 'cts' && b.dataset.role === 'admin');
+    return !d || b.classList.contains('duty-' + d) || (d === 'cts' && b.classList.contains('is-root'));
   },
   iconOf(a) { const i = a && a.querySelector('i:not(.ext)'); return i ? i.className : 'fa-solid fa-circle'; },
 
@@ -59,7 +59,7 @@ const Mobile = {
       out.push({ href, label: this.LABEL[href] || a.textContent.trim(), icon: this.iconOf(a), ext: a.target === '_blank' });
     });
     out.push({ href: 'messages.html', label: 'Tin nhắn', icon: 'fa-solid fa-comment' });   // Tài khoản: hàng riêng trên cùng bảng "Thêm" (sheet)
-    if (document.body.dataset.role === 'admin' && !out.some(x => x.href === 'admin.html')) out.push({ href: 'admin.html', label: 'Quản trị', icon: 'fa-solid fa-screwdriver-wrench' });
+    if (document.body.classList.contains('is-admin') && !out.some(x => x.href === 'admin.html')) out.push({ href: 'admin.html', label: 'Quản trị', icon: 'fa-solid fa-screwdriver-wrench' });
     const imp = document.getElementById('btnImport'), sim = document.querySelector('a.sidebar-cta[href*="forms"]');
     if (imp && this.dutyOk(imp) && !document.body.className.includes('ro-cts')) out.push({ action: 'import', label: 'Import chứng thư', icon: 'fa-solid fa-file-import' });
     if (sim && this.dutyOk(sim)) out.push({ href: sim.href, label: 'Kích hoạt SIMPKI', icon: 'fa-solid fa-sim-card', ext: true });
@@ -151,6 +151,31 @@ const Mobile = {
     let pend = false;
     new MutationObserver(() => { if (pend || !this.mq.matches) return; pend = true; requestAnimationFrame(() => { pend = false; all(); }); })
       .observe(document.querySelector('main') || document.body, { childList: true, subtree: true });
+  },
+
+  /** Nút tròn dấu cộng trôi nổi góc dưới phải (kiểu NinhbinhWork): bấm → bung "Thêm nhiệm vụ" (trên) và "Nhắn tin cho…" (dưới), dấu cộng xoay thành X;
+   *  chạm ra ngoài / chọn mục / Esc → thu lại. can: được thêm nhiệm vụ trên web (null = trang Nhiệm vụ: xét nút #taskAdd lúc bấm). Không có ở trang Tin nhắn */
+  fab(can) {
+    if (document.querySelector('.m-fab-wrap') || this.page === 'messages.html') return;
+    const wrap = document.createElement('div'); wrap.className = 'm-fab-wrap m-only';
+    wrap.innerHTML = `<div class="m-fab-scrim"></div><div class="m-fab-menu">
+        <a class="m-fab-act task" href="tasks.html?add=1"><i class="fa-solid fa-clipboard-check"></i><span>Thêm nhiệm vụ</span></a>
+        <a class="m-fab-act msg" href="messages.html?new=1"><i class="fa-solid fa-pen-to-square"></i><span>Nhắn tin cho…</span></a></div>
+      <button type="button" class="m-fab" aria-label="Thêm" aria-expanded="false"><i class="fa-solid fa-plus"></i></button>`;
+    document.body.append(wrap);
+    const btn = wrap.querySelector('.m-fab'), task = wrap.querySelector('.task');
+    const set = on => { wrap.classList.toggle('open', on); btn.setAttribute('aria-expanded', on); };
+    btn.addEventListener('click', () => {
+      const add = document.getElementById('taskAdd');
+      task.hidden = !(can === null ? add && !add.hidden : can);
+      set(!wrap.classList.contains('open'));
+    });
+    wrap.querySelector('.m-fab-scrim').addEventListener('click', () => set(false));
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') set(false); });
+    task.addEventListener('click', ev => {   // đang ở trang Nhiệm vụ: mở form ngay, không tải lại trang
+      const add = document.getElementById('taskAdd');
+      if (add) { ev.preventDefault(); set(false); add.click(); }
+    });
   },
 
   /** Kéo xuống ở đầu trang = tải lại trang — CHỈ app đã cài (PWA): Safari / Chrome trên điện thoại đã có sẵn, app cài trên iPhone thì không.

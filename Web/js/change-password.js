@@ -16,7 +16,7 @@ let forced=false;
 api('/api/auth/me').then(r=>{
   if(r.status===401){location.replace('login.html?expired=1');return}
   const u=r.d.user||{};
-  $('hello').textContent=(u.fullName||u.username||'')+(u.role?' • '+({admin:'Quản trị viên',specialist:'Chuyên viên',dept_lead:'Lãnh đạo phòng / đơn vị',unit_lead:'Lãnh đạo Sở',sub_lead:'Lãnh đạo phòng sự nghiệp'}[u.role]||u.role):'');
+  $('hello').textContent=(u.fullName||u.username||'')+(u.role?' • '+({root:'Quản trị hệ thống',admin:'Quản trị viên',specialist:'Chuyên viên',dept_lead:'Lãnh đạo phòng / đơn vị',unit_lead:'Lãnh đạo Sở',sub_lead:'Lãnh đạo phòng sự nghiệp'}[u.role]||u.role):'');
   $('hello').hidden=false;
   if(u.mustChange){
     forced=true;$('back').hidden=true;

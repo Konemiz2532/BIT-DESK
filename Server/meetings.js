@@ -59,8 +59,8 @@ const label = m => m.private && !m.title ? `cuộc họp riêng tư ${when(m)}` 
 
 /** Người trong cuộc: người đăng ký, chủ trì, người được mời */
 const insiders = m => [...new Set([m.created_by, m.chair_id, ...peopleOf(m.id)].filter(Boolean))];
-const canFull = (u, m) => u.role === 'admin' || !m.private || insiders(m).includes(u.id); // xem đầy đủ
-const canEdit = (u, m) => u.role === 'admin' || m.created_by === u.id || m.chair_id === u.id;
+const canFull = (u, m) => u.role === 'root' || !m.private || insiders(m).includes(u.id); // xem đầy đủ
+const canEdit = (u, m) => u.role === 'root' || m.created_by === u.id || m.chair_id === u.id;
 
 /** Phiếu đề nghị gắn với cuộc họp (bảng proposals có thể chưa có cột meeting_id ở lần chạy đầu) */
 const hasPropCol = () => db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id');
@@ -88,7 +88,7 @@ function cleanMeeting(d, cur) {
   if (!TIME_RE.test(v.start) || !TIME_RE.test(v.end)) throw fail('Giờ họp không hợp lệ');
   if (v.end <= v.start) throw fail('Giờ kết thúc phải sau giờ bắt đầu');
   v.chair_id = +g('chair_id') || null;
-  if (!v.chair_id || !adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'admin'").get(v.chair_id)) throw fail('Hãy chọn người chủ trì');
+  if (!v.chair_id || !adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'").get(v.chair_id)) throw fail('Hãy chọn người chủ trì');
   v.location_kind = g('location_kind') || 'room';
   if (!['room', 'online', 'other'].includes(v.location_kind)) throw fail('Địa điểm không hợp lệ');
   v.room_id = v.location_kind === 'room' ? +g('room_id') || null : null;
@@ -99,7 +99,7 @@ function cleanMeeting(d, cur) {
   v.guests = clean(g('guests'), 2000); v.content = clean(g('content'), 5000);
   v.people = Math.max(0, Math.min(5000, Math.round(+g('people') || 0)));
   const people = 'people_ids' in d ? [...new Set((Array.isArray(d.people_ids) ? d.people_ids : []).map(Number).filter(Number.isInteger))]
-    .filter(id => adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'admin'").get(id)) : null; // bỏ tài khoản quản trị
+    .filter(id => adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'").get(id)) : null; // bỏ tài khoản quản trị hệ thống (quản trị viên phòng là cán bộ: vẫn dự họp)
   // trùng phòng: cùng phòng, cùng ngày, khung giờ giao nhau (cuộc họp chưa hủy)
   if (v.location_kind === 'room') {
     const c = db.prepare("SELECT * FROM meetings WHERE status = 'active' AND location_kind = 'room' AND room_id = ? AND day = ? AND start < ? AND ? < end AND id <> ?")
@@ -137,7 +137,7 @@ function todayFor(day) {
 
 async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (!p.startsWith('/api/meetings') && !p.startsWith('/api/meeting-rooms')) return false;
-  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'admin';
+  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root';
 
   // ===== Phòng họp (admin) =====
   if (p === '/api/meeting-rooms' && m === 'GET') return ok(200, rooms(admin));
@@ -166,7 +166,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   // ===== Cuộc họp =====
   if (p === '/api/meetings/meta' && m === 'GET') { // phòng họp, danh sách người (chủ trì, thành phần) theo phòng
     const deps = new Map(auth.deptTree().map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
-    const users = adb.prepare("SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'admin'").all() // tài khoản quản trị không chủ trì / dự họp
+    const users = adb.prepare("SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root'").all() // quản trị hệ thống không chủ trì / dự họp
       .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo Sở',
         order: x.department_id ? ((deps.get(x.department_id) || {}).order ?? 999) : -1 }))
       .sort((a, b) => a.order - b.order || (RANK[a.role] ?? 5) - (RANK[b.role] ?? 5) || a.name.localeCompare(b.name, 'vi'));

@@ -7,7 +7,7 @@
 // Nhắc người tạo: Đã xử lý được REMIND_DAYS ngày mà chưa xác nhận → nhắc; bấm "Chưa xong" → SNOOZE_DAYS ngày sau nhắc lại;
 //   nhắc rồi mà AUTO_CLOSE_DAYS ngày không trả lời → tự Hoàn thành.
 // Ai xem được: admin (tất cả, chỉ xem), người tạo, người xử lý, mọi người thuộc phòng tạo phiếu và phòng xử lý (lãnh đạo Sở không xem phiếu của người khác).
-const { db, tx } = require('./db'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), { adb } = auth;
+const { db, tx } = require('./db'), tier = require('./tier'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), { adb } = auth;
 
 const DAY = 864e5, REMIND_DAYS = 5, SNOOZE_DAYS = 3, AUTO_CLOSE_DAYS = 2;
 const ST = { sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành', rejected: 'Từ chối', cancelled: 'Đã hủy' };
@@ -77,7 +77,7 @@ const isHandler = (u, p) => handlersOf(p.duty_id).some(h => h.id === u.id);
 /** Người lãnh đạo u giao việc được: tài khoản đang hoạt động cùng phòng (trừ chính mình) */
 const staffOf = u => u.departmentId ? adb.prepare('SELECT id, full_name, username FROM users WHERE active = 1 AND department_id = ? AND id <> ? ORDER BY full_name').all(u.departmentId, u.id)
   .map(x => ({ id: x.id, name: x.full_name || x.username })) : [];
-const visible = (u, p) => u.role === 'admin' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p);
+const visible = (u, p) => u.role === 'root' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p);
 
 // ===== Đọc / ghi =====
 const getP = id => db.prepare('SELECT * FROM proposals WHERE id = ?').get(id);
@@ -105,7 +105,7 @@ function view(u, p, m = names(), files = attachments.listFor('proposal', [p.id])
     creator_dept: auth.deptLabel(p.creator_dept_id), handler_dept: auth.deptLabel(p.handler_dept_id) || '(chưa rõ phòng)', handlers: hs.map(x => x.full_name || x.username),
     assignee_id: p.assignee_id, assignee_name: nameOf(p.assignee_id, m), created_at: p.created_at, updated_at: p.updated_at, processed_at: p.processed_at, closed_at: p.closed_at,
     close_at: p.close_at, mine: p.created_by === u.id, todo: p.assignee_id === u.id && p.status === 'processing' || (isHandler(u, p) && ['sent', 'received'].includes(p.status)), assign_note: p.assign_note, meeting: meetingOf(u, p),
-    actions: actions(u, p), files: files.get(p.id) || [] };
+    actions: tier.restricted(u) ? [] : actions(u, p), files: files.get(p.id) || [] }; // quản trị viên phiên OTP: chỉ xem, tạo
 }
 
 /** Cuộc họp gắn với phiếu (tóm tắt; họp riêng tư mà mình không trong cuộc: chỉ giờ + địa điểm) */
@@ -143,7 +143,7 @@ function tick(now = Date.now()) {
 
 async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (!p.startsWith('/api/proposals') && !p.startsWith('/api/proposal-types')) return false;
-  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'admin';
+  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root';
 
   // ===== Loại phiếu (admin thêm / sửa / ẩn; ai cũng đọc được danh sách đang dùng) =====
   if (p === '/api/proposal-types' && m === 'GET') return ok(200, (admin ? types(true) : types(false)).map(typeView));

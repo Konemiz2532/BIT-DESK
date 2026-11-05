@@ -29,9 +29,9 @@ window.PageInit = api => {
     $('avatarDel').hidden = !u.avatar;
     $('fUser').value = u.username;
     for (const k of ['fullName', 'email', 'phone', 'department']) form.elements[k].value = u[k] || '';
-    form.elements.position.innerHTML = Utils.positionOptions(u.position, positions); // danh sách chức vụ do quản trị viên quản lý
-    form.elements.position.disabled = u.role !== 'admin'; form.elements.position.title = u.role === 'admin' ? '' : 'Chỉ quản trị viên đổi được chức vụ';
-    form.elements.fullName.readOnly = u.role !== 'admin'; // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
+    form.elements.position.innerHTML = u.role === 'root' ? `<option>${e(u.position)}</option>` : Utils.positionOptions(u.position, positions); // danh sách chức vụ do quản trị viên quản lý; root: cố định
+    form.elements.position.disabled = !isAdminRole(u.role) || u.role === 'root'; form.elements.position.title = isAdminRole(u.role) ? '' : 'Chỉ quản trị viên đổi được chức vụ';
+    form.elements.fullName.readOnly = !isAdminRole(u.role); // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
     $('fDept').value = u.departmentName || 'Chưa thuộc phòng';
     $('pMeta').innerHTML = [['Quyền', e(ROLE_NAMES[u.role] || u.role)],
       ['Lĩnh vực', (u.duties || []).length ? u.duties.map(d => `<span class="badge duty" title="${e(d.code)}">${e(d.name)}</span>`).join(' ') : 'Chưa được phân'],
@@ -55,8 +55,16 @@ window.PageInit = api => {
 
   const renderKey = () => {
     const box = $('keyBox'), u = me, on = KeyGate.unlocked();
-    if (KeyGate.byDuty()) { // admin / phụ trách CTS: không cần key
-      box.innerHTML = `<div class="grow"><b>admin_key</b><div class="muted-s"><i class="fa-solid fa-circle-check" style="color:#15803d"></i> ${u.role === 'admin' ? 'Quản trị viên' : 'Bạn phụ trách lĩnh vực Chứng thư số'}: trang Chứng thư số luôn hiện mật khẩu thiết bị, không cần admin_key.</div></div>`;
+    if (Account.limited(u)) { // quản trị viên phiên OTP: không có admin_key, mật khẩu thiết bị ẩn
+      box.innerHTML = '<div class="grow"><b>Mật khẩu thiết bị</b><div class="muted-s"><i class="fa-solid fa-lock"></i> Phiên đăng nhập bằng mã OTP: mật khẩu thiết bị bị ẩn. Đăng nhập bằng token trên máy tính để xem.</div></div>';
+      return;
+    }
+    if (KeyGate.byDuty()) { // root / phụ trách CTS: không cần key
+      box.innerHTML = `<div class="grow"><b>admin_key</b><div class="muted-s"><i class="fa-solid fa-circle-check" style="color:#15803d"></i> ${u.role === 'root' ? 'Quản trị hệ thống' : 'Bạn phụ trách lĩnh vực Chứng thư số'}: trang Chứng thư số luôn hiện mật khẩu thiết bị, không cần admin_key.</div></div>`;
+      return;
+    }
+    if (isAdminRole(u.role)) { // quản trị viên phòng mà phòng không có lĩnh vực Chứng thư số: không dùng admin_key
+      box.innerHTML = '<div class="grow"><b>admin_key</b><div class="muted-s">Quản trị viên không dùng admin_key. Chứng thư số không thuộc phòng / đơn vị bạn quản trị.</div></div>';
       return;
     }
     const badge = u.hasKey ? '<span class="badge s-ok">Đã được cấp</span>' : u.keyUsedAt ? '<span class="badge s-warn">Đã dùng</span>' : '<span class="badge s-warn">Chưa được cấp</span>';
@@ -75,7 +83,7 @@ window.PageInit = api => {
   const loadSessions = async () => {
     const list = await api.req('GET', '/api/auth/sessions');
     $('sessTable').querySelector('tbody').innerHTML = list.map(s => `<tr data-id="${s.id}">
-      <td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}</td>
+      <td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}${s.tier === 'token' || s.tier === 'otp' ? ' ' + Account.tierBadge(s.tier).outerHTML : ''}</td>
       <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td>
       <td class="actions">${s.current ? '' : '<button type="button" class="btn ghost small" data-out title="Đăng xuất phiên này"><i class="fa-solid fa-right-from-bracket"></i><span class="btn-txt"> Đăng xuất</span></button>'}</td></tr>`).join('')
       || '<tr><td colspan="5" class="empty">Không có phiên nào</td></tr>';

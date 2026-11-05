@@ -16,9 +16,10 @@ function approversFor(r) {
   if (!auth.DEPT_LEADS.includes(r.role) && r.department_id) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, r.department_id, r.id); if (x.length) return x; }
   if (parent) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, parent, r.id); if (x.length) return x; }
   const x = activeBy("role = 'unit_lead' AND id <> ?", r.id);
-  return x.length ? x : activeBy("role = 'admin' AND id <> ?", r.id);
+  return x.length ? x : activeBy("role = 'root' AND id <> ?", r.id);
 }
-const canDecide = (u, r) => { const q = userRow(r.user_id); return !!q && u.id !== q.id && (u.role === 'admin' || approversFor(q).some(a => a.id === u.id)); };
+// root: mọi yêu cầu; quản trị viên phòng: yêu cầu của người trong phòng / đơn vị mình
+const canDecide = (u, r) => { const q = userRow(r.user_id); return !!q && u.id !== q.id && (u.role === 'root' || (u.role === 'admin' && auth.inScope(u, q.department_id)) || approversFor(q).some(a => a.id === u.id)); };
 /** pending | active | expired | rejected | cancelled | revoked */
 const stateOf = (r, now = Date.now()) => r.status === 'approved' ? (r.expires_at > now ? 'active' : 'expired') : r.status;
 const dutyInfo = id => adb.prepare('SELECT d.id, d.code, d.name, d.department_id, p.name AS dept FROM duties d LEFT JOIN departments p ON p.id = d.department_id WHERE d.id = ?').get(id);
@@ -27,7 +28,7 @@ const timeText = t => new Date(t).toLocaleString('vi-VN', { hour: '2-digit', min
 
 /** Lĩnh vực tài khoản này xin được (chưa phụ trách, chưa tự xem được do là lãnh đạo) */
 function requestable(u) {
-  if (u.role === 'admin' || u.role === 'unit_lead') return [];
+  if (u.role === 'root' || u.role === 'admin' || u.role === 'unit_lead') return []; // quản trị viên phòng: đã phụ trách mọi lĩnh vực của phòng
   const skip = new Set([...u.duties, ...u.viewDuties.filter(d => d.via === 'lead')].map(d => d.id));
   // chuyên viên: lĩnh vực của phòng mình + của đơn vị cha (phòng thuộc Trung tâm / Chi cục); lãnh đạo: lĩnh vực ngoài phạm vi mình đã tự xem được
   const sub = auth.deptSubtree(u.departmentId), own = [u.departmentId, auth.deptParentId(u.departmentId)].filter(Boolean);
@@ -48,7 +49,7 @@ const getReq = id => adb.prepare('SELECT * FROM duty_requests WHERE id = ?').get
 /** Cho chat.js: thẻ yêu cầu (null nếu yêu cầu không còn / người xem không liên quan) */
 function card(id, u) {
   const r = getReq(id); if (!r) return null;
-  return r.user_id === u.id || canDecide(u, r) || u.role === 'admin' ? view(r, u) : null;
+  return r.user_id === u.id || canDecide(u, r) || u.role === 'root' ? view(r, u) : null;
 }
 
 /** Trả true nếu đã xử lý. u = người dùng đã đăng nhập */
@@ -86,7 +87,7 @@ async function handle(req, res, p, u, { readBody, send }) {
   const rm = p.match(/^\/api\/duty-requests\/(\d+)(?:\/(cancel|decide|revoke))?$/);
   if (!rm) return ok(404, { error: 'Không có API này' });
   const r = getReq(+rm[1]), act = rm[2];
-  if (!r || !(r.user_id === u.id || canDecide(u, r) || u.role === 'admin')) return ok(404, { error: 'Không tìm thấy yêu cầu' });
+  if (!r || !(r.user_id === u.id || canDecide(u, r) || u.role === 'root')) return ok(404, { error: 'Không tìm thấy yêu cầu' });
   if (!act && m === 'GET') return ok(200, view(r, u));
   if (m !== 'POST' || !act) return ok(404, { error: 'Không có API này' });
   const st = stateOf(r), now = Date.now(), d = await readBody(req), x = dutyInfo(r.duty_id) || { code: '?', name: '' };
