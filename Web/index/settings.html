@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cài đặt</title>
+  <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="manifest" href="asset/manifest.json" />
+  <link rel="apple-touch-icon" href="asset/app-180.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QLCV" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body data-page="settings">
+
+  <aside class="app-sidebar">
+    <div>
+      <a class="brand" href="index.html" aria-label="Về trang Tổng quan">
+        <img class="brand-logo" src="asset/logo_cds.png" alt="Chuyển đổi số" />
+        <h1><b class="brand-dept">QUẢN LÝ CÔNG VIỆC</b><span>Sở Khoa học và Công nghệ</span></h1>
+      </a>
+      <nav>
+        <div class="sidebar-sep">Tổng hợp</div>
+        <a href="index.html" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Tổng quan</a>
+        <a href="soon.html" class="sidebar-link"><i class="fa-solid fa-list-check"></i> Nhiệm vụ tới hạn</a>
+        <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
+        <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
+        <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
+        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
+        <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+        <div class="sidebar-sep">Danh mục</div>
+        <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
+        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
+      <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
+      <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author"></span></div>
+    </div>
+  </aside>
+
+  <div class="app-main-wrap">
+    <div class="topbar">
+      <header class="app-header">
+        <div class="header-left">
+          <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
+          <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div class="title">CÀI ĐẶT</div>
+        <div class="header-right">
+          <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden>
+            <div class="muted">Đang tải thông tin tài khoản…</div>
+          </div>
+        </div>
+      </header>
+      <div id="errBanner" class="error-banner" role="alert" hidden></div>
+    </div>
+    <main>
+
+      <!-- Trang Cài đặt (Lần 83), bố cục kiểu HanoiWork: trái = mục cài đặt, phải = nội dung. Điện thoại: danh sách mục → bấm vào mới hiện nội dung (nút quay lại) -->
+      <section id="page-settings" class="page active">
+        <div class="set-wrap">
+          <nav class="panel set-nav" aria-label="Mục cài đặt">
+            <h2>Cài đặt</h2>
+            <a class="set-nav-item" href="#security" data-nav="security"><i class="fa-solid fa-gear"></i><span>Cài đặt bảo mật</span><i class="fa-solid fa-chevron-right set-go"></i></a>
+            <a class="set-nav-item" href="#notify" data-nav="notify"><i class="fa-solid fa-bell"></i><span>Cài đặt thông báo</span><i class="fa-solid fa-chevron-right set-go"></i></a>
+          </nav>
+          <div class="panel set-pane">
+            <section data-view="security" data-nav="security" hidden>
+              <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Cài đặt bảo mật</h3>
+              <div class="set-list">
+                <a class="set-row" href="#security/2fa" id="tfaPanel" hidden><i class="fa-solid fa-shield-halved set-ic"></i><span class="set-txt"><b>Xác thực 2 lớp (2FA)</b><small>Token VGCA, Google Authenticator, mã dự phòng</small></span><i class="fa-solid fa-chevron-right set-go"></i></a>
+                <a class="set-row" href="#security/key"><i class="fa-solid fa-user-shield set-ic"></i><span class="set-txt"><b>Mật khẩu thiết bị (admin_key)</b><small id="keySum"></small></span><i class="fa-solid fa-chevron-right set-go"></i></a>
+                <a class="set-row" href="change-password.html?next=settings.html"><i class="fa-solid fa-lock set-ic"></i><span class="set-txt"><b>Đổi mật khẩu</b><small id="pwInfo"></small></span><i class="fa-solid fa-chevron-right set-go"></i></a>
+                <a class="set-row" href="#security/sessions"><i class="fa-solid fa-desktop set-ic"></i><span class="set-txt"><b>Phiên đăng nhập</b><small id="sessSum"></small></span><i class="fa-solid fa-chevron-right set-go"></i></a>
+              </div>
+            </section>
+            <section data-view="security/2fa" data-nav="security" hidden>
+              <h3 class="set-h"><a href="#security" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Xác thực 2 lớp (2FA)</h3>
+              <div id="tfaBody"></div>
+            </section>
+            <section data-view="security/key" data-nav="security" hidden>
+              <h3 class="set-h"><a href="#security" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Mật khẩu thiết bị (admin_key)</h3>
+              <div class="key-box" id="keyBox"></div>
+            </section>
+            <section data-view="security/sessions" data-nav="security" hidden>
+              <h3 class="set-h"><a href="#security" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Phiên đăng nhập
+                <button type="button" class="btn ghost small" id="logoutOthers" style="margin-left:auto">Đăng xuất các thiết bị khác</button></h3>
+              <div class="table-wrap"><table id="sessTable">
+                <thead><tr><th>Thiết bị / trình duyệt</th><th>Địa chỉ IP</th><th>Đăng nhập lúc</th><th>Hoạt động gần nhất</th><th></th></tr></thead>
+                <tbody></tbody></table></div>
+            </section>
+            <section data-view="notify" data-nav="notify" hidden>
+              <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Cài đặt thông báo</h3>
+              <div class="set-list">
+                <div class="set-row"><i class="fa-solid fa-mobile-screen set-ic"></i><span class="set-txt"><b>Thông báo trên thiết bị này</b><small id="pushInfo">Đang kiểm tra…</small></span>
+                  <label class="switch" title="Bật / tắt thông báo trên thiết bị này"><input type="checkbox" id="pushDev" disabled><span></span></label></div>
+              </div>
+              <div class="set-sub">Nhận thông báo về <small>(áp dụng cho mọi thiết bị đã bật)</small></div>
+              <div class="set-list" id="pushPrefs"></div>
+              <div class="set-list">
+                <div class="set-row"><i class="fa-solid fa-paper-plane set-ic"></i><span class="set-txt"><b>Gửi thông báo thử</b><small>Gửi tới các thiết bị đã bật thông báo của bạn</small></span>
+                  <button type="button" class="btn ghost small" id="pushTest">Gửi thử</button></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="version"><i class="fa-solid fa-tag"></i> Phiên bản <strong class="app-version"></strong> &nbsp;•&nbsp; <span id="footerYear"></span></div>
+    </footer>
+  </div>
+
+  <script src="js/config-web.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/cts.js"></script>
+  <script src="js/catalog.js"></script>
+  <script src="js/import.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/qrcode.js"></script>
+  <script src="js/twofa-ui.js"></script>
+  <script src="js/mobile.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

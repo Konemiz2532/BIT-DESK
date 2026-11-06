@@ -23,7 +23,7 @@ const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['pho
 
 window.PageInit = api => {
   const $ = id => document.getElementById(id), e = Utils.esc, dlg = $('admDialog');
-  const S = { users: [], duties: [], departments: [], positions: [], sessions: [], logins: [], audit: [], tab: 'users', loaded: {} };
+  const S = { users: [], duties: [], departments: [], positions: [], logins: [], audit: [], tab: 'users', loaded: {} };
   const meId = () => Account.user && Account.user.id;
   const fold = s => Utils.fold ? Utils.fold(s) : String(s || '').toLowerCase();
   const fail = err => Utils.showError(err.message);
@@ -43,7 +43,7 @@ window.PageInit = api => {
     return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
 
   // ===== Tabs =====
-  const LOADERS = { users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, sessions: loadSessions, logins: loadLogins, audit: loadAudit, system: loadSystem };
+  const LOADERS = { users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, logins: loadLogins, audit: loadAudit, system: loadSystem };
   const show = tab => {
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -542,28 +542,9 @@ window.PageInit = api => {
     } catch (err) { Dlg.alert(err.message); } finally { btn.disabled = false; }
   });
 
-  // ===== Phiên đăng nhập =====
+  // Phiên đăng nhập của mỗi người: tab Tài khoản (cột Phiên, nút "Đăng xuất mọi thiết bị"); phiên của chính mình: trang Cài đặt (Lần 84 bỏ tab Phiên đăng nhập)
   /** Nhãn hạng phiên quản trị viên (sessions.tier / audit_log.tier do server ghi): token = toàn quyền, otp = hạn chế */
   const tierOf = x => x.tier === 'token' || x.tier === 'otp' ? ' ' + Account.tierBadge(x.tier).outerHTML : '';
-  async function loadSessions() {
-    S.sessions = await api.req('GET', '/api/admin/sessions'); $('cSess').textContent = S.sessions.length; renderSessions(); Utils.showError('');
-  }
-  function renderSessions() {
-    const q = fold($('sSearch').value.trim()), now = Date.now();
-    const list = S.sessions.filter(s => !q || fold([s.username, s.full_name, s.ip, s.user_agent].join(' ')).includes(q));
-    $('sTable').querySelector('tbody').innerHTML = list.map(s => `<tr data-id="${s.id}">
-      <td>${userCell(s)}</td><td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}${tierOf(s)}</td>
-      <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td><td>${s.tier === 'otp' || s.tier === 'token' ? 'Không giới hạn' : Fmt.time(s.expires_at)}</td>
-      <td>${s.unlock_until > now ? `<span class="badge s-warn"><i class="fa-solid fa-lock-open"></i> đến ${new Date(s.unlock_until).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>` : '<span class="muted-s">Khóa</span>'}</td>
-      <td>${s.current ? '' : '<button type="button" class="btn ghost small need-full" data-close-s>Đóng phiên</button>'}</td></tr>`).join('')
-      || '<tr><td colspan="8" class="empty">Không có phiên phù hợp</td></tr>';
-  }
-  $('sSearch').addEventListener('input', renderSessions);
-  $('sTable').addEventListener('click', async ev => {
-    const b = ev.target.closest('[data-close-s]'); if (!b) return;
-    try { await api.req('DELETE', '/api/admin/sessions/' + b.closest('tr').dataset.id); await loadSessions(); } catch (err) { fail(err); }
-  });
-
   // ===== Nhật ký đăng nhập =====
   async function loadLogins() { S.logins = await api.req('GET', '/api/admin/login-log?limit=500'); renderLogins(); Utils.showError(''); }
   function renderLogins() {
@@ -643,5 +624,4 @@ window.PageInit = api => {
   window.addEventListener('account-ready', () => { if (S.users.length) { renderUsers(); renderKeys(); } }); // đánh dấu "bạn" khi đã biết tài khoản đang dùng
   const start = location.hash.slice(1);
   show(LOADERS[start] && !(['tokens', 'system'].includes(start) && document.body.classList.contains('is-admin') && !isRoot()) ? start : 'users');
-  if (start !== 'sessions') loadSessions().catch(() => {}); // để hiện số phiên trên tab
 };

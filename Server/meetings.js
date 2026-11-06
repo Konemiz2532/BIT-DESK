@@ -58,6 +58,7 @@ const when = m => `${m.start}–${m.end} ngày ${dmy(m.day)}`;
 const label = m => m.private && !m.title ? `cuộc họp riêng tư ${when(m)}` : `cuộc họp "${m.title}"`;
 
 /** Người trong cuộc: người đăng ký, chủ trì, người được mời */
+const CHAIR_ROLES = ['unit_lead', 'dept_lead', 'sub_lead']; // được chủ trì họp: lãnh đạo Sở, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
 const insiders = m => [...new Set([m.created_by, m.chair_id, ...peopleOf(m.id)].filter(Boolean))];
 const canFull = (u, m) => u.role === 'root' || !m.private || insiders(m).includes(u.id); // xem đầy đủ
 const canEdit = (u, m) => u.role === 'root' || m.created_by === u.id || m.chair_id === u.id;
@@ -88,7 +89,10 @@ function cleanMeeting(d, cur) {
   if (!TIME_RE.test(v.start) || !TIME_RE.test(v.end)) throw fail('Giờ họp không hợp lệ');
   if (v.end <= v.start) throw fail('Giờ kết thúc phải sau giờ bắt đầu');
   v.chair_id = +g('chair_id') || null;
-  if (!v.chair_id || !adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'").get(v.chair_id)) throw fail('Hãy chọn người chủ trì');
+  // Lần 89: chủ trì chỉ là lãnh đạo Sở / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
+  if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'")
+    : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role IN (${CHAIR_ROLES.map(() => '?').join(',')})`)).get(v.chair_id, ...(cur && cur.chair_id === v.chair_id ? [] : CHAIR_ROLES)))
+    throw fail('Hãy chọn người chủ trì (lãnh đạo Sở hoặc lãnh đạo phòng / đơn vị)');
   v.location_kind = g('location_kind') || 'room';
   if (!['room', 'online', 'other'].includes(v.location_kind)) throw fail('Địa điểm không hợp lệ');
   v.room_id = v.location_kind === 'room' ? +g('room_id') || null : null;

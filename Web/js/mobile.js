@@ -13,7 +13,7 @@ const Mobile = {
   qlvb() { return document.querySelector('.app-sidebar nav a[href*="qlvb"]'); },
   LABEL: { 'index.html': 'Tổng quan', 'tasks.html': 'Nhiệm vụ', 'proposals.html': 'Phiếu', 'meetings.html': 'Lịch họp', 'certs.html': 'Chứng thư',
     'soon.html': 'Tới hạn', 'ca.html': 'Thống kê CTS', 'minutes.html': 'Biên bản', 'packages.html': 'Gói thầu', 'fields.html': 'Danh mục nhiệm vụ',
-    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản' },
+    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt' },
   LABEL_QLVB: 'Văn bản',                                            // nhãn ngắn của Quản lý văn bản trên thanh dưới
   /** Mục menu trái (đã ẩn / hiện theo quyền bằng CSS data-duty) */
   link(href) { return document.querySelector(`.app-sidebar nav a[href="${href}"]`); },
@@ -43,7 +43,7 @@ const Mobile = {
   tabbar() {
     let bar = document.querySelector('.m-tabbar');
     if (!bar) { bar = document.createElement('nav'); bar.className = 'm-tabbar m-only'; bar.setAttribute('aria-label', 'Menu chính'); document.body.append(bar); }
-    const fixed = this.fixed(), more = this.moreItems(fixed), inMore = this.page === 'profile.html' || more.some(x => x.href === this.page);
+    const fixed = this.fixed(), more = this.moreItems(fixed), inMore = ['profile.html', 'settings.html'].includes(this.page) || more.some(x => x.href === this.page);
     const item = (href, label, icon, on, ext) => `<a href="${Utils.esc(href)}" class="m-tab${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''}${ext ? ' target="_blank" rel="noopener"' : ''}><i class="${icon}"></i><span>${label}</span></a>`;
     bar.innerHTML = fixed.map(h => { const a = this.link(h), ext = !!a && a.target === '_blank';
       return item(h, this.LABEL[h] || this.LABEL_QLVB, this.iconOf(a), h === this.page, ext); }).join('')
@@ -60,6 +60,7 @@ const Mobile = {
     });
     out.push({ href: 'messages.html', label: 'Tin nhắn', icon: 'fa-solid fa-comment' });   // Tài khoản: hàng riêng trên cùng bảng "Thêm" (sheet)
     if (document.body.classList.contains('is-admin') && !out.some(x => x.href === 'admin.html')) out.push({ href: 'admin.html', label: 'Quản trị', icon: 'fa-solid fa-screwdriver-wrench' });
+    out.push({ href: 'settings.html', label: 'Cài đặt', icon: 'fa-solid fa-gear' });   // bảo mật + thông báo (Lần 83)
     const imp = document.getElementById('btnImport'), sim = document.querySelector('a.sidebar-cta[href*="forms"]');
     if (imp && this.dutyOk(imp) && !document.body.className.includes('ro-cts')) out.push({ action: 'import', label: 'Import chứng thư', icon: 'fa-solid fa-file-import' });
     if (sim && this.dutyOk(sim)) out.push({ href: sim.href, label: 'Kích hoạt SIMPKI', icon: 'fa-solid fa-sim-card', ext: true });

@@ -1,9 +1,10 @@
 // js/chat.js — trang "Tin nhắn" (messages.html): nhắn tin 1–1, nhóm; kênh hệ thống "Thông báo hệ thống" và "Yêu cầu cần phê duyệt"
 // (thẻ yêu cầu xem lĩnh vực, duyệt / từ chối / thu hồi ngay trong tin nhắn). Server: Server/chat.js, Server/requests.js.
 // Không có kết nối giữ mở: hỏi tin mới định kỳ khi trang đang hiện (không tính là thao tác, không gia hạn phiên).
+// Lần 86, 88: bố cục kiểu HanoiWork (hàng lọc Tất cả / Chưa đọc / Nhóm dưới ô tìm kiếm, nút tròn tạo nhóm góc dưới trái), gửi ảnh / file (nút, dán ảnh, kéo thả — Server/chat.js /files), emoji, kênh hệ thống gắn tích xanh + "Bot".
 class ChatPage {
   constructor(api) {
-    this.api = api; this.me = null; this.people = new Map(); this.chats = []; this.cur = null; this.msgs = []; this.members = [];
+    this.api = api; this.me = null; this.people = new Map(); this.chats = []; this.cur = null; this.msgs = []; this.members = []; this.filter = 'all';
     this.$ = id => document.getElementById(id);
     const self = this; // cho ChatMsg (thao tác trên từng tin)
     this.view = { get chatId() { return self.cur && self.cur.id; }, get me() { return self.me; }, get people() { return self.people; }, get msgs() { return self.msgs; },
@@ -63,13 +64,17 @@ class ChatPage {
     const e = Utils.esc, q = this.$('chatSearch').value.trim().toLowerCase();
     // kênh hệ thống luôn ở trên cùng
     const rank = c => c.kind === 'approval' ? 0 : c.kind === 'notice' ? 1 : 2;
-    const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || b.lastAt - a.lastAt).filter(c => !q || c.title.toLowerCase().includes(q));
+    const f = this.filter, keep = c => f === 'all' || (f === 'unread' ? c.unread > 0 : c.kind === 'group');
+    const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || b.lastAt - a.lastAt).filter(c => (!q || c.title.toLowerCase().includes(q)) && keep(c));
     this.$('chatList').innerHTML = list.map(c => {
       const last = c.last ? (c.last.userId === this.me.id ? 'Bạn: ' : c.kind === 'group' && c.last.name ? c.last.name.split(' ').pop() + ': ' : '') + c.last.body.replace(/\s+/g, ' ') : 'Chưa có tin nhắn';
       return `<button type="button" class="chat-item${this.cur && this.cur.id === c.id ? ' on' : ''}${c.unread ? ' unread' : ''}" data-id="${c.id}">
-        ${this.icon(c)}<span class="ci-main"><span class="ci-top"><b>${e(c.title)}</b><small>${this.when(c.last ? c.last.at : c.lastAt)}</small></span>
-        <span class="ci-last">${e(last)}</span></span>${c.unread ? `<span class="ci-badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>`;
-    }).join('') || `<div class="chat-hint">${q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : 'Chưa có cuộc trò chuyện nào'}</div>`;
+        ${this.icon(c, 46)}<span class="ci-main"><span class="ci-top"><b>${e(c.title)}</b>${MiniChat.bot(c)}<small>${this.when(c.last ? c.last.at : c.lastAt)}</small></span>
+        <span class="ci-bottom"><span class="ci-last">${e(last)}</span>${c.unread ? `<span class="ci-badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
+    }).join('') || `<div class="chat-hint">${q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : f === 'unread' ? 'Không có tin nhắn chưa đọc' : f === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào'}</div>`;
+    const n = this.chats.filter(c => c.unread > 0).length, rn = this.$('chatRail').querySelector('.rail-n');
+    rn.hidden = !n; rn.textContent = n > 99 ? '99+' : n;
+    this.$('chatRail').querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('on', b.dataset.filter === f));
   }
 
   // ===== Một cuộc trò chuyện =====
@@ -88,13 +93,16 @@ class ChatPage {
       : c.kind === 'group' ? `${this.members.length} thành viên` : c.kind === 'approval' ? 'Yêu cầu gửi tới bạn để duyệt' : 'Thông báo tự động từ hệ thống';
     main.innerHTML = `<div class="chat-head">
         <button type="button" class="icon-act chat-back" title="Quay lại danh sách" aria-label="Quay lại"><i class="fa-solid fa-arrow-left"></i></button>
-        ${this.icon(c, 36)}<div class="ch-title"><b>${e(c.title)}</b><small>${e(sub)}</small></div>
-        ${c.kind === 'group' ? '<button type="button" class="icon-act" data-info title="Thành viên nhóm"><i class="fa-solid fa-users-gear"></i></button>' : ''}</div>
+        ${this.icon(c, 40)}<div class="ch-title"><b>${e(c.title)}${MiniChat.bot(c)}${c.kind === 'group' ? ' <button type="button" class="ch-gear" data-info title="Thành viên, đổi tên nhóm" aria-label="Cài đặt nhóm"><i class="fa-solid fa-gear"></i></button>' : ''}</b><small>${e(sub)}</small></div></div>
       <div id="chatPin"></div><div class="chat-msgs" id="chatMsgs"></div>
       ${c.sys ? '' : '<div class="reply-bar" id="replyBar" hidden></div>'}
       ${c.sys ? `<div class="chat-sysnote"><i class="fa-solid fa-circle-info"></i> Kênh thông báo của hệ thống, không trả lời được.</div>`
-        : `<form class="chat-compose" id="chatForm"><textarea id="chatInput" rows="1" maxlength="4000" placeholder="Nhập tin nhắn…" title="Enter để gửi, Shift+Enter xuống dòng" aria-label="Tin nhắn"></textarea>
-        ${MiniChat.sendBtn('chat-send')}</form>`}`;
+        : `<form class="chat-compose" id="chatForm"><textarea id="chatInput" rows="1" maxlength="4000" placeholder="Trả lời…" title="Enter để gửi, Shift+Enter xuống dòng. Dán ảnh (Ctrl+V) hoặc kéo thả file vào khung chat để gửi" aria-label="Tin nhắn"></textarea>
+        <div class="cc-bar"><button type="button" class="cc-btn" data-pick="image" title="Gửi ảnh" aria-label="Gửi ảnh"><i class="fa-solid fa-image"></i></button>
+          <button type="button" class="cc-btn" data-pick="file" title="Gửi file (Word, Excel, PDF, zip, ảnh; tối đa ${ChatPage.MAX_MB} MB)" aria-label="Gửi file"><i class="fa-solid fa-paperclip"></i></button>
+          <button type="button" class="cc-btn" data-emoji title="Biểu tượng cảm xúc" aria-label="Biểu tượng cảm xúc"><i class="fa-regular fa-face-smile"></i></button>
+          <span class="cc-up" id="chatUp"></span>${MiniChat.sendBtn('chat-send')}</div>
+        <input type="file" id="chatFile" multiple hidden></form>`}`;
     this.drawMsgs(toBottom);
     const inp = this.$('chatInput');
     if (inp && !Utils.isMobile()) inp.focus();
@@ -118,10 +126,10 @@ class ChatPage {
       if (m.kind === 'event') { html += `<div class="chat-event">${e(m.body)} · ${time}</div>`; prev = null; continue; }
       if (m.kind === 'request') { html += `<div class="chat-row sys" data-mid="${m.id}">${DutyReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div>`; prev = null; continue; }
       const mine = m.userId === this.me.id, sys = !m.userId, who = sys ? null : this.people.get(m.userId) || { fullName: 'Người dùng', username: '' };
-      const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3;
+      const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3, media = m.kind === 'file' && m.file && m.file.image && !m.recalled && !m.reply;
       html += `<div class="chat-row${mine ? ' mine' : ''}${sys ? ' sys' : ''}${cont ? ' cont' : ''}" data-mid="${m.id}">
         ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? '<span class="avatar chat-ic notice" style="width:30px;height:30px;font-size:13px"><i class="fa-solid fa-bell"></i></span>' : Account.avatar(who, 30).outerHTML}</span>`}
-        <div class="msg-wrap"><div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : /^meetings/.test(m.link) ? 'Mở cuộc họp' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
+        <div class="msg-wrap">${sys && !cont ? `<b class="chat-who sys-who">${e(this.cur.title)}${MiniChat.bot(this.cur)}</b>` : ''}<div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}${media ? ' media' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : /^meetings/.test(m.link) ? 'Mở cuộc họp' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
         ${sys ? '' : ChatMsg.tools(m)}</div>`;
       prev = m;
     }
@@ -171,6 +179,33 @@ class ChatPage {
       if (item) { item.last = { userId: this.me.id, body: m.body, at: m.at }; item.lastAt = m.at; this.renderList(); }
       return true;
     } catch (err) { Utils.showError('Không gửi được tin nhắn: ' + err.message); return false; }
+  }
+  /** Gửi file (nút Ảnh / File, dán ảnh, kéo thả): lần lượt từng file; mỗi file thành một tin */
+  async upload(files) {
+    const c = this.cur; if (!c || c.sys || !files.length) return;
+    const up = this.$('chatUp'), list = [...files], bad = list.filter(f => f.size > ChatPage.MAX_MB * 1048576 || !ChatPage.EXT.test(f.name));
+    if (bad.length) Utils.showError(`Không gửi: ${bad.map(f => f.name).join(', ')} — chỉ nhận Word, Excel, PDF, zip, ảnh (PNG, JPEG, GIF, WEBP), tối đa ${ChatPage.MAX_MB} MB / file.`);
+    const ok = list.filter(f => !bad.includes(f));
+    for (let i = 0; i < ok.length; i++) {
+      const f = ok[i]; if (up) up.textContent = `Đang gửi ${ok.length > 1 ? `${i + 1}/${ok.length}: ` : ''}${f.name}…`;
+      try {
+        const m = await this.api.req('POST', `/api/chat/${c.id}/files?name=${encodeURIComponent(f.name)}${this.reply ? '&replyTo=' + this.reply.id : ''}`, await f.arrayBuffer());
+        this.setReply(null);
+        if (this.cur === c && !this.msgs.some(x => x.id === m.id)) { this.msgs.push(m); this.drawMsgs(true); }
+        const item = this.chats.find(x => x.id === c.id);
+        if (item) { item.last = { userId: this.me.id, body: '📎 ' + m.body, at: m.at }; item.lastAt = m.at; this.renderList(); }
+      } catch (err) { Utils.showError(`Không gửi được "${f.name}": ${err.message}`); }
+    }
+    if (up && this.cur === c) up.textContent = '';
+  }
+  emoji(btn) {
+    if (document.querySelector('.msg-pop .cc-emoji')) return ChatMsg.close(); // đang mở → bấm lại nút để đóng
+    const p = ChatMsg.pop(btn, `<div class="msg-emoji cc-emoji">${ChatPage.EMOJI.map(x => `<button type="button" data-e="${x}">${x}</button>`).join('')}</div>`);
+    p.onclick = ev => {
+      const b = ev.target.closest('[data-e]'), inp = this.$('chatInput'); if (!b || !inp) return;
+      const s = inp.selectionStart ?? inp.value.length; inp.value = inp.value.slice(0, s) + b.dataset.e + inp.value.slice(inp.selectionEnd ?? s);
+      inp.selectionStart = inp.selectionEnd = s + b.dataset.e.length; inp.focus(); this.grow(inp); MiniChat.syncSend(this.$('chatForm'), inp);
+    };
   }
   async direct(userId) {
     try { const r = await this.api.req('POST', '/api/chat/direct', { userId }); await this.loadList(); await this.open(r.id); }
@@ -284,6 +319,7 @@ class ChatPage {
 
   bind() {
     this.$('chatSearch').addEventListener('input', () => this.renderList());
+    this.$('chatRail').addEventListener('click', ev => { const b = ev.target.closest('[data-filter]'); if (b) { this.filter = b.dataset.filter; this.renderList(); } });
     this.$('chatList').addEventListener('click', ev => { const b = ev.target.closest('.chat-item'); if (b) this.open(+b.dataset.id); });
     this.$('chatNew').addEventListener('click', () => this.newChat());
     this.$('chatGroup').addEventListener('click', () => this.newGroup());
@@ -293,6 +329,9 @@ class ChatPage {
       if (ev.target.closest('.chat-back')) return this.backToList();
       if (ev.target.closest('[data-reply-x]')) return this.setReply(null);
       if (ev.target.closest('[data-info]')) return this.groupInfo();
+      const pk = ev.target.closest('[data-pick]');
+      if (pk) { const inp = this.$('chatFile'); inp.accept = pk.dataset.pick === 'image' ? 'image/png,image/jpeg,image/gif,image/webp' : ChatPage.ACCEPT; inp.value = ''; return inp.click(); }
+      const em = ev.target.closest('[data-emoji]'); if (em) { ev.stopPropagation(); return this.emoji(em); }
       const rb = ev.target.closest('button[data-req]'); if (rb) return this.decide(rb);
       if (ev.target.closest('[data-more]')) {
         try {
@@ -313,9 +352,27 @@ class ChatPage {
       if (ev.target.id === 'chatInput' && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && !Utils.isMobile()) { ev.preventDefault(); if (ev.target.value.trim()) this.$('chatForm').requestSubmit(); }
     });
     main.addEventListener('input', ev => { if (ev.target.id === 'chatInput') { this.grow(ev.target); MiniChat.syncSend(this.$('chatForm'), ev.target); } });
+    main.addEventListener('change', ev => { if (ev.target.id === 'chatFile') this.upload(ev.target.files); });
+    // Dán ảnh (chụp màn hình rồi Ctrl+V) / kéo thả file vào khung tin → gửi
+    main.addEventListener('paste', ev => {
+      if (ev.target.id !== 'chatInput') return;
+      const fs = [...((ev.clipboardData || {}).files || [])]; if (!fs.length) return;
+      ev.preventDefault();
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+      this.upload(fs.map((f, i) => f.name && f.name !== 'image.png' ? f : new File([f], `anh-dan-${stamp}${i ? '-' + i : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+    });
+    main.addEventListener('dragover', ev => { if (this.cur && !this.cur.sys && [...ev.dataTransfer.types].includes('Files')) { ev.preventDefault(); main.classList.add('drop'); } });
+    main.addEventListener('dragleave', ev => { if (!main.contains(ev.relatedTarget)) main.classList.remove('drop'); });
+    main.addEventListener('drop', ev => { main.classList.remove('drop'); if (!this.cur || this.cur.sys || !ev.dataTransfer.files.length) return; ev.preventDefault(); this.upload(ev.dataTransfer.files); });
     (window.RefreshHooks ||= []).push(() => { this.poll(); return this.loadList(); }); // nút làm mới trên thanh trên (app.js: nút xoay + thông báo khi xong)
   }
   grow(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; t.style.overflowY = t.scrollHeight > 160 ? 'auto' : 'hidden'; }
 }
+
+ChatPage.MAX_MB = 20; // = attachments.js MAX_MB
+ChatPage.EXT = /\.(pdf|docx?|xlsx?|zip|jpe?g|png|gif|webp)$/i;
+ChatPage.ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.zip,.jpg,.jpeg,.png,.gif,.webp';
+ChatPage.EMOJI = ['😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤔', '😐', '😴', '😢', '😭', '😡', '😱', '🥳', '👍', '👎', '👏', '🙏', '💪', '🤝', '👌', '✌️',
+  '❤️', '🔥', '🎉', '✅', '❌', '⚠️', '📌', '📎', '📅', '⏰', '💡', '🚀'];
 
 window.PageInit = api => { const p = new ChatPage(api); window.__chat = p; p.init().catch(err => Utils.showError(err.message)); };

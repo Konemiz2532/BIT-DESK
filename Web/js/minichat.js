@@ -82,10 +82,12 @@ const MiniChat = {
     box.innerHTML = list.map(c => {
       const who = !c.last ? '' : c.last.userId === this.me.id ? 'Bạn: ' : c.kind === 'group' && c.last.name ? c.last.name.split(' ').pop() + ': ' : '';
       return `<a class="cm-item${c.unread ? ' unread' : ''}" href="messages.html#c=${c.id}" data-id="${c.id}">${this.icon(c, 48)}
-        <span class="cm-main"><b>${e(c.title)}</b><span class="cm-last"><span>${e(c.last ? who + c.last.body.replace(/\s+/g, ' ') : 'Chưa có tin nhắn')}</span>
+        <span class="cm-main"><b>${e(c.title)}${this.bot(c)}</b><span class="cm-last"><span>${e(c.last ? who + c.last.body.replace(/\s+/g, ' ') : 'Chưa có tin nhắn')}</span>
         <small>· ${this.when(c.last ? c.last.at : c.lastAt)}</small></span></span>${c.unread ? '<i class="cm-dot"></i>' : ''}</a>`;
     }).join('') || `<div class="nm-empty">${q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : this.tab === 'unread' ? 'Không có tin nhắn chưa đọc' : this.tab === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào'}</div>`;
   },
+  /** Kênh hệ thống (Thông báo hệ thống, Yêu cầu cần phê duyệt — tin tự động): tích xanh + nhãn "Bot" cạnh tên, kiểu HanoiWork (Lần 86) */
+  bot: c => c && (c.kind === 'notice' || c.kind === 'approval') ? '<i class="fa-solid fa-circle-check bot-tick" title="Tài khoản hệ thống" aria-hidden="true"></i><span class="bot-tag">Bot</span>' : '',
   /** Bấm một cuộc trò chuyện: 1–1 / nhóm → hộp chat nhỏ; kênh hệ thống, điện thoại, đang ở trang Tin nhắn → trang Tin nhắn */
   go(c) {
     if (!c) return;
@@ -217,7 +219,16 @@ const ChatMsg = {
     if (m.recalled) return '<i class="msg-recalled">Tin nhắn đã thu hồi</i>';
     const e = Utils.esc, rp = m.reply;
     return (m.fwd ? '<span class="msg-fwd"><i class="fa-solid fa-share"></i> Đã chuyển tiếp</span>' : '')
-      + (rp ? `<span class="msg-quote" data-goto="${rp.id}"><b>${e(this.name(view, rp.userId))}</b>${e(rp.body)}</span>` : '') + this.link(m.body);
+      + (rp ? `<span class="msg-quote" data-goto="${rp.id}"><b>${e(this.name(view, rp.userId))}</b>${e(rp.body)}</span>` : '') + (m.kind === 'file' ? this.file(m) : this.link(m.body));
+  },
+  /** Tin file (Lần 86): ảnh → xem trước (bấm để xem lớn), file khác → thẻ tên + dung lượng, bấm để tải */
+  file(m) {
+    const f = m.file || { gone: true }, e = Utils.esc, url = `${CONFIG.API_BASE}/api/files/${f.id}`;
+    if (f.gone) return `<span class="msg-file gone"><i class="fa-solid fa-file-circle-xmark"></i><span><b>${e(m.body)}</b><small>File không còn trên máy chủ</small></span></span>`;
+    if (f.image) return `<a class="msg-img" href="${url}" data-img="${f.id}" data-name="${e(f.name)}" title="Bấm để xem lớn"><img src="${url}" alt="${e(f.name)}" loading="lazy"></a>`;
+    const ext = (f.name.split('.').pop() || '').toLowerCase(), ic = { pdf: 'fa-file-pdf', doc: 'fa-file-word', docx: 'fa-file-word', xls: 'fa-file-excel', xlsx: 'fa-file-excel', zip: 'fa-file-zipper' }[ext] || 'fa-file';
+    const size = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB';
+    return `<a class="msg-file ${ext}" href="${url}" download title="Tải về"><i class="fa-solid ${ic}"></i><span><b>${e(f.name)}</b><small>${size}</small></span><i class="fa-solid fa-download mf-dl"></i></a>`;
   },
   isLike: m => !m.recalled && m.body === MiniChat.LIKE && !m.reply,
   reacts(m, view) {
@@ -226,7 +237,7 @@ const ChatMsg = {
     return `<div class="msg-reacts" title="${Utils.esc(who)}">${Utils.esc(m.reacts.map(r => r.emoji).join(''))}${n > 1 ? `<small>${n}</small>` : ''}</div>`;
   },
   tools(m) {
-    if (m.recalled || m.kind !== 'text') return '';
+    if (m.recalled || (m.kind !== 'text' && m.kind !== 'file')) return '';
     return `<div class="msg-tools"><button type="button" data-mact="more" title="Xem thêm" aria-label="Xem thêm"><i class="fa-solid fa-ellipsis-vertical"></i></button>
       <button type="button" data-mact="reply" title="Trả lời" aria-label="Trả lời"><i class="fa-solid fa-reply"></i></button>
       <button type="button" data-mact="react" title="Bày tỏ cảm xúc" aria-label="Bày tỏ cảm xúc"><i class="fa-regular fa-face-smile"></i></button></div>`;
@@ -235,12 +246,21 @@ const ChatMsg = {
     if (!pins || !pins.length) return '';
     const p = pins[0];
     return `<div class="pin-bar" data-goto="${p.id}" title="Bấm để xem tin đã ghim"><i class="fa-solid fa-thumbtack"></i>
-      <span><b>${Utils.esc(this.name(view, p.userId))}:</b> ${Utils.esc(p.body.replace(/\s+/g, ' '))}</span>${pins.length > 1 ? `<small>+${pins.length - 1}</small>` : ''}</div>`;
+      <span><small class="pin-h">Tin nhắn đã ghim</small><b>${Utils.esc(this.name(view, p.userId))}:</b> ${p.kind === 'file' ? '📎 ' : ''}${Utils.esc(p.body.replace(/\s+/g, ' '))}</span>${pins.length > 1 ? `<small>+${pins.length - 1}</small>` : ''}</div>`;
   },
   /** Thanh "Đang trả lời…" phía trên ô nhập */
   replyBar(m, view) {
-    return m ? `<span><i class="fa-solid fa-reply"></i> Đang trả lời <b>${Utils.esc(this.name(view, m.userId))}</b><small>${Utils.esc(m.body.replace(/\s+/g, ' '))}</small></span>
+    return m ? `<span><i class="fa-solid fa-reply"></i> Đang trả lời <b>${Utils.esc(this.name(view, m.userId))}</b><small>${m.kind === 'file' ? '📎 ' : ''}${Utils.esc(m.body.replace(/\s+/g, ' '))}</small></span>
       <button type="button" data-reply-x title="Hủy trả lời" aria-label="Hủy trả lời"><i class="fa-solid fa-xmark"></i></button>` : '';
+  },
+  /** Bấm ảnh trong tin → xem lớn (nền tối, bấm ra ngoài / Esc để đóng), có nút tải về */
+  viewImage(id, name) {
+    const d = document.createElement('dialog'); d.className = 'img-view';
+    d.innerHTML = `<img src="${CONFIG.API_BASE}/api/files/${id}" alt="${Utils.esc(name)}"><div class="iv-bar"><span>${Utils.esc(name)}</span>
+      <a class="btn small" href="${CONFIG.API_BASE}/api/files/${id}" download><i class="fa-solid fa-download"></i> Tải về</a><button type="button" class="btn small ghost" data-x>Đóng</button></div>`;
+    document.body.append(d); d.addEventListener('close', () => d.remove());
+    d.addEventListener('click', ev => { if (ev.target === d || ev.target.closest('[data-x]')) d.close(); });
+    d.showModal();
   },
   goto(root, id) {
     const row = (root.closest('.cbox') || root).querySelector(`[data-mid="${id}"]`); // hộp chat nhỏ: thanh ghim nằm ngoài vùng tin
@@ -251,6 +271,7 @@ const ChatMsg = {
   bind(root, getView) {
     root.addEventListener('click', ev => {
       const g = ev.target.closest('[data-goto]'); if (g) return this.goto(root, +g.dataset.goto);
+      const im = ev.target.closest('[data-img]'); if (im) { ev.preventDefault(); return this.viewImage(+im.dataset.img, im.dataset.name || ''); }
       const b = ev.target.closest('[data-mact]'), row = ev.target.closest('[data-mid]');
       if (b && row) { ev.stopPropagation(); return this.act(getView(), getView().msgs.find(m => m.id === +row.dataset.mid), b.dataset.mact, b); }
       if (Utils.isMobile() && row && ev.target.closest('.chat-bub, .cbox-bub') && !ev.target.closest('a')) { // điện thoại: chạm vào tin → hiện / ẩn nút
@@ -288,7 +309,7 @@ const ChatMsg = {
     }
     if (act !== 'more') return;
     const own = m.userId === view.me.id;
-    const items = [own && ['recall', 'fa-rotate-left', 'Thu hồi'], ['forward', 'fa-share', 'Chuyển tiếp'], [m.pinned ? 'unpin' : 'pin', 'fa-thumbtack', m.pinned ? 'Bỏ ghim' : 'Ghim'],
+    const items = [own && ['recall', 'fa-rotate-left', 'Thu hồi'], m.kind === 'text' && ['forward', 'fa-share', 'Chuyển tiếp'], [m.pinned ? 'unpin' : 'pin', 'fa-thumbtack', m.pinned ? 'Bỏ ghim' : 'Ghim'],
       !own && ['report', 'fa-flag', 'Báo cáo']].filter(Boolean);
     const p = this.pop(btn, `<div class="msg-menu">${items.map(([k, i, t]) => `<button type="button" data-k="${k}"><i class="fa-solid ${i}"></i> ${t}</button>`).join('')}</div>`);
     p.onclick = async ev => {

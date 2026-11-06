@@ -128,7 +128,7 @@ const Account = {
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Thông tin tài khoản', 'profile.html'),
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
-        item('fa-key', 'Đổi mật khẩu', 'change-password.html?next=' + encodeURIComponent(page)),
+        item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo — Lần 83
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
@@ -374,3 +374,31 @@ const DutyReq = {
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${acts ? `<div class="rc-acts">${acts}</div>` : ''}</div>`;
   }
 };
+
+/** Thông báo đẩy trên thiết bị (Lần 83): đăng ký service worker (sw.js) + máy chủ đẩy của trình duyệt, gửi đăng ký lên server (Server/push.js).
+ *  Bật / tắt ở Cài đặt → Cài đặt thông báo. Mỗi lần mở trang: thiết bị đã bật thì báo lại server (gắn vào phiên đăng nhập hiện tại — đăng nhập lại vẫn nhận) */
+const PushClient = {
+  supported: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  /** iPhone / iPad: chỉ nhận thông báo khi mở từ biểu tượng trên màn hình chính (iOS 16.4+) */
+  iosBrowser: () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(matchMedia('(display-mode: standalone)').matches || navigator.standalone),
+  async current() { const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; },
+  async enable(api) {
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Bạn chưa cho phép thông báo. Hãy cho phép trong cài đặt trình duyệt / điện thoại rồi thử lại.');
+    const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    const key = (await api.req('GET', '/api/push/state')).key, raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
+    let s = await reg.pushManager.getSubscription();
+    if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey || []))).replace(/=+$/, '') !== btoa(raw).replace(/=+$/, '')) { await s.unsubscribe(); s = null; } // server đổi khóa
+    if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+    return api.req('POST', '/api/push/subscribe', s.toJSON());
+  },
+  async disable(api) {
+    const s = await this.current(); if (!s) return;
+    await api.req('POST', '/api/push/unsubscribe', { endpoint: s.endpoint }).catch(() => {});
+    await s.unsubscribe();
+  },
+  sync(api) {
+    if (!this.supported() || Notification.permission !== 'granted') return;
+    this.current().then(s => s && api.req('POST', '/api/push/subscribe', s.toJSON())).catch(() => {});
+  }
+};
+window.addEventListener('account-ready', () => { if (!CONFIG.DEMO) PushClient.sync(Account.api); }, { once: true });

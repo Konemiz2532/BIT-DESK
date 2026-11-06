@@ -1,4 +1,4 @@
-// js/profile.js — trang "Thông tin tài khoản" (profile.html): hồ sơ, ảnh đại diện, admin_key, phiên đăng nhập của chính mình
+// js/profile.js — trang "Thông tin tài khoản" (profile.html): hồ sơ, ảnh đại diện, xin quyền xem lĩnh vực. admin_key, mật khẩu, 2 lớp, phiên đăng nhập: trang Cài đặt (settings.js, Lần 83)
 /** Thu nhỏ ảnh ở trình duyệt (cắt vuông giữa, 256px, JPEG) → data URL nhỏ gọn để lưu */
 function shrinkImage(file, size = 256) {
   return new Promise((ok, no) => {
@@ -49,45 +49,6 @@ window.PageInit = api => {
     // ô "Được xem" của lãnh đạo: thu nhỏ chữ tới khi vừa một dòng
     const sm = $('pMeta').querySelector('.vd-drop summary');
     if (sm) for (let fs = 12; sm.scrollWidth > sm.clientWidth && fs > 8.5; fs -= .5) sm.style.fontSize = fs - .5 + 'px';
-    $('pwInfo').textContent = u.passwordChangedAt ? 'Đổi lần gần nhất: ' + Fmt.time(u.passwordChangedAt) : 'Chưa đổi mật khẩu kể từ khi được cấp';
-    renderKey();
-  };
-
-  const renderKey = () => {
-    const box = $('keyBox'), u = me, on = KeyGate.unlocked();
-    if (Account.limited(u)) { // quản trị viên phiên OTP: không có admin_key, mật khẩu thiết bị ẩn
-      box.innerHTML = '<div class="grow"><b>Mật khẩu thiết bị</b><div class="muted-s"><i class="fa-solid fa-lock"></i> Phiên đăng nhập bằng mã OTP: mật khẩu thiết bị bị ẩn. Đăng nhập bằng token trên máy tính để xem.</div></div>';
-      return;
-    }
-    if (KeyGate.byDuty()) { // root / phụ trách CTS: không cần key
-      box.innerHTML = `<div class="grow"><b>admin_key</b><div class="muted-s"><i class="fa-solid fa-circle-check" style="color:#15803d"></i> ${u.role === 'root' ? 'Quản trị hệ thống' : 'Bạn phụ trách lĩnh vực Chứng thư số'}: trang Chứng thư số luôn hiện mật khẩu thiết bị, không cần admin_key.</div></div>`;
-      return;
-    }
-    if (isAdminRole(u.role)) { // quản trị viên phòng mà phòng không có lĩnh vực Chứng thư số: không dùng admin_key
-      box.innerHTML = '<div class="grow"><b>admin_key</b><div class="muted-s">Quản trị viên không dùng admin_key. Chứng thư số không thuộc phòng / đơn vị bạn quản trị.</div></div>';
-      return;
-    }
-    const badge = u.hasKey ? '<span class="badge s-ok">Đã được cấp</span>' : u.keyUsedAt ? '<span class="badge s-warn">Đã dùng</span>' : '<span class="badge s-warn">Chưa được cấp</span>';
-    const info = u.hasKey ? `Cấp lúc ${e(Fmt.time(u.keyAt))} • dùng được một lần`
-      : (u.keyUsedAt ? `Đã dùng lúc ${e(Fmt.time(u.keyUsedAt))}. ` : '') + 'Cần xem mật khẩu thiết bị thì liên hệ quản trị viên để được cấp key.';
-    box.innerHTML = `<div class="grow"><b>admin_key</b> ${badge}<div class="muted-s">${info}</div>
-      ${u.hasKey || on ? `<div class="muted-s">${on ? `Phiên này đang mở khóa, còn <b id="keyRemain">${KeyGate.remainText()}</b>` : 'Phiên này đang khóa (mật khẩu thiết bị hiện ******)'}</div>` : ''}</div>
-      ${on ? '<button type="button" class="btn ghost small" id="keyLock"><i class="fa-solid fa-lock"></i> Khóa lại</button>'
-        : u.hasKey ? '<button type="button" class="btn small" id="keyUnlock"><i class="fa-solid fa-lock-open"></i> Mở khóa</button>' : ''}`;
-    if ($('keyLock')) $('keyLock').onclick = () => KeyGate.lock().catch(err => Utils.showError(err.message));
-    if ($('keyUnlock')) $('keyUnlock').onclick = () => KeyGate.prompt();
-  };
-  setInterval(() => { const r = $('keyRemain'); if (r) r.textContent = KeyGate.remainText(); }, 1000);
-  window.addEventListener('key-change', () => { if (me) api.me().then(render).catch(() => renderKey()); }); // key admin vừa dùng → hết hiệu lực, lấy lại trạng thái
-
-  const loadSessions = async () => {
-    const list = await api.req('GET', '/api/auth/sessions');
-    $('sessTable').querySelector('tbody').innerHTML = list.map(s => `<tr data-id="${s.id}">
-      <td>${e(Fmt.ua(s.user_agent))}${s.current ? ' <span class="badge s-ok">Phiên này</span>' : ''}${s.remember ? ' <span class="badge s-info">Ghi nhớ</span>' : ''}${s.tier === 'token' || s.tier === 'otp' ? ' ' + Account.tierBadge(s.tier).outerHTML : ''}</td>
-      <td>${e(s.ip)}</td><td>${Fmt.time(s.created_at)}</td><td>${Fmt.time(s.last_seen)}</td>
-      <td class="actions">${s.current ? '' : '<button type="button" class="btn ghost small" data-out title="Đăng xuất phiên này"><i class="fa-solid fa-right-from-bracket"></i><span class="btn-txt"> Đăng xuất</span></button>'}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="empty">Không có phiên nào</td></tr>';
-    $('logoutOthers').hidden = list.length < 2;
   };
 
   // ===== Xin quyền xem tạm thời lĩnh vực mình không phụ trách (chỉ xem). Người duyệt nhận yêu cầu trong trang Tin nhắn =====
@@ -134,7 +95,6 @@ window.PageInit = api => {
   // auth/me: dùng chung lần gọi của account.js
   Promise.all([Account.ready || api.me(), api.req('GET', '/api/positions').catch(() => [])]).then(([u, list]) => { positions = list; render(u); }).catch(err => Utils.showError(err.message));
   loadReq().catch(err => Utils.showError(err.message));
-  loadSessions().catch(err => Utils.showError(err.message));
 
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -159,12 +119,4 @@ window.PageInit = api => {
     try { await api.req('DELETE', '/api/auth/avatar'); render({ ...me, avatar: '' }); } catch (err) { Utils.showError(err.message); }
   });
 
-  $('sessTable').addEventListener('click', async ev => {
-    const b = ev.target.closest('[data-out]'); if (!b) return;
-    try { await api.req('DELETE', '/api/auth/sessions/' + b.closest('tr').dataset.id); await loadSessions(); } catch (err) { Utils.showError(err.message); }
-  });
-  $('logoutOthers').addEventListener('click', async () => {
-    if (!await Dlg.confirm('Đăng xuất tài khoản này khỏi mọi thiết bị khác?')) return;
-    try { await api.req('DELETE', '/api/auth/sessions/others'); await loadSessions(); Utils.toast('Đã đăng xuất các thiết bị khác'); } catch (err) { Utils.showError(err.message); }
-  });
 };

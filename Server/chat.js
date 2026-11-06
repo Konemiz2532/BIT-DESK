@@ -1,7 +1,8 @@
 // server/chat.js — trang Tin nhắn (/api/chat/*): nhắn tin 1–1, nhóm; kênh hệ thống "Thông báo hệ thống" (mỗi người một kênh)
-// và "Yêu cầu cần phê duyệt" (thẻ yêu cầu, duyệt ngay trong tin nhắn — requests.js). Chỉ chữ, không gửi file.
+// và "Yêu cầu cần phê duyệt" (thẻ yêu cầu, duyệt ngay trong tin nhắn — requests.js). Gửi chữ và file (Lần 86: Word, Excel, PDF, zip, ảnh — dùng chung attachments.js;
+// tin kind = 'file', ref_id = files.id, body = tên file; chỉ thành viên cuộc trò chuyện tải được; thu hồi tin = xóa file).
 // Dữ liệu trong data.db; người dùng lấy từ accounts.db. Web tự hỏi tin mới định kỳ (không có kết nối giữ mở).
-const { db, tx } = require('./db'), auth = require('./auth'), { adb } = auth;
+const { db, tx } = require('./db'), auth = require('./auth'), { adb } = auth, attachments = require('./attachments');
 
 const SYS = { notice: 'Thông báo hệ thống', approval: 'Yêu cầu cần phê duyệt' };
 const MAX_BODY = 4000, PAGE = 50, EMOJI = ['👍', '❤️', '😆', '😮', '😢', '😡'], RECALLED = 'Tin nhắn đã thu hồi';
@@ -12,7 +13,14 @@ const MAX_BODY = 4000, PAGE = 50, EMOJI = ['👍', '❤️', '😆', '😮', '�
     if (!cols.includes(c)) db.exec(`ALTER TABLE chat_messages ADD COLUMN ${c} ${def}`);
   db.exec('CREATE INDEX IF NOT EXISTS idx_chat_messages_upd ON chat_messages(chat_id, updated_at)');
 }
-const snippet = r => !r ? '' : r.recalled_at ? RECALLED : String(r.body).replace(/\s+/g, ' ').slice(0, 120);
+const snippet = r => !r ? '' : r.recalled_at ? RECALLED : (r.kind === 'file' ? '📎 ' : '') + String(r.body).replace(/\s+/g, ' ').slice(0, 120);
+/** File gửi trong tin nhắn: owner_id = id tin nhắn; xem được = thành viên cuộc trò chuyện. Không xóa qua /api/files (thu hồi tin mới xóa) */
+attachments.register('chat', {
+  canView: (u, mid) => { const r = db.prepare('SELECT chat_id, recalled_at FROM chat_messages WHERE id = ?').get(mid); return !!r && !r.recalled_at && !!db.prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?').get(r.chat_id, u.id); },
+  canEdit: () => false,
+  label: mid => `tin nhắn #${mid}`
+});
+const IMG = /^image\//;
 /** Tin nhắn gửi cho web: thu hồi thì bỏ nội dung; kèm tin được trả lời (đoạn ngắn), cảm xúc, đã ghim chưa */
 function shape(rows, u, card) {
   if (!rows.length) return [];
@@ -20,13 +28,16 @@ function shape(rows, u, card) {
   const reacts = db.prepare(`SELECT message_id, user_id, emoji FROM chat_reactions WHERE message_id IN (${q}) ORDER BY at`).all(...ids);
   const pins = new Set(db.prepare(`SELECT message_id FROM chat_pins WHERE message_id IN (${q})`).all(...ids).map(r => r.message_id));
   const rids = [...new Set(rows.map(r => r.reply_to).filter(Boolean))];
-  const reps = new Map(rids.length ? db.prepare(`SELECT id, user_id, body, recalled_at FROM chat_messages WHERE id IN (${rids.map(() => '?').join(',')})`).all(...rids).map(r => [r.id, r]) : []);
+  const reps = new Map(rids.length ? db.prepare(`SELECT id, user_id, kind, body, recalled_at FROM chat_messages WHERE id IN (${rids.map(() => '?').join(',')})`).all(...rids).map(r => [r.id, r]) : []);
+  const fids = rows.filter(r => r.kind === 'file' && r.ref_id && !r.recalled_at).map(r => r.ref_id);
+  const files = new Map(fids.length ? db.prepare(`SELECT id, name, size, mime FROM files WHERE kind = 'chat' AND id IN (${fids.map(() => '?').join(',')})`).all(...fids).map(f => [f.id, f]) : []);
   return rows.map(r => {
     const rc = !!r.recalled_at, rp = r.reply_to && reps.get(r.reply_to), mr = reacts.filter(x => x.message_id === r.id);
     const grp = []; mr.forEach(x => { const g = grp.find(y => y.emoji === x.emoji); if (g) g.users.push(x.user_id); else grp.push({ emoji: x.emoji, users: [x.user_id] }); });
     return { id: r.id, userId: r.user_id, kind: r.kind, body: rc ? '' : r.body, at: r.created_at, recalled: rc, fwd: !rc && !!r.fwd, pinned: pins.has(r.id),
       reply: rc || !r.reply_to ? null : { id: r.reply_to, userId: rp ? rp.user_id : null, body: rp ? snippet(rp) : RECALLED },
-      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}) };
+      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}),
+      ...(r.kind === 'file' && !rc ? { file: (f => f ? { id: f.id, name: f.name, size: f.size, image: IMG.test(f.mime) } : { gone: true })(files.get(r.ref_id)) } : {}) };
   });
 }
 const touch = id => db.prepare('UPDATE chat_messages SET updated_at = ? WHERE id = ?').run(Date.now(), id);
@@ -48,6 +59,12 @@ function post(chatId, userId, kind, body, refId = null, extra = {}) {
     .run(chatId, userId, kind, body, refId, now, now, extra.replyTo || null, extra.fwd ? 1 : 0).lastInsertRowid;
   db.prepare('UPDATE chats SET last_at = ? WHERE id = ?').run(now, chatId);
   if (userId) db.prepare('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, userId); // tin của mình: coi như đã đọc
+  // Thông báo đẩy (Lần 83) tới người nhận — chạy sau (không chậm / không hỏng việc lưu tin nếu gửi lỗi)
+  setImmediate(() => { try {
+    const c = db.prepare('SELECT id, kind, title FROM chats WHERE id = ?').get(chatId); if (!c) return;
+    const to = db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id IS NOT ?').all(chatId, userId).map(r => r.user_id);
+    require('./push').onMessage(c, { id, userId, kind, body, link: linkOf({ kind, ref_id: refId }) }, to);
+  } catch { } });
   return id;
 }
 /** Thông báo gắn đối tượng (kind của tin) → trang web mở thẳng đối tượng đó */
@@ -76,11 +93,11 @@ function info(c, u, ppl) {
   const last = db.prepare('SELECT id, user_id, kind, body, created_at, recalled_at FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
   return { id: c.id, kind: c.kind, title: c.kind === 'direct' ? (other ? other.fullName : 'Người dùng đã xóa') : c.title, other: other || null,
     members: mem.length, admin: !!me.admin, lastAt: c.last_at, unread: db.prepare(unreadSql).get(c.id, me.last_read || 0, u.id).c,
-    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.body, at: last.created_at } : null };
+    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
 }
 
 /** Trả true nếu đã xử lý. u = người dùng đã đăng nhập. card(refId, u) = thẻ yêu cầu (requests.js) */
-async function handle(req, res, p, u, { readBody, send, card }) {
+async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   if (!p.startsWith('/api/chat/')) return false;
   const m = req.method, ok = (code, obj) => (send(res, code, obj), true), q = new URL(req.url, 'http://x').searchParams;
 
@@ -155,7 +172,7 @@ async function handle(req, res, p, u, { readBody, send, card }) {
     return ok(201, { id: cid });
   }
 
-  const cm = p.match(/^\/api\/chat\/(\d+)(?:\/(messages|read|members)(?:\/(\d+)(?:\/(recall|react|pin|report))?)?)?$/);
+  const cm = p.match(/^\/api\/chat\/(\d+)(?:\/(messages|read|members|files)(?:\/(\d+)(?:\/(recall|react|pin|report))?)?)?$/);
   if (!cm) return ok(404, { error: 'Không có API này' });
   const c = db.prepare('SELECT * FROM chats WHERE id = ?').get(+cm[1]), me = c && member(c.id, u.id), sub = cm[2];
   if (!c || !me) return ok(404, { error: 'Không tìm thấy cuộc trò chuyện' });
@@ -196,11 +213,21 @@ async function handle(req, res, p, u, { readBody, send, card }) {
     const id = post(c.id, u.id, 'text', body, null, { replyTo, fwd });
     return ok(201, shape([db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id)], u, card)[0]);
   }
+  // Gửi file (Lần 86): thân = nội dung file, ?name= tên gốc, ?replyTo=. Nhận file trước (kiểm định dạng, dung lượng), tạo tin sau rồi gắn file vào tin
+  if (sub === 'files' && m === 'POST' && !cm[3]) {
+    if (sys) return ok(400, { error: 'Đây là kênh thông báo của hệ thống, không gửi file được.' });
+    const rt = +q.get('replyTo') || 0, reply = rt ? db.prepare('SELECT id FROM chat_messages WHERE id = ? AND chat_id = ?').get(rt, c.id) : null;
+    let f; try { f = await attachments.upload(req, u, 'chat', 0, readRaw, { checked: true, noLimit: true }); }
+    catch (e) { return ok(e.code || 400, { error: e.expose ? e.message : 'Không nhận được file' }); }
+    let id; try { tx(() => { id = post(c.id, u.id, 'file', f.name, f.id, { replyTo: reply ? reply.id : null }); db.prepare('UPDATE files SET owner_id = ? WHERE id = ?').run(id, f.id); }); }
+    catch (e) { attachments.removeOne(f.id); throw e; }
+    return ok(201, shape([db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(id)], u, card)[0]);
+  }
   // Thao tác trên một tin: thu hồi (tin của mình), cảm xúc, ghim / bỏ ghim, báo cáo (tin của người khác → quản trị viên)
   if (sub === 'messages' && cm[3] && cm[4] && m === 'POST') {
     if (sys) return ok(400, { error: 'Tin của hệ thống không thao tác được.' });
     const msg = db.prepare('SELECT * FROM chat_messages WHERE id = ? AND chat_id = ?').get(+cm[3], c.id), act = cm[4], d = await readBody(req);
-    if (!msg || msg.kind !== 'text') return ok(404, { error: 'Không tìm thấy tin nhắn' });
+    if (!msg || !['text', 'file'].includes(msg.kind)) return ok(404, { error: 'Không tìm thấy tin nhắn' });
     if (msg.recalled_at) return ok(400, { error: 'Tin nhắn đã được thu hồi.' });
     const one = () => ok(200, shape([db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(msg.id)], u, card)[0]);
     if (act === 'recall') {
@@ -210,6 +237,7 @@ async function handle(req, res, p, u, { readBody, send, card }) {
         db.prepare('DELETE FROM chat_reactions WHERE message_id = ?').run(msg.id);
         db.prepare('DELETE FROM chat_pins WHERE message_id = ?').run(msg.id);
       });
+      if (msg.kind === 'file') attachments.removeAll('chat', msg.id); // thu hồi file = xóa hẳn file trên máy chủ
       return one();
     }
     if (act === 'react') {

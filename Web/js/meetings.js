@@ -1,23 +1,38 @@
-// js/meetings.js — trang Lịch họp: lịch tuần / danh sách, đăng ký cuộc họp (đặt phòng họp, chọn chủ trì, thành phần), sửa / dời / hủy,
-// đề nghị chuẩn bị họp (mở phiếu đề nghị đã điền sẵn). Quy tắc (trùng phòng, họp riêng tư, quyền) nằm ở server/meetings.js.
+// js/meetings.js — trang Lịch họp: lịch Ngày / Tuần / Tháng (lưới giờ kiểu HanoiWork, Lần 86) + Danh sách, đăng ký cuộc họp (đặt phòng họp, chọn chủ trì, thành phần),
+// sửa / dời / hủy, đề nghị chuẩn bị họp (mở phiếu đề nghị đã điền sẵn). Quy tắc (trùng phòng, họp riêng tư, quyền) nằm ở server/meetings.js.
+// Bấm ô trống trên lưới giờ = đăng ký cuộc họp đúng ngày / giờ đó. Điện thoại: chế độ Tuần hiện dạng danh sách theo ngày (7 cột quá hẹp).
 const MEET_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#db2777', '#0891b2']; // màu theo phòng họp (thứ tự trong danh mục)
 const DOW = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const DOW_LONG = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+const HOUR_PX = 56; // chiều cao 1 giờ trên lưới
 
 class MeetingPage {
   constructor(api) {
     this.api = api; this.rows = []; this.meta = null; this.bound = false;
     let v = 'week'; try { v = localStorage.getItem('meetView') || 'week'; } catch { /* bỏ qua */ }
-    this.view = v; this.week = MeetingPage.monday(new Date()); this.range = 'next';
+    this.view = ['day', 'week', 'month', 'list'].includes(v) ? v : 'week'; this.date = new Date(); this.date.setHours(0, 0, 0, 0); this.range = 'next';
+    this.mini = new Date(this.date.getFullYear(), this.date.getMonth(), 1); // tháng đang xem ở lịch nhỏ
   }
+  static CHAIR_ROLES = ['unit_lead', 'dept_lead', 'sub_lead']; // được chủ trì họp (khớp Server/meetings.js)
   static iso(d) { return Utils.iso(d); }
   static monday(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
   static add(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
   static dmy(s) { return s.split('-').reverse().join('/'); }
+  static mins(t) { const [h, m] = t.split(':').map(Number); return h * 60 + m; }
+  /** Tuần ISO (thứ hai đầu tuần) */
+  static weekNo(d) { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), n = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - n); return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); }
+  /** Khoảng ngày đang xem: [từ, đến] */
+  span() {
+    const d = this.date;
+    if (this.view === 'day') return [d, d];
+    if (this.view === 'month') { const s = MeetingPage.monday(new Date(d.getFullYear(), d.getMonth(), 1)); return [s, MeetingPage.add(s, 41)]; }
+    const m = MeetingPage.monday(d); return [m, MeetingPage.add(m, 6)];
+  }
 
   async load() {
     try {
       this.meta = this.meta || await this.api.req('GET', '/api/meetings/meta');
-      const today = new Date(), [from, to] = this.view === 'week' ? [this.week, MeetingPage.add(this.week, 6)]
+      const today = new Date(), [from, to] = this.view !== 'list' ? this.span()
         : this.range === 'past' ? [MeetingPage.add(today, -365), MeetingPage.add(today, -1)] : [today, MeetingPage.add(today, 365)];
       this.rows = await this.api.req('GET', `/api/meetings?from=${MeetingPage.iso(from)}&to=${MeetingPage.iso(to)}`);
       this.fillRooms(); this.render(); this.bind(); Utils.showError('');
@@ -27,15 +42,17 @@ class MeetingPage {
   }
   color(x) { const i = this.meta.rooms.findIndex(r => r.id === x.room_id); return x.location_kind === 'room' && i >= 0 ? MEET_COLORS[i % MEET_COLORS.length] : '#64748b'; }
   fillRooms() {
-    const sel = document.getElementById('meetRoom'), cur = sel.value;
-    sel.innerHTML = '<option value="">Mọi địa điểm</option>' + this.meta.rooms.map(r => `<option value="${r.id}"${String(r.id) === cur ? ' selected' : ''}>${Utils.esc(r.name)}</option>`).join('')
+    const sel = document.getElementById('meetRoom'), cur = sel.value, e = Utils.esc;
+    sel.innerHTML = '<option value="">Mọi địa điểm</option>' + this.meta.rooms.map(r => `<option value="${r.id}"${String(r.id) === cur ? ' selected' : ''}>${e(r.name)}</option>`).join('')
       + `<option value="online"${cur === 'online' ? ' selected' : ''}>Trực tuyến</option><option value="other"${cur === 'other' ? ' selected' : ''}>Địa điểm khác</option>`;
     document.getElementById('meetRooms').hidden = !this.meta.admin;
+    document.getElementById('meetLegend').innerHTML = this.meta.rooms.map((r, i) => `<span><i style="--c:${MEET_COLORS[i % MEET_COLORS.length]}"></i>${e(r.name)}</span>`).join('')
+      + '<span><i style="--c:#64748b"></i>Trực tuyến / nơi khác</span>';
   }
   filtered() {
     const $ = id => document.getElementById(id), room = $('meetRoom').value, mine = $('meetWho').value === 'mine', q = Utils.fold($('meetSearch').value);
     return this.rows.filter(x => (!room || (room === 'online' || room === 'other' ? x.location_kind === room : String(x.room_id) === room && x.location_kind === 'room'))
-      && (!mine || x.mine) && (this.view === 'week' ? x.status === 'active' : this.range === 'cancelled' ? x.status === 'cancelled' : x.status === 'active')
+      && (!mine || x.mine) && (this.view !== 'list' ? x.status === 'active' : this.range === 'cancelled' ? x.status === 'cancelled' : x.status === 'active')
       && (!q || Utils.fold([x.title, x.place, x.chair_name, (x.people_names || []).join(' ')].join(' ')).includes(q)));
   }
   /** Sắp tới / Đang họp / Đã qua / Đã hủy */
@@ -48,43 +65,110 @@ class MeetingPage {
   }
   pill(x) { const [t, c] = this.stateOf(x); return `<span class="st-pill sm ${c}">${t}</span>`; }
 
+  // ===== Vẽ =====
   render() {
-    const $ = id => document.getElementById(id), e = Utils.esc, list = this.filtered(), week = this.view === 'week';
-    $('meetWeekNav').hidden = !week; $('meetRange').hidden = week;
-    document.querySelectorAll('#meetViews [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === this.view));
-    $('meetWeekLabel').textContent = `${Utils.formatDate(this.week)} – ${Utils.formatDate(MeetingPage.add(this.week, 6))}`;
-    $('meetWeek').hidden = !week; $('meetListWrap').hidden = week;
-    if (week) {
-      const today = MeetingPage.iso(new Date());
-      $('meetWeek').innerHTML = [0, 1, 2, 3, 4, 5, 6].map(i => {
-        const d = MeetingPage.add(this.week, i), ds = MeetingPage.iso(d), items = list.filter(x => x.day === ds);
-        return `<div class="mw-day${ds === today ? ' today' : ''}${i > 4 ? ' weekend' : ''}"><div class="mw-head"><b>${DOW[d.getDay()]}</b> ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}</div>
-          ${items.map(x => `<button type="button" class="mw-item${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}">
-            <span class="t">${x.start}–${x.end}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid fa-location-dot"></i> ${e(x.place)}</span>${x.chair_name ? `<span class="p"><i class="fa-solid fa-user-tie"></i> ${e(x.chair_name)}</span>` : ''}</button>`).join('')
-          || '<span class="mw-empty">—</span>'}</div>`;
-      }).join('');
-    } else {
-      document.querySelector('#meetTable tbody').innerHTML = list.length ? list.map(x => `<tr data-id="${x.id}">
-        <td>${DOW[Utils.parseDate(x.day).getDay()]}, ${MeetingPage.dmy(x.day)}</td><td>${x.start}–${x.end}</td>
-        <td class="pkg-name meet-title"><b>${e(x.title)}</b>${x.private ? ' <span class="badge s-info"><i class="fa-solid fa-lock"></i> Riêng tư</span>' : ''}${x.cancel_note ? `<span class="pkg-sub">Lý do hủy: ${e(x.cancel_note)}</span>` : ''}</td>
-        <td><span class="meet-dot" style="--c:${this.color(x)}"></span>${e(x.place)}</td><td>${e(x.chair_name || '—')}</td><td>${this.pill(x)}</td></tr>`).join('')
-        : `<tr><td colspan="6" class="empty">Không có cuộc họp nào</td></tr>`;
-    }
+    const $ = id => document.getElementById(id), list = this.filtered(), v = this.view, d = this.date;
+    $('meetViews').value = v; $('meetRange').hidden = v !== 'list'; $('meetWeekNav').hidden = v === 'list';
+    $('meetWeekLabel').innerHTML = v === 'week' ? `Tuần ${MeetingPage.weekNo(MeetingPage.monday(d))} <small>Tháng ${MeetingPage.monday(d).getMonth() + 1}, ${MeetingPage.monday(d).getFullYear()}</small>`
+      : v === 'day' ? `${DOW_LONG[d.getDay()]} <small>${Utils.formatDate(d)}</small>` : v === 'month' ? `Tháng ${d.getMonth() + 1} <small>${d.getFullYear()}</small>` : 'Danh sách cuộc họp';
+    $('meetWeek').hidden = v === 'list'; $('meetListWrap').hidden = v !== 'list';
+    if (v === 'list') this.renderList(list);
+    else if (v === 'month') this.renderMonth(list);
+    else if (v === 'week' && Utils.isMobile()) this.renderAgenda(list);
+    else this.renderGrid(list, v === 'day' ? [d] : [0, 1, 2, 3, 4, 5, 6].map(i => MeetingPage.add(MeetingPage.monday(d), i)));
+    this.renderMini();
     $('meetTotal').textContent = `${list.length} cuộc họp`;
   }
+  /** Lưới giờ (Ngày / Tuần): khung 7h–18h, nới ra nếu có cuộc họp ngoài khung; cuộc họp chồng giờ chia làn */
+  renderGrid(list, days) {
+    const e = Utils.esc, today = MeetingPage.iso(new Date()), ds = days.map(MeetingPage.iso), items = list.filter(x => ds.includes(x.day));
+    let h0 = 7, h1 = 18;
+    items.forEach(x => { h0 = Math.min(h0, Math.floor(MeetingPage.mins(x.start) / 60)); h1 = Math.max(h1, Math.ceil(MeetingPage.mins(x.end) / 60)); });
+    const hours = []; for (let h = h0; h < h1; h++) hours.push(h);
+    const col = (day, i) => {
+      const its = items.filter(x => x.day === day).sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end)), lanes = [];
+      its.forEach(x => { let l = lanes.findIndex(end => end <= x.start); if (l < 0) { l = lanes.length; lanes.push(''); } lanes[l] = x.end; x._lane = l; });
+      its.forEach(x => { x._n = Math.max(1, ...its.filter(y => y.start < x.end && y.end > x.start).map(y => y._lane + 1)); });
+      const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
+      return `<div class="mg-col${day === today ? ' today' : ''}${days[i].getDay() % 6 === 0 ? ' weekend' : ''}" data-day="${day}">
+        ${hours.map(h => `<div class="mg-slot" data-h="${h}"></div>`).join('')}
+        ${day === today && nowM >= h0 * 60 && nowM <= h1 * 60 ? `<div class="mg-now" style="top:${(nowM - h0 * 60) / 60 * HOUR_PX}px"></div>` : ''}
+        ${its.map(x => { const top = (MeetingPage.mins(x.start) - h0 * 60) / 60 * HOUR_PX, ht = Math.max(22, (MeetingPage.mins(x.end) - MeetingPage.mins(x.start)) / 60 * HOUR_PX - 2);
+          return `<button type="button" class="mg-ev${x.full ? '' : ' masked'}${ht < 44 ? ' short' : ''}" data-id="${x.id}" style="--c:${this.color(x)};top:${top}px;height:${ht}px;left:calc(${x._lane / x._n * 100}% + 2px);width:calc(${100 / x._n}% - 4px)"
+            title="${e(x.title)} · ${x.start}–${x.end} · ${e(x.place)}"><b>${e(x.title)}</b><span>${x.start} – ${x.end}</span><span class="p">${e(x.place)}</span></button>`; }).join('')}</div>`;
+    };
+    document.getElementById('meetWeek').innerHTML = `<div class="mgrid" style="--cols:${days.length}">
+      <div class="mg-head"><div class="mg-gmt">GMT+07</div>${days.map((d, i) => `<div class="mg-dh${ds[i] === today ? ' today' : ''}"><small>${DOW[d.getDay()] === 'CN' ? 'CN' : 'Th' + (d.getDay() + 1)}</small><b>${d.getDate()}</b></div>`).join('')}</div>
+      <div class="mg-scroll"><div class="mg-body"><div class="mg-hours">${hours.map(h => `<div>${String(h).padStart(2, '0')}:00</div>`).join('')}</div>${ds.map(col).join('')}</div></div></div>`;
+    const sc = document.querySelector('#meetWeek .mg-scroll'), first = items.length ? Math.min(...items.map(x => MeetingPage.mins(x.start))) : 8 * 60;
+    if (sc) sc.scrollTop = Math.max(0, (first - h0 * 60) / 60 * HOUR_PX - 20); // cuộn tới cuộc họp sớm nhất
+  }
+  /** Tháng: 6 tuần × 7 ngày, mỗi ô tối đa 3 cuộc họp + "+n" */
+  renderMonth(list) {
+    const e = Utils.esc, [s] = this.span(), today = MeetingPage.iso(new Date()), m = this.date.getMonth();
+    document.getElementById('meetWeek').innerHTML = `<div class="mmonth"><div class="mm-head">${['Th2', 'Th3', 'Th4', 'Th5', 'Th6', 'Th7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div><div class="mm-grid">
+      ${Array.from({ length: 42 }, (_, i) => { const d = MeetingPage.add(s, i), ds = MeetingPage.iso(d), its = list.filter(x => x.day === ds).sort((a, b) => a.start.localeCompare(b.start));
+        return `<div class="mm-cell${d.getMonth() !== m ? ' out' : ''}${ds === today ? ' today' : ''}" data-day="${ds}"><span class="mm-d">${d.getDate()}</span>
+          ${its.slice(0, 3).map(x => `<button type="button" class="mm-ev${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}" title="${e(x.title)} · ${e(x.place)}"><i></i>${x.start} ${e(x.title)}</button>`).join('')}
+          ${its.length > 3 ? `<button type="button" class="mm-more" data-goday="${ds}">+${its.length - 3} cuộc họp</button>` : ''}</div>`; }).join('')}</div></div>`;
+  }
+  /** Điện thoại, chế độ Tuần: các ngày có cuộc họp, xếp dọc */
+  renderAgenda(list) {
+    const e = Utils.esc, today = MeetingPage.iso(new Date()), m = MeetingPage.monday(this.date);
+    const html = [0, 1, 2, 3, 4, 5, 6].map(i => {
+      const d = MeetingPage.add(m, i), ds = MeetingPage.iso(d), items = list.filter(x => x.day === ds).sort((a, b) => a.start.localeCompare(b.start));
+      return items.length ? `<div class="mw-day${ds === today ? ' today' : ''}"><div class="mw-head"><b>${DOW[d.getDay()]}</b> ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}</div>
+        ${items.map(x => `<button type="button" class="mw-item${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}">
+          <span class="t">${x.start}–${x.end}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid fa-location-dot"></i> ${e(x.place)}</span>${x.chair_name ? `<span class="p"><i class="fa-solid fa-user-tie"></i> ${e(x.chair_name)}</span>` : ''}</button>`).join('')}</div>` : '';
+    }).join('');
+    document.getElementById('meetWeek').innerHTML = `<div class="meet-week">${html || '<p class="chat-hint">Tuần này chưa có cuộc họp nào</p>'}</div>`;
+  }
+  renderList(list) {
+    const e = Utils.esc;
+    document.querySelector('#meetTable tbody').innerHTML = list.length ? list.map(x => `<tr data-id="${x.id}">
+      <td>${DOW[Utils.parseDate(x.day).getDay()]}, ${MeetingPage.dmy(x.day)}</td><td>${x.start}–${x.end}</td>
+      <td class="pkg-name meet-title"><b>${e(x.title)}</b>${x.private ? ' <span class="badge s-info"><i class="fa-solid fa-lock"></i> Riêng tư</span>' : ''}${x.cancel_note ? `<span class="pkg-sub">Lý do hủy: ${e(x.cancel_note)}</span>` : ''}</td>
+      <td><span class="meet-dot" style="--c:${this.color(x)}"></span>${e(x.place)}</td><td>${e(x.chair_name || '—')}</td><td>${this.pill(x)}</td></tr>`).join('')
+      : `<tr><td colspan="6" class="empty">Không có cuộc họp nào</td></tr>`;
+  }
+  /** Lịch tháng nhỏ bên trái: bấm ngày → nhảy tới ngày đó (giữ chế độ xem; Danh sách → Ngày) */
+  renderMini() {
+    const box = document.getElementById('meetMini'), mm = this.mini, s = MeetingPage.monday(mm), today = MeetingPage.iso(new Date());
+    const [a, b] = this.view === 'list' ? ['', ''] : this.span().map(MeetingPage.iso), sel = MeetingPage.iso(this.date);
+    box.innerHTML = `<div class="mc-head"><b>Tháng ${mm.getMonth() + 1} ${mm.getFullYear()}</b><button type="button" data-mm="-1" aria-label="Tháng trước"><i class="fa-solid fa-chevron-left"></i></button><button type="button" data-mm="1" aria-label="Tháng sau"><i class="fa-solid fa-chevron-right"></i></button></div>
+      <div class="mc-grid">${['Th2', 'Th3', 'Th4', 'Th5', 'Th6', 'Th7', 'CN'].map(x => `<small>${x}</small>`).join('')}
+      ${Array.from({ length: 42 }, (_, i) => { const d = MeetingPage.add(s, i), ds = MeetingPage.iso(d);
+        return `<button type="button" data-go="${ds}" class="${d.getMonth() !== mm.getMonth() ? 'out' : ''}${ds === today ? ' today' : ''}${ds === sel ? ' sel' : ''}${this.view === 'week' && ds >= a && ds <= b ? ' inweek' : ''}">${d.getDate()}</button>`; }).join('')}</div>`;
+  }
+  go(d) { this.date = d; this.mini = new Date(d.getFullYear(), d.getMonth(), 1); return this.load(); }
   bind() {
     if (this.bound) return; this.bound = true;
     const $ = id => document.getElementById(id), reload = () => this.load();
     ['meetRoom', 'meetWho', 'meetSearch'].forEach(id => $(id).addEventListener('input', () => this.render()));
-    $('meetViews').addEventListener('click', ev => { const b = ev.target.closest('[data-view]'); if (!b) return; this.view = b.dataset.view; try { localStorage.setItem('meetView', this.view); } catch { /* bỏ qua */ } reload(); });
+    $('meetViews').addEventListener('change', () => { this.view = $('meetViews').value; try { localStorage.setItem('meetView', this.view); } catch { /* bỏ qua */ } reload(); });
     $('meetRange').addEventListener('input', () => { this.range = $('meetRange').value; reload(); });
-    $('meetPrev').onclick = () => { this.week = MeetingPage.add(this.week, -7); reload(); };
-    $('meetNext').onclick = () => { this.week = MeetingPage.add(this.week, 7); reload(); };
-    $('meetToday').onclick = () => { this.week = MeetingPage.monday(new Date()); reload(); };
-    $('meetWeek').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b) this.openDetail(+b.dataset.id); });
+    const step = n => { const d = new Date(this.date); if (this.view === 'month') d.setMonth(d.getMonth() + n, 1); else d.setDate(d.getDate() + n * (this.view === 'day' ? 1 : 7)); this.go(d); };
+    $('meetPrev').onclick = () => step(-1);
+    $('meetNext').onclick = () => step(1);
+    $('meetToday').onclick = () => { const d = new Date(); d.setHours(0, 0, 0, 0); this.go(d); };
+    $('meetMini').addEventListener('click', ev => {
+      const n = ev.target.closest('[data-mm]'); if (n) { this.mini.setMonth(this.mini.getMonth() + +n.dataset.mm); return this.renderMini(); }
+      const g = ev.target.closest('[data-go]'); if (!g) return;
+      if (this.view === 'list') { this.view = 'day'; }
+      this.go(Utils.parseDate(g.dataset.go));
+    });
+    $('meetWeek').addEventListener('click', ev => {
+      const b = ev.target.closest('[data-id]'); if (b) return this.openDetail(+b.dataset.id);
+      const gd = ev.target.closest('[data-goday]'); if (gd) { this.view = 'day'; return this.go(Utils.parseDate(gd.dataset.goday)); }
+      const slot = ev.target.closest('.mg-slot'); // ô trống trên lưới giờ → đăng ký đúng ngày / giờ
+      if (slot) { const h = +slot.dataset.h, hh = n => String(n).padStart(2, '0') + ':00'; return this.openForm(null, { day: slot.parentElement.dataset.day, start: hh(h), end: hh(Math.min(h + 1, 23)) }); }
+      const cell = ev.target.closest('.mm-cell'); if (cell && ev.target.classList.contains('mm-d')) { this.view = 'day'; this.go(Utils.parseDate(cell.dataset.day)); }
+    });
     document.querySelector('#meetTable tbody').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) this.openDetail(+tr.dataset.id); });
-    $('meetAdd').onclick = () => this.openForm(null);
+    $('meetAdd').onclick = () => this.openForm(null, this.view === 'day' ? { day: MeetingPage.iso(this.date) } : null);
     $('meetRooms').onclick = () => this.openRooms();
+    matchMedia('(max-width: 860px)').addEventListener('change', () => this.render());
+    setInterval(() => { if (!document.hidden && (this.view === 'week' || this.view === 'day')) { const n = document.querySelector('.mg-now'); if (n) this.render(); } }, 60e3); // vạch giờ hiện tại
   }
 
   // ===== Chi tiết =====
@@ -145,20 +229,23 @@ class MeetingPage {
   }
 
   // ===== Đăng ký / sửa =====
-  openForm(x) {
+  /** pre = { day, start, end }: điền sẵn khi bấm ô trống trên lưới giờ / Tạo sự kiện ở chế độ Ngày */
+  openForm(x, pre) {
     const d = document.getElementById('meetForm'), e = Utils.esc, M = this.meta, users = M.users, roomCap = id => (M.rooms.find(r => r.id === id) || {}).capacity || 0;
     const sel = new Set(x ? x.people_ids : []), groups = [...new Set(users.map(u => u.dept))];
     const loc = x ? (x.location_kind === 'room' ? String(x.room_id) : x.location_kind) : String((M.rooms[0] || {}).id || 'online');
-    const chairOpts = '<option value="">— Chọn người chủ trì —</option>' + groups.map(g => `<optgroup label="${e(g)}">${users.filter(u => u.dept === g)
+    // Lần 89: ô Chủ trì chỉ liệt kê lãnh đạo Sở / lãnh đạo phòng, đơn vị (sửa cuộc họp cũ: giữ người chủ trì hiện tại)
+    const chairs = users.filter(u => MeetingPage.CHAIR_ROLES.includes(u.role) || (x && x.chair_id === u.id));
+    const chairOpts = '<option value="">— Chọn người chủ trì —</option>' + [...new Set(chairs.map(u => u.dept))].map(g => `<optgroup label="${e(g)}">${chairs.filter(u => u.dept === g)
       .map(u => `<option value="${u.id}"${x && x.chair_id === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</optgroup>`).join('');
     d.className = 'task-form meet-form';
     d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
       <form><h3><i class="fa-solid fa-calendar-plus"></i> ${x ? 'Sửa / dời lịch họp' : 'Đăng ký lịch họp'}</h3><div class="form-grid">
         <label class="wide">Tên cuộc họp / hội nghị<input name="title" maxlength="300" value="${e(x ? x.raw_title || '' : '')}" placeholder="VD: Họp giao ban tháng 11; Hội nghị sơ kết 6 tháng"></label>
         <label class="chk-line wide"><input type="checkbox" name="private"${x && x.private ? ' checked' : ''}> Họp riêng tư — người ngoài chỉ thấy phòng bận, không thấy tên, chủ trì, thành phần, nội dung (không cần ghi tên)</label>
-        <label>Ngày họp *<input type="date" name="day" required value="${x ? x.day : MeetingPage.iso(new Date())}"></label>
-        <label>Từ giờ *<input type="time" name="start" required value="${x ? x.start : '08:00'}"></label>
-        <label>Đến giờ *<input type="time" name="end" required value="${x ? x.end : '10:00'}"></label>
+        <label>Ngày họp *<input type="date" name="day" required value="${x ? x.day : (pre && pre.day) || MeetingPage.iso(new Date())}"></label>
+        <label>Từ giờ *<input type="time" name="start" required value="${x ? x.start : (pre && pre.start) || '08:00'}"></label>
+        <label>Đến giờ *<input type="time" name="end" required value="${x ? x.end : (pre && pre.end) || '10:00'}"></label>
         <label>Địa điểm *<select name="loc">${M.rooms.map(r => `<option value="${r.id}"${loc === String(r.id) ? ' selected' : ''}>${e(r.name)}${r.capacity ? ` (${r.capacity} chỗ)` : ''}</option>`).join('')}
           <option value="online"${loc === 'online' ? ' selected' : ''}>Trực tuyến</option><option value="other"${loc === 'other' ? ' selected' : ''}>Địa điểm khác…</option></select></label>
         <label class="meet-other">Ghi địa điểm *<input name="location_text" maxlength="200" value="${e(x ? x.location_text || '' : '')}" placeholder="VD: UBND huyện Gia Viễn"></label>
@@ -205,7 +292,7 @@ class MeetingPage {
       try {
         const r = await this.api.req(x ? 'PATCH' : 'POST', '/api/meetings' + (x ? '/' + x.id : ''), body), bad = att ? await att.save(r.id) : [];
         d.close(); Utils.toast(x ? 'Đã lưu cuộc họp' : 'Đã đăng ký lịch họp');
-        if (this.view === 'week') this.week = MeetingPage.monday(Utils.parseDate(r.day));
+        if (this.view !== 'list') { this.date = Utils.parseDate(r.day); this.mini = new Date(this.date.getFullYear(), this.date.getMonth(), 1); }
         await this.load();
         if (bad.length) Dlg.alert('Đã đăng ký, nhưng có file chưa tải lên được:\n' + bad.join('\n'));
       } catch (err) { Dlg.alert(err.message); }
@@ -218,15 +305,17 @@ class MeetingPage {
   async openRooms() {
     const d = document.getElementById('meetForm'), e = Utils.esc;
     let list; try { list = await this.api.req('GET', '/api/meeting-rooms'); } catch (err) { return Dlg.alert(err.message); }
-    d.className = 'task-form';
+    // Lần 90: ô nhập kiểu form của trang, "Dùng" là công tắc, các nút tách rời nhau
+    const sw = on => `<label class="switch" title="Đang dùng"><input type="checkbox" name="active"${on ? ' checked' : ''}><span></span></label>`;
+    d.className = 'task-form meet-rooms';
     d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button><h3><i class="fa-solid fa-door-open"></i> Phòng họp</h3>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Sức chứa = 0: không cảnh báo vượt chỗ. Phòng đã có cuộc họp thì không xóa được, chỉ ẩn (bỏ "Dùng").</p>
       <div class="table-wrap"><table><thead><tr><th>Tên phòng</th><th>Sức chứa</th><th>Dùng</th><th></th></tr></thead><tbody>
-        ${list.map(r => `<tr data-id="${r.id}"><td><input name="name" value="${e(r.name)}" maxlength="100"></td><td><input name="capacity" type="number" min="0" value="${r.capacity}" style="width:90px"></td>
-          <td class="c"><input type="checkbox" name="active"${r.active ? ' checked' : ''}></td>
-          <td class="actions"><button type="button" class="icon-act" data-save title="Lưu"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="icon-act danger" data-del title="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')}
-        <tr><td><input name="name" maxlength="100" placeholder="Thêm phòng mới..."></td><td><input name="capacity" type="number" min="0" value="0" style="width:90px"></td><td class="c"><input type="checkbox" name="active" checked></td>
-          <td class="actions"><button type="button" class="icon-act" data-save title="Thêm"><i class="fa-solid fa-plus"></i></button></td></tr>
+        ${list.map(r => `<tr data-id="${r.id}"><td><input name="name" value="${e(r.name)}" maxlength="100" aria-label="Tên phòng"></td><td><input name="capacity" type="number" min="0" value="${r.capacity}" aria-label="Sức chứa"></td>
+          <td class="c">${sw(r.active)}</td>
+          <td class="mr-acts"><button type="button" class="mr-btn" data-save title="Lưu"><i class="fa-solid fa-floppy-disk"></i></button><button type="button" class="mr-btn danger" data-del title="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')}
+        <tr class="mr-new"><td><input name="name" maxlength="100" placeholder="Thêm phòng mới..." aria-label="Tên phòng mới"></td><td><input name="capacity" type="number" min="0" value="0" aria-label="Sức chứa"></td><td class="c">${sw(true)}</td>
+          <td class="mr-acts"><button type="button" class="mr-btn add" data-save title="Thêm"><i class="fa-solid fa-plus"></i></button></td></tr>
       </tbody></table></div><div class="form-actions"><button type="button" class="btn" data-close>Đóng</button></div>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
     d.querySelector('tbody').onclick = async ev => {

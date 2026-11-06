@@ -36,7 +36,7 @@ const TYPES = {
   gif: ['image/gif', b => b.subarray(0, 4).toString('latin1') === 'GIF8'],
   webp: ['image/webp', b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP']
 };
-const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''] };
+const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''], chat: [''] };
 const rules = {}; // kind → { canView(u, id), canEdit(u, id), label(id) }
 /** Đăng ký loại đối tượng có file đính kèm */
 const register = (kind, r) => { rules[kind] = r; };
@@ -55,15 +55,16 @@ function listFor(kind, ids) {
 /** Tên file an toàn để hiện / tải: bỏ đường dẫn, ký tự điều khiển và ký tự cấm của Windows */
 const cleanName = s => String(s || '').normalize('NFC').split(/[\\/]/).pop().replace(/[\x00-\x1f<>:"|?*]/g, '_').trim().slice(0, 180);
 
-/** Nhận một file: req = thân nhị phân, ?slot=&name= (tên gốc). Trả về dòng file mới */
-async function upload(req, u, kind, ownerId, readRaw) {
-  const r = rules[kind]; if (!r || !r.canEdit(u, ownerId)) throw fail('Bạn không được đính kèm file cho mục này.', 403);
+/** Nhận một file: req = thân nhị phân, ?slot=&name= (tên gốc). Trả về dòng file mới.
+ *  opts.checked: nơi gọi đã tự kiểm quyền (tin nhắn: file nhận trước, gắn vào tin sau — ownerId = 0 lúc nhận), opts.noLimit: không giới hạn số file / mục */
+async function upload(req, u, kind, ownerId, readRaw, opts = {}) {
+  const r = rules[kind]; if (!r || !(opts.checked || r.canEdit(u, ownerId))) throw fail('Bạn không được đính kèm file cho mục này.', 403);
   const q = new URL(req.url, 'http://x').searchParams, slot = q.get('slot') || '', name = cleanName(q.get('name'));
   if (!(SLOTS[kind] || []).includes(slot)) throw fail('Vị trí đính kèm không hợp lệ');
   const ext = path.extname(name).slice(1).toLowerCase(), t = TYPES[ext];
   if (!name || !t) throw fail(`File "${name || '?'}" không được nhận. Chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint).`);
   if (+req.headers['content-length'] > MAX_MB * 1048576) throw fail(`File "${name}" lớn hơn ${MAX_MB} MB.`, 413);
-  if (db.prepare('SELECT COUNT(*) AS c FROM files WHERE kind = ? AND owner_id = ? AND slot = ?').get(kind, ownerId, slot).c >= MAX_PER_SLOT)
+  if (!opts.noLimit && db.prepare('SELECT COUNT(*) AS c FROM files WHERE kind = ? AND owner_id = ? AND slot = ?').get(kind, ownerId, slot).c >= MAX_PER_SLOT)
     throw fail(`Mỗi mục đính kèm tối đa ${MAX_PER_SLOT} file.`);
   let buf; try { buf = await readRaw(req, MAX_MB * 1048576); } catch (e) { throw e.code === 413 ? fail(`File "${name}" lớn hơn ${MAX_MB} MB.`, 413) : e; }
   if (!buf.length) throw fail(`File "${name}" rỗng.`);
@@ -74,7 +75,7 @@ async function upload(req, u, kind, ownerId, readRaw) {
   try {
     const id = db.prepare('INSERT INTO files (kind, owner_id, slot, name, stored, mime, size, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(kind, ownerId, slot, name, stored, t[0], buf.length, u.id, Date.now()).lastInsertRowid;
-    auth.audit(u, 'file_upload', `${name} → ${r.label(ownerId)}`, req);
+    if (!opts.checked) auth.audit(u, 'file_upload', `${name} → ${r.label(ownerId)}`, req); // file gửi trong tin nhắn: không ghi nhật ký (như tin chữ)
     return pub(db.prepare('SELECT * FROM files WHERE id = ?').get(id), userNames());
   } catch (e) { fs.unlink(file, () => {}); throw e; }
 }
@@ -89,7 +90,8 @@ async function handle(req, res, p, u, { send }) {
     const file = path.join(DIR, f.stored);
     if (!fs.existsSync(file)) return send(res, 404, { error: 'File không còn trên máy chủ' }), true;
     const ascii = f.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
-    res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.size, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': 'sandbox',
+    // File trong tin nhắn (Lần 86): nội dung theo id không bao giờ đổi → trình duyệt giữ 1 ngày (khung chat vẽ lại liên tục, ảnh không phải tải lại)
+    res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.size, 'Cache-Control': f.kind === 'chat' ? 'private, max-age=86400' : 'private, no-store', 'Content-Security-Policy': 'sandbox',
       'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}` });
     fs.createReadStream(file).pipe(res);
     return true;
@@ -110,6 +112,11 @@ function removeAll(kind, ownerId) {
   db.prepare('DELETE FROM files WHERE kind = ? AND owner_id = ?').run(kind, ownerId);
   rows.forEach(f => fs.unlink(path.join(DIR, f.stored), () => {}));
   return rows.length;
+}
+/** Xóa một file theo id (VD gửi file trong tin nhắn bị lỗi khi tạo tin) */
+function removeOne(id) {
+  const f = getFile(id); if (!f) return;
+  db.prepare('DELETE FROM files WHERE id = ?').run(id); fs.unlink(path.join(DIR, f.stored), () => {});
 }
 /** Thống kê cho Quản trị → Hệ thống */
 const stats = () => db.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size FROM files').get();
@@ -143,4 +150,4 @@ async function backup(res, name) {
   return rows.length;
 }
 
-module.exports = { register, listFor, upload, handle, removeAll, stats, backup, MAX_MB, MAX_PER_SLOT, EXTS: Object.keys(TYPES) };
+module.exports = { register, listFor, upload, handle, removeAll, removeOne, stats, backup, MAX_MB, MAX_PER_SLOT, EXTS: Object.keys(TYPES) };

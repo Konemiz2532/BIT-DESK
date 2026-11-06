@@ -69,14 +69,20 @@
       <div id="errBanner" class="error-banner" role="alert" hidden></div>
     </div>
     <main>
+      <!-- Bố cục kiểu HanoiWork (Lần 86, 88): khung danh sách (tìm kiếm, hàng lọc Tất cả / Chưa đọc / Nhóm, danh sách, nút tròn tạo nhóm góc dưới trái) | khung tin -->
       <section class="chat" id="chatApp">
         <aside class="chat-side">
           <div class="chat-side-head">
-            <input id="chatSearch" type="search" placeholder="Tìm cuộc trò chuyện…" aria-label="Tìm cuộc trò chuyện">
-            <button type="button" class="btn small" id="chatNew" title="Nhắn tin cho một người"><i class="fa-solid fa-pen-to-square"></i></button>
-            <button type="button" class="btn small ghost" id="chatGroup" title="Tạo nhóm"><i class="fa-solid fa-user-group"></i></button>
+            <label class="chat-find"><i class="fa-solid fa-magnifying-glass"></i><input id="chatSearch" type="search" placeholder="Tìm kiếm" aria-label="Tìm cuộc trò chuyện"></label>
+            <button type="button" class="icon-act" id="chatNew" title="Nhắn tin cho một người" aria-label="Nhắn tin mới"><i class="fa-solid fa-pen-to-square"></i></button>
           </div>
+          <nav class="chat-rail" id="chatRail" aria-label="Lọc cuộc trò chuyện">
+            <button type="button" data-filter="all" class="on"><i class="fa-solid fa-folder"></i><span>Tất cả</span></button>
+            <button type="button" data-filter="unread"><i class="fa-solid fa-comment-dots"></i><span>Chưa đọc</span><b class="rail-n" hidden></b></button>
+            <button type="button" data-filter="group"><i class="fa-solid fa-user-group"></i><span>Nhóm</span></button>
+          </nav>
           <div class="chat-list" id="chatList"><div class="chat-hint">Đang tải…</div></div>
+          <button type="button" class="chat-fab" id="chatGroup" title="Tạo nhóm" aria-label="Tạo nhóm"><i class="fa-solid fa-plus"></i></button>
         </aside>
         <div class="chat-main" id="chatMain"><div class="chat-empty"><i class="fa-regular fa-comments"></i><p>Chọn một cuộc trò chuyện ở bên trái, hoặc bắt đầu cuộc mới.</p></div></div>
       </section>

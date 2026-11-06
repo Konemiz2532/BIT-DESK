@@ -20,8 +20,9 @@ const ALLOW = [
   ['GET', /^\/api\/(proposals|proposal-types)(\/[\w-]+)?$/],
   ['POST', /^\/api\/proposals$/],
   ['POST', /^\/api\/proposals\/(\d+)\/files$/, (u, m, c) => c.recent('proposal', +m[1], u)],
-  // Tin nhắn, thông báo: đầy đủ
+  // Tin nhắn, thông báo: đầy đủ; thông báo đẩy trên thiết bị (Lần 83)
   ['*', /^\/api\/chat\//],
+  ['*', /^\/api\/push\//],
   // File đính kèm: chỉ tải về (không xóa)
   ['GET', /^\/api\/files\/\d+$/],
   // Chứng thư số, danh mục đơn vị CTS, biên bản: xem, thêm, sửa (không xóa, không import, không xuất biên bản; mật khẩu thiết bị ẩn — server.js keyed)
