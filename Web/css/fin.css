@@ -19,7 +19,7 @@ button { cursor: pointer; }
 .fx-app { display: flex; min-height: 100vh; }
 .fx-side { position: sticky; top: 0; width: 240px; height: 100vh; flex-shrink: 0; display: flex; flex-direction: column; padding: 26px 18px 18px; background: linear-gradient(180deg, var(--side1), var(--side2)); color: #fff; }
 .fx-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; margin-bottom: 18px; border-bottom: 1px solid rgba(255,255,255,.14); } /* gạch ngang tách logo với menu (Lần 94) */
-.fx-logo { width: 34px; height: 34px; border-radius: 10px; background: var(--pri); display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; }
+.fx-logo { width: 34px; height: 34px; border-radius: 10px; display: block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
 .fx-brand b { font-size: 15.5px; font-weight: 800; letter-spacing: -.2px; }
 .fx-nav { display: flex; flex-direction: column; gap: 4px; }
 .fx-nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; color: #C9D4E6; font-weight: 600; font-size: 14px; }
@@ -416,3 +416,35 @@ dialog.fx-dlg { overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: n
 
 /* Lần 102: hộp thoại trên điện thoại có thêm nút X góc trên phải (cạnh nút quay lại bên trái), to hơn cho dễ chạm */
 @media (max-width: 860px) { .fx-dlg-h .fx-x { width: 38px; height: 38px; font-size: 16px; } }
+
+/* ===== Dropdown tự vẽ (Lần 103, fin.js enhanceSelects) — thay danh sách xổ mặc định của trình duyệt ===== */
+.fx-dd { position: relative; display: inline-flex; vertical-align: middle; max-width: 100%; }
+.fx-dd-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+.fx-dd-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-dd-btn i { flex-shrink: 0; font-size: 10px; color: var(--mute); transition: transform .2s; }
+.fx-dd-btn.open i { transform: rotate(180deg); color: var(--pri); }
+.fx-dd.boxed .fx-dd-btn { height: 38px; padding: 0 12px 0 14px; border: 1px solid var(--line); border-radius: 11px; background: #fff; font-size: 13.5px; font-weight: 600; color: var(--ink2); transition: border-color .18s, box-shadow .18s; }
+.fx-dd.boxed .fx-dd-btn:hover, .fx-dd.boxed .fx-dd-btn.open { border-color: var(--pri); color: var(--ink); }
+.fx-dd.boxed .fx-dd-btn.open { box-shadow: 0 0 0 3px rgba(13,148,136,.12); }
+.fx-dd.plain .fx-dd-btn { margin: -3px 0; padding: 3px 8px 3px 6px; border-radius: 10px; font-weight: 800; font-size: inherit; color: var(--pri-d); transition: background .18s; }
+.fx-dd.plain .fx-dd-btn:hover, .fx-dd.plain .fx-dd-btn.open { background: var(--pri-l); }
+.fx-dd.plain .fx-dd-btn i { color: var(--pri); }
+.fx-ddscrim { position: fixed; inset: 0; z-index: 90; }
+.fx-ddscrim.m { background: rgba(15,23,42,.38); opacity: 0; transition: opacity .2s; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); } .fx-ddscrim.m.show { opacity: 1; }
+.fx-ddm { position: fixed; z-index: 91; max-height: min(320px, 60vh); overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 16px 40px rgba(15,23,42,.18);
+  opacity: 0; transform: translateY(-6px) scale(.97); transform-origin: top left; transition: opacity .15s, transform .18s cubic-bezier(.2,.9,.3,1.1); scrollbar-width: thin; }
+.fx-ddm.up { transform-origin: bottom left; transform: translateY(6px) scale(.97); }
+.fx-ddm.show { opacity: 1; transform: none; }
+.fx-ddm button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink2); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; transition: background .12s; }
+.fx-ddm button:hover, .fx-ddm button:focus-visible { background: var(--bg); outline: 0; color: var(--ink); }
+.fx-ddm button i { visibility: hidden; font-size: 12px; color: var(--pri); }
+.fx-ddm button.on { background: var(--pri-l); color: var(--pri-ink); font-weight: 700; } .fx-ddm button.on i { visibility: visible; }
+@media (max-width: 860px) {
+  .fx-filters .fx-dd.boxed { flex: 1 1 40%; min-width: 0; } .fx-filters .fx-dd.boxed .fx-dd-btn { width: 100%; justify-content: space-between; }
+  .fx-ddm.sheet { left: 0; right: 0; bottom: 0; top: auto; max-height: 72vh; padding: 8px 14px calc(18px + env(safe-area-inset-bottom)); border: 0; border-radius: 22px 22px 0 0; transform: translateY(100%); opacity: 1; transform-origin: bottom; transition: transform .26s cubic-bezier(.2,.9,.3,1); }
+  .fx-ddm.sheet.show { transform: none; }
+  .fx-grip { width: 40px; height: 5px; margin: 2px auto 10px; border-radius: 3px; background: #CBD5E1; }
+  .fx-ddt { padding: 2px 6px 8px; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--mute); }
+  .fx-ddm.sheet button { padding: 14px 12px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .fx-ddm, .fx-ddscrim.m { transition: none; } }

@@ -303,6 +303,57 @@
     });
   }
 
+  // ===== Dropdown tự vẽ (Lần 103) =====
+  // Danh sách xổ ra của <select> là của trình duyệt (CSS không đụng tới được) → giữ <select> ẩn làm nguồn giá trị + sự kiện change,
+  // hiện nút bấm + danh sách riêng đúng phong cách trang. Điện thoại: bảng trượt từ dưới lên; máy tính: danh sách ngay dưới nút
+  let ddClose = null;
+  function enhanceSelects(root) {
+    root.querySelectorAll('select:not([data-dd])').forEach(sel => {
+      sel.dataset.dd = 1;
+      const w = document.createElement('span'), b = document.createElement('button');
+      w.className = 'fx-dd ' + (sel.classList.contains('fx-sel') ? 'boxed' : 'plain');
+      b.type = 'button'; b.className = 'fx-dd-btn'; b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-label', sel.getAttribute('aria-label') || '');
+      const label = () => { const o = sel.options[sel.selectedIndex]; b.innerHTML = `<span>${esc(o ? o.textContent : '')}</span><i class="fa-solid fa-chevron-down"></i>`; };
+      sel.hidden = true; sel.before(w); w.append(b, sel); label();
+      b.onclick = () => { const was = ddClose; if (was) was(); if (!was || was.btn !== b) openDD(sel, b, label); };
+    });
+  }
+  function openDD(sel, b, label) {
+    const mobile = matchMedia('(max-width: 860px)').matches, scrim = document.createElement('div'), m = document.createElement('div');
+    scrim.className = 'fx-ddscrim' + (mobile ? ' m' : ''); m.className = 'fx-ddm' + (mobile ? ' sheet' : ''); m.setAttribute('role', 'listbox');
+    m.innerHTML = (mobile ? `<div class="fx-grip"></div><div class="fx-ddt">${esc(sel.getAttribute('aria-label') || '')}</div>` : '')
+      + [...sel.options].map((o, i) => `<button type="button" role="option" data-i="${i}" class="${i === sel.selectedIndex ? 'on' : ''}"><span>${esc(o.textContent)}</span><i class="fa-solid fa-check"></i></button>`).join('');
+    document.body.append(scrim, m); b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
+    if (!mobile) {
+      const r = b.getBoundingClientRect(); m.style.minWidth = Math.max(r.width, 180) + 'px';
+      const h = m.offsetHeight, w = m.offsetWidth, below = innerHeight - r.bottom, up = below < h + 16 && r.top > below;
+      m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+      m.style.top = (up ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px'; if (up) m.classList.add('up');
+    }
+    requestAnimationFrame(() => { m.classList.add('show'); scrim.classList.add('show'); });
+    const close = () => {
+      ddClose = null; b.classList.remove('open'); b.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('keydown', key, true); removeEventListener('resize', close); removeEventListener('hashchange', close); removeEventListener('scroll', onScroll, true);
+      m.classList.remove('show'); scrim.classList.remove('show'); setTimeout(() => { m.remove(); scrim.remove(); }, 160);
+    };
+    close.btn = b; ddClose = close;
+    const onScroll = ev => { if (!m.contains(ev.target) && !mobile) close(); };
+    const key = ev => {
+      if (ev.key === 'Escape') { ev.stopPropagation(); close(); b.focus(); return; }
+      if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+      ev.preventDefault(); const it = [...m.querySelectorAll('button')], i = it.indexOf(document.activeElement);
+      it[(i + (ev.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length].focus();
+    };
+    document.addEventListener('keydown', key, true); addEventListener('resize', close); addEventListener('hashchange', close); addEventListener('scroll', onScroll, true);
+    scrim.onclick = close;
+    m.onclick = ev => {
+      const o = ev.target.closest('button[data-i]'); if (!o) return;
+      const changed = sel.selectedIndex !== +o.dataset.i; sel.selectedIndex = +o.dataset.i; label(); close();
+      if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    (m.querySelector('button.on') || m.querySelector('button')).focus({ preventScroll: true });
+  }
+
   // ===== Hộp thoại =====
   const dlg = $('fxDlg');
   // Đóng có hiệu ứng (trượt / mờ dần 170ms) rồi mới đóng thật; mở lại trong lúc đang đóng thì hủy đóng
@@ -401,6 +452,7 @@
     $('fxSub').textContent = D.accounts.length ? `${D.accounts.length} tài khoản · chỉ mình bạn xem được` : 'Chỉ mình bạn xem được';
     try {
       const y = window.scrollY, anim = !S.keepScroll && !REDUCE; view.innerHTML = await V[v]();
+      enhanceSelects(view);
       view.classList.remove('fx-enter'); if (anim) { void view.offsetWidth; view.classList.add('fx-enter'); countUp(view); }
       if (v === 'accounts') { const f = view.querySelector('[data-quick-form]'); bindForm(f, null, null); }
       if (v === 'welcome') { moneyIn(view.querySelector('[name="opening"]')); swatches(view); }

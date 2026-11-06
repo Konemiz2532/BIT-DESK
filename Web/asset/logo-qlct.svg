@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Quản lý chi tiêu">
+  <!-- Logo Quản lý chi tiêu (vector dựng lại từ ảnh người dùng cung cấp, Lần 104): chữ K cách điệu + gạch xanh -->
+  <rect width="256" height="256" rx="58" fill="#0C101B"/>
+  <g transform="translate(-8.8 16.4) scale(.9)">
+    <polygon fill="#E6EDF5" points="68,56 91.5,56 78.5,192 54,192"/>
+    <polygon fill="#E6EDF5" points="157.5,56 191,56 157.5,90.5 157.5,155 191,191.5 158.5,191.5 93,124.5"/>
+    <line x1="158" y1="122" x2="158" y2="191" stroke="#C9D0D8" stroke-width="1.6"/>
+    <rect x="202" y="170" width="48.5" height="21.5" fill="#3EB951"/>
+  </g>
+</svg>
