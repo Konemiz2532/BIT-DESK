@@ -23,6 +23,8 @@ for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['use
   ['user_tokens', 'revoked_at', 'INTEGER'], ['user_tokens', 'crl_checked_at', 'INTEGER'], ['user_tokens', 'alert_days', 'INTEGER']])
   if (!colsOf(t).includes(c)) adb.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 // Thời điểm cấp mật khẩu tạm (hết hạn sau cfg.TEMP_PASSWORD_HOURS). Lần đầu thêm cột: mật khẩu tạm đang chờ tính từ lúc nâng cấp
+// Hạn riêng của mật khẩu tạm (Lần 91: xuất Excel tài khoản chưa đăng nhập → hạn 10 giờ). NULL = theo cfg.TEMP_PASSWORD_HOURS
+if (!colsOf('users').includes('temp_password_until')) adb.exec('ALTER TABLE users ADD COLUMN temp_password_until INTEGER');
 if (!colsOf('users').includes('temp_password_at')) {
   adb.exec('ALTER TABLE users ADD COLUMN temp_password_at INTEGER');
   adb.prepare('UPDATE users SET temp_password_at = ? WHERE must_change_password = 1').run(Date.now());
@@ -521,8 +523,10 @@ const SETUP_MS = 10 * 60e3, setups = new Map();
 const setupOf = sid => { for (const [k, v] of setups) if (Date.now() - v.at > SETUP_MS) setups.delete(k); if (!setups.has(sid)) setups.set(sid, { at: Date.now() }); return setups.get(sid); };
 
 /** Mật khẩu tạm đã quá TEMP_PASSWORD_HOURS giờ chưa (chỉ với tài khoản đang phải đổi mật khẩu) */
-const tempExpired = u => !!u.must_change_password && !!u.temp_password_at && Date.now() - u.temp_password_at > cfg.TEMP_PASSWORD_HOURS * 3600e3;
-const TEMP_MSG = () => `Mật khẩu tạm đã hết hạn (chỉ dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ kể từ khi cấp). Vui lòng liên hệ quản trị viên để được cấp lại.`;
+/** Số giờ hiệu lực của mật khẩu tạm đang cấp cho u (có temp_password_until → theo hạn riêng) */
+const tempHours = u => u && u.temp_password_until && u.temp_password_at ? Math.round((u.temp_password_until - u.temp_password_at) / 3600e3) : cfg.TEMP_PASSWORD_HOURS;
+const tempExpired = u => !!u.must_change_password && !!u.temp_password_at && (u.temp_password_until ? Date.now() > u.temp_password_until : Date.now() - u.temp_password_at > cfg.TEMP_PASSWORD_HOURS * 3600e3);
+const TEMP_MSG = u => `Mật khẩu tạm đã hết hạn (chỉ dùng được trong ${tempHours(u)} giờ kể từ khi cấp). Vui lòng liên hệ quản trị viên để được cấp lại.`;
 
 // ===== API /api/auth/* =====
 async function handle(req, res, p, readBody, send) {
@@ -543,7 +547,7 @@ async function handle(req, res, p, readBody, send) {
     if (needsRehash(u.password_hash)) adb.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(pw), u.id); // nâng thông số băm, không đổi mật khẩu
     if (!u.active) { note(key, ip, 0, 'inactive'); return send(res, 403, { error: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.' }), true; }
     // Mật khẩu tạm quá hạn: từ chối nhưng KHÔNG tính là lần sai (ok = 2) → không khóa tài khoản; quản trị cấp lại là dùng được
-    if (tempExpired(u)) { note(key, ip, 2, 'temp_expired'); return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG() }), true; }
+    if (tempExpired(u)) { note(key, ip, 2, 'temp_expired'); return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG(u) }), true; }
     const old = getCookie(req); if (old) adb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(old)); // phiên mới cho mỗi lần đăng nhập
     // Quản trị viên: KHÔNG có cửa vào chỉ bằng mật khẩu → đăng nhập dở, chờ bước 2 (mã Google Authenticator; token VGCA: giai đoạn sau)
     if (isAdmin(u)) {
@@ -637,7 +641,7 @@ async function handle(req, res, p, readBody, send) {
 
   const user = sessionUser(req, res);
   if (p === '/api/auth/ping' && m === 'POST') return user ? send(res, 200, { session: user.session }) : send(res, 401, { error: 'Phiên đăng nhập đã hết hạn' }), true; // web báo đang thao tác / hỏi giờ hết phiên
-  if (p === '/api/auth/me' && m === 'GET') return user ? send(res, 200, { user: (({ sid, ...u }) => u)(user) }) : send(res, 401, { error: 'Chưa đăng nhập' }), true;
+  if (p === '/api/auth/me' && m === 'GET') return user ? send(res, 200, { user: { ...(({ sid, ...u }) => u)(user), fin: require('./finance').allowed(user) } }) : send(res, 401, { error: 'Chưa đăng nhập' }), true; // fin: có nút Quản lý chi tiêu (Lần 92)
   if (!user) return send(res, 401, { error: 'Chưa đăng nhập', code: 'UNAUTHENTICATED' }), true;
 
   if (p === '/api/auth/password' && m === 'POST') {
@@ -646,11 +650,11 @@ async function handle(req, res, p, readBody, send) {
     if (wait) return send(res, 429, { error: waitMsg(wait), retryAfter: wait }), true;
     const row = adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     if (!await verifyPassword(cur, row.password_hash)) { note(key, ip, 0, 'pwchange'); lockAlert(row, ip); return send(res, 400, { error: 'Mật khẩu hiện tại không đúng.' }), true; }
-    if (tempExpired(row)) return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG() }), true;
+    if (tempExpired(row)) return send(res, 403, { code: 'TEMP_EXPIRED', error: TEMP_MSG(row) }), true;
     const bad = checkPolicy(next, user.username) || (next === cur ? 'Mật khẩu mới phải khác mật khẩu hiện tại' : null);
     if (bad) return send(res, 400, { error: bad }), true;
     const now = Date.now();
-    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_at = NULL, password_changed_at = ?, updated_at = ? WHERE id = ?').run(await hashPassword(next), now, now, user.id);
+    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_at = NULL, temp_password_until = NULL, password_changed_at = ?, updated_at = ? WHERE id = ?').run(await hashPassword(next), now, now, user.id);
     adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(key); // đổi được mật khẩu → bỏ các lần gõ sai trước đó
     adb.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(user.id, user.sid); // đăng xuất mọi nơi khác
     log(`Đổi mật khẩu: ${user.username}`);
@@ -767,4 +771,4 @@ function cleanup() {
 cleanup(); setInterval(cleanup, 36e5).unref();
 
 module.exports = { tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
-  genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };
+  genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, tempHours, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource };

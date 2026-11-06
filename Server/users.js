@@ -55,7 +55,7 @@ function qrText(text) {
     console.log(`Đã tạo tài khoản ${name} (${role}).\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ; người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)`);
   } else if (cmd === 'passwd') {
     const u = find(name), pw = auth.genPassword(), t = now();
-    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
+    adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, temp_password_until = NULL, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
     adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id); adb.prepare("DELETE FROM login_log WHERE ok = 0 AND username = ?").run(u.username.toLowerCase());
     console.log(`Đã cấp lại mật khẩu cho ${u.username}.\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ, phải đổi ở lần đăng nhập kế tiếp; đã đăng xuất mọi thiết bị)`);
   } else if (cmd === 'role') {

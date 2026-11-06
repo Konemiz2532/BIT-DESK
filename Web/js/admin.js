@@ -203,6 +203,25 @@ window.PageInit = api => {
       `Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
   }));
 
+  // Lần 91: xuất Excel tài khoản chưa đăng nhập lần nào — máy chủ cấp ngay mật khẩu tạm mới (10 giờ) cho từng tài khoản rồi trả file
+  $('uExport').addEventListener('click', async () => {
+    const n = S.users.filter(u => u.active && !u.lastLoginAt && u.manageable && u.role !== 'root' && u.id !== meId()).length;
+    if (!n) return Dlg.alert('Không có tài khoản nào chưa đăng nhập (trong phạm vi quản trị của bạn).');
+    if (!await Dlg.confirm(`Xuất Excel ${n} tài khoản chưa đăng nhập lần nào?
+
+Mỗi tài khoản sẽ được cấp NGAY một mật khẩu tạm mới (mật khẩu cũ hết tác dụng), dùng được trong 10 giờ và phải đổi ở lần đăng nhập đầu.
+File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
+      { title: 'Xuất Excel tài khoản', ok: 'Xuất và cấp mật khẩu' })) return;
+    const b = $('uExport'); b.disabled = true;
+    try {
+      const res = await api.req('POST', '/api/admin/users/export-new', {}, true);
+      const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || ''), a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob()); a.download = m ? m[1] : 'TaiKhoan_ChuaDangNhap.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      await loadUsers(); Utils.toast(`Đã xuất ${res.headers.get('X-Export-Count') || n} tài khoản, mật khẩu tạm dùng được ${res.headers.get('X-Temp-Hours') || 10} giờ`);
+    } catch (err) { Dlg.alert(err.message); } finally { b.disabled = false; }
+  });
+
   const userAct = async (act, u) => {
     const base = '/api/admin/users/' + u.id;
     if (act === 'edit') return openDialog(userForm(u), async d => {

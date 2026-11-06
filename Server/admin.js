@@ -2,7 +2,7 @@
 // root (quản trị hệ thống): toàn bộ. admin (quản trị viên phòng / đơn vị, Lần 80): chỉ trong phòng / đơn vị mình kể cả phòng con (auth.adminScope) —
 // tài khoản (trừ root / quản trị viên khác), admin_key, lĩnh vực, chức vụ thuộc phòng, phòng con, phiên, nhật ký; KHÔNG có Token, Hệ thống, sao lưu.
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
-const vgca = require('./vgca'), tokenwatch = require('./tokenwatch');
+const vgca = require('./vgca'), tokenwatch = require('./tokenwatch'), { writeXlsx } = require('./xlsx-write');
 const cfg = require('./config-server'), auth = require('./auth'), { adb } = auth;
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
@@ -74,6 +74,30 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     return [...auth.dutiesOf(userId).map(x => x.id).filter(x => !mine.has(x)), ...want];
   };
   if (p === '/api/admin/users' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM users ORDER BY id').all().filter(sees).map(u => ({ ...row(u), manageable: manages(u) }))); // root tự sửa mình được; quản trị viên phòng sửa mình ở Thông tin tài khoản
+  // Xuất Excel tài khoản chưa đăng nhập lần nào (Lần 91): STT | Phòng | Tên | username | mật khẩu. Mỗi tài khoản được cấp NGAY mật khẩu tạm mới,
+  // hiệu lực EXPORT_HOURS giờ (mật khẩu cũ mất tác dụng). Chỉ tài khoản đang hoạt động trong phạm vi quản trị; không gồm root / chính mình.
+  // Phiên OTP không gọi được (không có trong tier.js ALLOW) — cấp mật khẩu hàng loạt cần token. Nhật ký chỉ ghi tên đăng nhập, không ghi mật khẩu.
+  if (p === '/api/admin/users/export-new' && m === 'POST') {
+    const EXPORT_HOURS = 10, list = adb.prepare("SELECT * FROM users WHERE active = 1 AND last_login_at IS NULL AND role <> 'root' AND id <> ?").all(me.id).filter(manages);
+    if (!list.length) return ok(400, { error: 'Không có tài khoản nào chưa đăng nhập (trong phạm vi quản trị của bạn).' });
+    const order = new Map(auth.deptTree().map((d, i) => [d.id, i])), dep = u => u.department_id ? auth.deptLabel(u.department_id) : 'Lãnh đạo Sở';
+    list.sort((a, b) => (a.department_id ? order.get(a.department_id) ?? 1e6 : -1) - (b.department_id ? order.get(b.department_id) ?? 1e6 : -1) || (a.full_name || a.username).localeCompare(b.full_name || b.username, 'vi'));
+    const t = Date.now(), until = t + EXPORT_HOURS * 3600e3, rows = [];
+    const upd = adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, temp_password_until = ?, updated_at = ? WHERE id = ?');
+    for (const u of list) {
+      const pw = auth.genPassword(); upd.run(await auth.hashPassword(pw), t, until, t, u.id);
+      adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(u.username.toLowerCase());
+      rows.push([rows.length + 1, dep(u), u.full_name || u.username, u.username, pw]);
+    }
+    A('user_export_new', `${list.length} tài khoản, mật khẩu tạm ${EXPORT_HOURS} giờ: ${list.map(u => u.username).join(', ')}`);
+    log(`Quản trị: ${me.username} xuất Excel ${list.length} tài khoản chưa đăng nhập (cấp mật khẩu tạm ${EXPORT_HOURS} giờ)`);
+    const d = new Date(t), two = n => String(n).padStart(2, '0'), name = `TaiKhoan_ChuaDangNhap_${two(d.getDate())}${two(d.getMonth() + 1)}${d.getFullYear()}_${two(d.getHours())}${two(d.getMinutes())}.xlsx`;
+    const buf = writeXlsx({ name: 'Tài khoản', head: ['STT', 'Phòng', 'Tên', 'Tên đăng nhập', 'Mật khẩu tạm'], widths: [7, 42, 30, 22, 20], rows });
+    res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${name}"`,
+      'X-Export-Count': String(list.length), 'X-Temp-Hours': String(EXPORT_HOURS), 'Access-Control-Expose-Headers': 'Content-Disposition, X-Export-Count, X-Temp-Hours' });
+    return res.end(buf), true;
+  }
   if (p === '/api/admin/users' && m === 'POST') {
     const d = await readBody(req), username = String(d.username || '').trim();
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) return ok(400, { error: 'Tên đăng nhập 3–40 ký tự, chỉ gồm chữ không dấu, số, dấu . _ -' });
@@ -151,7 +175,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     }
     if (act === 'reset-password' && m === 'POST') {
       const pw = auth.genPassword();
-      const t = Date.now(); adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
+      const t = Date.now(); adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, temp_password_until = NULL, updated_at = ? WHERE id = ?').run(await auth.hashPassword(pw), t, t, u.id);
       adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
       adb.prepare('DELETE FROM login_log WHERE ok = 0 AND username = ?').run(u.username.toLowerCase());
       A('user_reset_password', u.username);

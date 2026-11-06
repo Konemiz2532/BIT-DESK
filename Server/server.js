@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
-const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push');
+const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -592,6 +592,7 @@ const TIER_CTX = {
 };
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
+const PAGE_DIR = { '/chitieu.html': 'QLCT' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/css/auth.css' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
@@ -603,8 +604,9 @@ function serveStatic(req, res, p) {
   let rel; try { rel = decodeURIComponent(p === '/' ? '/index.html' : p); } catch { return plain(res, 400, 'Địa chỉ không hợp lệ'); }
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
-  if (/^\/index\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
-  const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? 'index' + rel : rel);
+  // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
+  if (/^\/(index|QLCT)\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
+  const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
   const page = path.extname(f) === '.html' || !path.extname(f), user = auth.sessionUser(req, res); // không có đuôi: coi như mở trang
@@ -616,6 +618,7 @@ function serveStatic(req, res, p) {
     if (ROOT_PAGES.includes(rel) && !isRoot(user)) return redirect(res, '/');
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
+    if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
     if (!tier.pageAllowed(user, rel)) return redirect(res, '/'); // quản trị viên phiên OTP: trang bị ẩn hoàn toàn (Đấu thầu)
   }
   let c; try { c = loadFile(f); } catch { return plain(res, 404, 'Không tìm thấy trang'); }
@@ -698,6 +701,7 @@ http.createServer(async (req, res) => {
     if (await meetings.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/meetings/*: Lịch họp
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
+    if (await finance.handle(req, res, p, user, { readBody, send })) return;   // /api/fin/*: Quản lý chi tiêu cá nhân (chỉ dữ liệu của chính người đăng nhập)
     if (await push.handle(req, res, p, user, { readBody, send })) return;   // /api/push/*: thông báo đẩy (Cài đặt → Cài đặt thông báo)
     if (await chat.handle(req, res, p, user, { readBody, send, readRaw, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
     await api(req, res, p);

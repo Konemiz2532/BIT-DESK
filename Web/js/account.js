@@ -128,7 +128,8 @@ const Account = {
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Thông tin tài khoản', 'profile.html'),
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
-        item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo — Lần 83
+        ...(u.fin ? [item('fa-sack-dollar', 'Quản lý chi tiêu', 'chitieu.html')] : []), // chức năng cá nhân hóa: root + người đã được root duyệt (Lần 92)
+        item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');

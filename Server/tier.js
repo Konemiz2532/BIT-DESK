@@ -23,6 +23,8 @@ const ALLOW = [
   // Tin nhắn, thông báo: đầy đủ; thông báo đẩy trên thiết bị (Lần 83)
   ['*', /^\/api\/chat\//],
   ['*', /^\/api\/push\//],
+  // Quản lý chi tiêu cá nhân (Lần 92): dữ liệu riêng của chính người đăng nhập + root duyệt quyền
+  ['*', /^\/api\/fin\//],
   // File đính kèm: chỉ tải về (không xóa)
   ['GET', /^\/api\/files\/\d+$/],
   // Chứng thư số, danh mục đơn vị CTS, biên bản: xem, thêm, sửa (không xóa, không import, không xuất biên bản; mật khẩu thiết bị ẩn — server.js keyed)

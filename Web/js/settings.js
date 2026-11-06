@@ -16,6 +16,7 @@ window.PageInit = api => {
     document.querySelectorAll('.set-nav-item').forEach(a => a.classList.toggle('on', a.dataset.nav === nav));
     if (v === 'security/sessions') loadSessions().catch(err => Utils.showError(err.message));
     if (v === 'notify') loadPush();
+    if (v === 'personal') loadFin();
   };
   window.addEventListener('hashchange', show);
   mobile.addEventListener('change', show);
@@ -131,6 +132,85 @@ window.PageInit = api => {
     } catch (err) { Utils.showError(err.message); }
     b.disabled = false;
   });
+
+  // ===== Cá nhân hóa (Lần 92): Quản lý chi tiêu — người dùng bật (cảnh báo + xác nhận) → root duyệt. Dữ liệu chỉ chủ tài khoản xem được, kể cả root =====
+  const FIN_ST = { none: ['Chưa bật', ''], pending: ['Đang chờ duyệt', 'wait'], active: ['Đang dùng', 'on'], rejected: ['Bị từ chối', 'no'], off: ['Đã tắt', ''], revoked: ['Bị thu hồi', 'no'] };
+  const finPill = s => `<span class="fin-pill ${FIN_ST[s][1]}">${FIN_ST[s][0]}</span>`;
+  const hm = t => new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  /** Bảng cảnh báo trước khi bật: nêu rõ chức năng gồm gì, lưu những dữ liệu nào */
+  const finWarn = () => new Promise(resolve => {
+    const d = document.createElement('dialog'); d.className = 'ui-dlg warn fin-warn';
+    d.innerHTML = `<form method="dialog"><div class="ui-dlg-body"><span class="ui-dlg-ic"><i class="fa-solid fa-triangle-exclamation"></i></span><div class="ui-dlg-main">
+      <h3>Bật chức năng cá nhân hóa – Quản lý chi tiêu</h3>
+      <p><b>Lưu ý:</b> bạn sắp bật chức năng cá nhân hóa <b>Quản lý chi tiêu</b> (ghi thu, chi, chuyển tiền giữa các tài khoản của bạn; tự tính số dư; thống kê theo tháng).
+Chức năng này sẽ <b>thu thập các dữ liệu tài chính cá nhân do bạn tự nhập và lưu trên máy chủ</b> của phần mềm.</p>
+      <ul class="fin-warn-list">
+        <li><b>Dữ liệu lưu:</b> tên tài khoản (tối đa 3), 4 số cuối (không bắt buộc), số dư ban đầu, mục chi, nguồn thu, từng giao dịch (loại, số tiền, ngày, mục / nguồn, ghi chú).</li>
+        <li>Chỉ bạn xem và sửa được. Quản trị viên và lãnh đạo đều không xem được.</li>
+        <li>Phần mềm không liên kết với ngân hàng, mọi số liệu do bạn tự nhập.</li>
+        <li>Cần quản trị hệ thống duyệt trước khi dùng.</li>
+      </ul></div></div>
+      <div class="ui-dlg-acts"><button type="button" class="btn ghost" data-no>Hủy</button><button class="btn" data-yes>Tôi đã hiểu, gửi yêu cầu</button></div></form>`;
+    document.body.append(d); let yes = false;
+    d.querySelector('[data-no]').onclick = () => d.close();
+    d.querySelector('form').addEventListener('submit', () => { yes = true; });
+    d.addEventListener('close', () => { d.remove(); resolve(yes); });
+    d.showModal(); d.querySelector('[data-no]').focus();
+  });
+  let fin = null;
+  const loadFin = async () => {
+    try { fin = await api.req('GET', '/api/fin/access'); renderFin(); } catch (err) { $('finBox').innerHTML = `<div class="muted-s">${e(err.message)}</div>`; }
+  };
+  const renderFin = () => {
+    const s = fin, box = $('finBox'), on = s.status === 'active', wait = s.status === 'pending';
+    const sub = s.root ? 'Quản trị hệ thống luôn dùng được' : wait ? `Đã gửi yêu cầu lúc ${Fmt.time(s.requestedAt)}, đang chờ quản trị hệ thống duyệt`
+      : s.retryAt ? `Yêu cầu trước bị từ chối — xin lại được sau ${hm(s.retryAt)}` : s.status === 'revoked' ? 'Quản trị hệ thống đã thu hồi quyền — bật lại để gửi yêu cầu mới'
+      : on ? 'Đang dùng — dữ liệu chỉ mình bạn xem được' : 'Ghi thu chi cá nhân, chỉ mình bạn xem được. Bật cần quản trị hệ thống duyệt';
+    let h = `<div class="set-list">
+      <div class="set-row"><i class="fa-solid fa-sack-dollar set-ic"></i><span class="set-txt"><b>Chức năng cá nhân hóa: Quản lý chi tiêu ${finPill(s.status)}</b><small>${e(sub)}</small></span>
+        ${s.root ? '' : `<label class="switch" title="Bật / tắt chức năng cá nhân hóa"><input type="checkbox" id="finSw"${on || wait ? ' checked' : ''}${s.retryAt ? ' disabled' : ''}><span></span></label>`}</div>
+      ${on ? `<a class="set-row" href="chitieu.html"><i class="fa-solid fa-arrow-up-right-from-square set-ic"></i><span class="set-txt"><b>Mở Quản lý chi tiêu</b><small>Cũng mở được từ menu tài khoản (bấm vào tên của bạn ở góc trên)</small></span><i class="fa-solid fa-chevron-right set-go"></i></a>` : ''}
+      ${s.hasData ? `<div class="set-row"><i class="fa-solid fa-trash-can set-ic" style="color:#dc2626"></i><span class="set-txt"><b>Xóa dữ liệu của tôi</b><small>Xóa vĩnh viễn toàn bộ tài khoản, mục chi, nguồn thu, giao dịch của bạn</small></span>
+        <button type="button" class="btn danger small" id="finWipe">Xóa dữ liệu</button></div>` : ''}
+    </div>`;
+    if (s.root) {
+      const ord = { pending: 0, active: 1 }, list = [...s.users].sort((a, b) => (ord[a.status] ?? 2) - (ord[b.status] ?? 2) || a.name.localeCompare(b.name, 'vi'));
+      const acts = x => x.status === 'pending' ? `<button type="button" class="btn small" data-fin="approve">Duyệt</button> <button type="button" class="btn ghost small" data-fin="reject">Từ chối</button>`
+        : x.status === 'active' ? `<button type="button" class="btn ghost small danger-t" data-fin="revoke">Thu hồi</button>` : `<button type="button" class="btn ghost small" data-fin="grant">Cấp quyền</button>`;
+      h += `<div class="set-sub">Quyền dùng của người dùng <small>(chỉ trạng thái quyền — không ai, kể cả quản trị hệ thống, xem được số liệu của người khác)</small></div>
+        <div class="toolbar fin-tool"><input type="search" id="finFind" placeholder="Tìm theo tên, phòng..." aria-label="Tìm người dùng"></div>
+        <div class="table-wrap"><table id="finTable"><thead><tr><th>Người dùng</th><th>Phòng / đơn vị</th><th>Trạng thái</th><th>Thời điểm</th><th></th></tr></thead><tbody>
+        ${list.map(x => `<tr data-uid="${x.id}" data-k="${e(Utils.fold(x.name + ' ' + x.username + ' ' + x.dept))}"><td><b>${e(x.name)}</b><div class="muted-s">${e(x.username)}</div></td><td>${e(x.dept)}</td>
+          <td>${finPill(x.status)}</td><td class="muted-s">${x.status === 'pending' ? 'Xin lúc ' + Fmt.time(x.requestedAt) : x.decidedAt ? Fmt.time(x.decidedAt) : ''}</td><td class="actions">${acts(x)}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+    box.innerHTML = h;
+    const sw = $('finSw');
+    if (sw) sw.onchange = async () => {
+      const want = sw.checked; sw.checked = !want;
+      if (want && !await finWarn()) return;
+      if (!want && !await Dlg.confirm(wait ? 'Hủy yêu cầu dùng chức năng cá nhân hóa?' : 'Tắt chức năng cá nhân hóa?\nDữ liệu của bạn vẫn được giữ (không ai khác xem được). Muốn xóa hẳn, bấm "Xóa dữ liệu của tôi".', { title: 'Cá nhân hóa', ok: wait ? 'Hủy yêu cầu' : 'Tắt' })) return;
+      try { fin = { ...fin, ...await api.req('POST', want ? '/api/fin/access/request' : '/api/fin/access/off') }; renderFin(); Utils.toast(want ? 'Đã gửi yêu cầu tới quản trị hệ thống' : 'Đã tắt'); }
+      catch (err) { Dlg.alert(err.message); loadFin(); }
+    };
+    const wipe = $('finWipe');
+    if (wipe) wipe.onclick = async () => {
+      if (!await Dlg.confirm('Xóa toàn bộ dữ liệu Quản lý chi tiêu của bạn?\nTài khoản, mục chi, nguồn thu và mọi giao dịch sẽ bị xóa vĩnh viễn, không khôi phục được.', { title: 'Xóa dữ liệu của tôi', ok: 'Xóa vĩnh viễn', danger: true })) return;
+      try { fin = { ...fin, ...await api.req('DELETE', '/api/fin/data') }; renderFin(); Utils.toast('Đã xóa toàn bộ dữ liệu chi tiêu của bạn'); } catch (err) { Dlg.alert(err.message); }
+    };
+    const find = $('finFind');
+    if (find) find.oninput = () => { const k = Utils.fold(find.value.trim()); document.querySelectorAll('#finTable tbody tr').forEach(r => { r.hidden = !!k && !r.dataset.k.includes(k); }); };
+    const tb = document.querySelector('#finTable tbody');
+    if (tb) tb.onclick = async ev => {
+      const b = ev.target.closest('[data-fin]'); if (!b) return;
+      const act = b.dataset.fin, x = fin.users.find(u => u.id === +b.closest('tr').dataset.uid);
+      const Q = { approve: `Duyệt cho ${x.name} dùng chức năng cá nhân hóa?`, reject: `Từ chối yêu cầu của ${x.name}? (Người dùng xin lại được sau 60 phút.)`, grant: `Cấp quyền dùng chức năng cá nhân hóa cho ${x.name}?`,
+        revoke: `Thu hồi quyền dùng chức năng cá nhân hóa của ${x.name}?\nDữ liệu của họ vẫn được giữ; họ sẽ nhận thông báo kèm lựa chọn xóa dữ liệu.` };
+      if (!await Dlg.confirm(Q[act], { title: 'Cá nhân hóa', danger: act === 'revoke' || act === 'reject' })) return;
+      b.disabled = true;
+      try { await api.req('POST', `/api/fin/access/${x.id}/${act}`); Utils.toast('Đã cập nhật'); await loadFin(); } catch (err) { Dlg.alert(err.message); loadFin(); }
+    };
+  };
 
   (Account.ready || api.me()).then(render).catch(err => Utils.showError(err.message));
   loadSessions().catch(() => {});
