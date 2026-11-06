@@ -17,16 +17,39 @@ function shrinkImage(file, size = 256) {
   });
 }
 
+/** Cắt giữa theo tỉ lệ 1200×420, thu nhỏ, nén JPEG ≤ ~190KB → data URL (ảnh bìa trang hồ sơ, Lần 111) */
+function shrinkCover(file, w = 1200, h = 420) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.max(w / img.width, h / img.height), sw = w / k, sh = h / k, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#0f172a'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      let q = .82, out = c.toDataURL('image/jpeg', q);
+      while (out.length > 190000 && q > .35) out = c.toDataURL('image/jpeg', q -= .08);
+      ok(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('Không đọc được file ảnh')); };
+    img.src = url;
+  });
+}
+
 window.PageInit = api => {
   const $ = id => document.getElementById(id), e = Utils.esc, form = $('profileForm');
   let me = null, positions = [];
 
   const render = u => {
     me = u; Account.set(u);
-    $('pAvatar').replaceChildren(Account.avatar(u, 112));
+    $('pAvatar').replaceChildren(Account.avatar(u, 132)); // cỡ thật do CSS (.pf-avwrap) quyết định, theo máy tính / điện thoại
     $('pName').textContent = u.fullName;
-    $('pSub').textContent = [u.position, u.departmentName || u.department].filter(Boolean).join(' • ') || u.username;
+    $('pSub').textContent = ROLE_NAMES[u.role] || u.role;
+    // thông tin ngắn dưới tên (kiểu hồ sơ mạng xã hội): chức vụ, đơn vị, email, số điện thoại — dòng nào trống thì bỏ
+    $('pInfo').innerHTML = [['briefcase', u.position], ['building', u.departmentName || u.department], ['envelope', u.email], ['phone', u.phone]]
+      .filter(x => x[1]).map(([ic, v]) => `<li><i class="fa-solid fa-${ic}"></i><span>${e(v)}</span></li>`).join('');
     $('avatarDel').hidden = !u.avatar;
+    $('pCover').style.backgroundImage = `url("${u.hasCover ? '/api/auth/cover?v=' + (u.coverV || 0) : 'asset/cover-default.jpg'}")`; // chưa đặt → ảnh bìa mặc định
+    $('coverDel').hidden = !u.hasCover;
     $('fUser').value = u.username;
     for (const k of ['fullName', 'email', 'phone', 'department']) form.elements[k].value = u[k] || '';
     form.elements.position.innerHTML = u.role === 'root' ? `<option>${e(u.position)}</option>` : Utils.positionOptions(u.position, positions); // danh sách chức vụ do quản trị viên quản lý; root: cố định
@@ -112,6 +135,22 @@ window.PageInit = api => {
     if (f.size > 15e6) return Utils.showError('Ảnh quá lớn (tối đa 15MB)');
     try { const r = await api.req('PUT', '/api/auth/avatar', { avatar: await shrinkImage(f) }); render({ ...me, avatar: r.avatar }); Utils.showError(''); Utils.toast('Đã cập nhật ảnh đại diện'); }
     catch (err) { Utils.showError('Không cập nhật được ảnh: ' + err.message); }
+  });
+  $('coverFile').addEventListener('change', async ev => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return Utils.showError('Chỉ nhận ảnh PNG, JPEG hoặc WEBP');
+    if (f.size > 25e6) return Utils.showError('Ảnh quá lớn (tối đa 25MB)');
+    try { const r = await api.req('PUT', '/api/auth/cover', { cover: await shrinkCover(f) }); render({ ...me, hasCover: r.hasCover, coverV: r.coverV }); Utils.showError(''); Utils.toast('Đã cập nhật ảnh bìa'); }
+    catch (err) { Utils.showError('Không cập nhật được ảnh bìa: ' + err.message); }
+  });
+  document.querySelector('.pf-covbtn').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('coverFile').click(); } });
+  $('coverDel').addEventListener('click', async () => {
+    if (!await Dlg.confirm('Về ảnh bìa mặc định?')) return;
+    try { const r = await api.req('DELETE', '/api/auth/cover'); render({ ...me, hasCover: false, coverV: r.coverV }); Utils.toast('Đã về ảnh bìa mặc định'); } catch (err) { Utils.showError(err.message); }
+  });
+  $('pfEdit').addEventListener('click', () => { // cuộn tới khung thông tin cá nhân, đưa con trỏ vào ô đầu tiên sửa được
+    $('pfFormPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const first = [...form.elements].find(x => x.name && !x.disabled && !x.readOnly && x.tagName !== 'BUTTON'); if (first) setTimeout(() => first.focus({ preventScroll: true }), 350);
   });
   document.querySelector('.p-actions label').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('avatarFile').click(); } });
   $('avatarDel').addEventListener('click', async () => {

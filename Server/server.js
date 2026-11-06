@@ -23,9 +23,9 @@ const send = (res, code, obj) => {
 };
 /** Lỗi có thông báo dành cho người dùng (hiện nguyên văn). Lỗi khác chỉ ghi log, người dùng nhận thông báo chung — không lộ chi tiết bên trong máy chủ */
 const userError = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
-const readBody = req => new Promise((ok, no) => {
+const readBody = (req, limit = 1e5) => new Promise((ok, no) => {   // limit: ảnh bìa (Lần 111) cần rộng hơn mặc định
   let s = '';
-  req.on('data', c => { s += c; if (s.length > 1e5) { no(userError('Dữ liệu quá lớn', 413)); req.destroy(); } });
+  req.on('data', c => { s += c; if (s.length > limit) { no(userError('Dữ liệu quá lớn', 413)); req.destroy(); } });
   req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(userError('JSON không hợp lệ')); } });
 });
 const readRaw = (req, limit = 8e6) => new Promise((ok, no) => {   // thân yêu cầu dạng nhị phân (file Excel)

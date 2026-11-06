@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS fin_sources (
 CREATE TABLE IF NOT EXISTS fin_tx (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('out', 'in', 'move', 'adjust')),
   amount INTEGER NOT NULL, day TEXT NOT NULL, account_id INTEGER NOT NULL, to_account_id INTEGER, category_id INTEGER, source_id INTEGER,
-  note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  quantity REAL NOT NULL DEFAULT 1, place TEXT NOT NULL DEFAULT ''   -- Lần 106: số lượng (đơn giá = amount / quantity, chỉ khoản chi) + nơi mua
 );
 CREATE INDEX IF NOT EXISTS fin_tx_user_day ON fin_tx (user_id, day);
 -- Lần 97: mục chi dùng chung cho mọi tài khoản của người dùng (cùng tên = cùng mục); bảng này ghi mục hiện ở những tài khoản nào. fin_categories.account_id bỏ, luôn 0
@@ -39,6 +40,12 @@ CREATE INDEX IF NOT EXISTS fin_acc_user ON fin_accounts (user_id);
 `);
 
 /** Chuẩn hóa tên để so trùng: bỏ khoảng trắng thừa, không phân biệt hoa / thường ("Ăn đêm" = "ăn  đêm") */
+// Lần 106: CSDL cũ chưa có cột số lượng / nơi mua → thêm (không mất dữ liệu; giao dịch cũ = số lượng 1, không nơi mua)
+{ const cols = fdb.prepare('PRAGMA table_info(fin_tx)').all().map(c => c.name);
+  if (!cols.includes('quantity')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN quantity REAL NOT NULL DEFAULT 1');
+  if (!cols.includes('place')) fdb.exec("ALTER TABLE fin_tx ADD COLUMN place TEXT NOT NULL DEFAULT ''");
+  // Lần 107: giờ giao dịch "HH:MM" (rỗng = giao dịch cũ chưa có giờ)
+  if (!cols.includes('tm')) fdb.exec("ALTER TABLE fin_tx ADD COLUMN tm TEXT NOT NULL DEFAULT ''"); }
 const nameKey = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi');
 /** Gộp mục / nguồn `from` vào `into` (cùng người dùng): chuyển giao dịch, hợp danh sách tài khoản, xóa `from` */
 function mergeInto(table, uid, from, into) {
@@ -106,6 +113,8 @@ const money = (v, { signed = false, zero = false } = {}) => {
   return n;
 };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/, MONTH_RE = /^\d{4}-\d{2}$/;
+const MAX_BILL = 50;
+const TM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dayOk = d => DAY_RE.test(d) && !isNaN(Date.parse(d));
 const own = (table, id, uid) => (id ? fdb.prepare(`SELECT * FROM ${table} WHERE id = ? AND user_id = ?`).get(+id, uid) : null) || null; // chỉ bản ghi của chính mình
 
@@ -128,7 +137,24 @@ function balances(uid) {
 }
 const monthOf = (y, mo) => `${y}-${String(mo).padStart(2, '0')}`;
 const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return monthOf(d.getFullYear(), d.getMonth() + 1); };
-const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, createdAt: t.created_at });
+const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, quantity: t.quantity, place: t.place, tm: t.tm, createdAt: t.created_at });
+/** Nơi mua đã dùng của người dùng (gợi ý khi gõ): gộp cùng tên không phân biệt hoa thường, mới dùng gần đây nhất lên đầu */
+function placeList(uid, col = 'place') { // col = 'note': tên khoản chi đã ghi (Lần 108, gợi ý ô ghi chú — chỉ khoản chi)
+  const m = new Map(), c = col === 'note' ? 'note' : 'place';
+  for (const r of fdb.prepare(`SELECT ${c} AS v, COUNT(*) AS n FROM fin_tx WHERE user_id = ? AND ${c} <> ''${c === 'note' ? " AND kind = 'out'" : ''} GROUP BY ${c} ORDER BY MAX(day) DESC, MAX(id) DESC LIMIT 600`).all(uid)) {
+    const k = nameKey(r.v), x = m.get(k); if (x) x.n += r.n; else m.set(k, { name: r.v, n: r.n });
+  }
+  const out = [...m.values()].slice(0, 300);
+  if (c === 'note') { // Lần 109: số tiền / số lượng của lần gần nhất ứng với từng mục chi (0 = chưa phân loại) → khi chọn lại tên + mục thì tự điền
+    const last = new Map();
+    for (const r of fdb.prepare("SELECT note, category_id, amount, quantity FROM fin_tx WHERE user_id = ? AND kind = 'out' AND note <> '' ORDER BY day DESC, tm DESC, id DESC LIMIT 4000").all(uid)) {
+      const k = nameKey(r.note); let o = last.get(k); if (!o) last.set(k, o = {});
+      if (!((r.category_id || 0) in o)) o[r.category_id || 0] = { a: r.amount, q: r.quantity };
+    }
+    out.forEach(x => { x.last = last.get(nameKey(x.name)) || {}; });
+  }
+  return out;
+}
 
 /** Tổng quan một tháng: tài khoản (số dư, thu / chi trong tháng), mục, nguồn, chi theo mục, 6 tháng gần nhất, giao dịch gần đây */
 function summary(uid, month) {
@@ -155,7 +181,7 @@ function summary(uid, month) {
     monthIn: acc.reduce((s, a) => s + a.monthIn, 0), monthOut: acc.reduce((s, a) => s + a.monthOut, 0),
     countOut: inMonth.filter(t => t.kind === 'out').length, countIn: inMonth.filter(t => t.kind === 'in').length,
     byCat: [...byCat.values()], bySrc: [...bySrc.values()], series,
-    recent: fdb.prepare('SELECT * FROM fin_tx WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 8').all(uid).map(txView) };
+    recent: fdb.prepare('SELECT * FROM fin_tx WHERE user_id = ? ORDER BY day DESC, tm DESC, id DESC LIMIT 8').all(uid).map(txView), places: placeList(uid), notes: placeList(uid, 'note') };
 }
 
 /** Kiểm tra dữ liệu giao dịch gửi lên (cur = giao dịch đang sửa) */
@@ -164,8 +190,14 @@ function cleanTx(d, uid, cur) {
   if (!['out', 'in', 'move', 'adjust'].includes(kind)) throw fail('Loại giao dịch không hợp lệ');
   const v = { kind, amount: money(g('amount'), { signed: kind === 'adjust' }), day: String(g('day') || ''), note: clean(g('note'), 200) };
   if (!dayOk(v.day)) throw fail('Ngày không hợp lệ');
+  v.tm = String(g('tm') || ''); if (v.tm && !TM_RE.test(v.tm)) throw fail('Giờ không hợp lệ');
   const acc = own('fin_accounts', g('account_id'), uid); if (!acc) throw fail('Hãy chọn tài khoản');
-  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null;
+  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null; v.quantity = 1; v.place = '';
+  if (kind === 'out') { // số lượng (mặc định 1) + nơi mua: chỉ khoản chi
+    const q0 = g('quantity'), q = q0 === undefined || q0 === null || q0 === '' ? 1 : +String(q0).replace(',', '.');
+    if (!(q > 0) || q > 1e6) throw fail('Số lượng phải lớn hơn 0');
+    v.quantity = Math.round(q * 1000) / 1000; v.place = clean(g('place'), 100);
+  }
   if (kind === 'move') {
     const to = own('fin_accounts', g('to_account_id'), uid); if (!to) throw fail('Hãy chọn tài khoản nhận');
     if (to.id === acc.id) throw fail('Tài khoản chuyển và nhận phải khác nhau'); v.to_account_id = to.id;
@@ -258,24 +290,49 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (+q.get('account')) { w.push('(account_id = ? OR to_account_id = ?)'); a.push(+q.get('account'), +q.get('account')); }
     if (['out', 'in', 'move', 'adjust'].includes(q.get('kind'))) { w.push('kind = ?'); a.push(q.get('kind')); }
     if (+q.get('category')) { w.push('category_id = ?'); a.push(+q.get('category')); }
-    if (q.get('q')) { w.push('note LIKE ?'); a.push('%' + clean(q.get('q'), 100).replace(/[%_]/g, '') + '%'); }
+    if (q.get('q')) { const k = '%' + clean(q.get('q'), 100).replace(/[%_]/g, '') + '%'; w.push('(note LIKE ? OR place LIKE ?)'); a.push(k, k); } // tìm theo ghi chú hoặc nơi mua
     const limit = Math.min(Math.max(+q.get('limit') || 100, 1), 500), offset = Math.max(+q.get('offset') || 0, 0);
     const total = fdb.prepare(`SELECT COUNT(*) AS c FROM fin_tx WHERE ${w.join(' AND ')}`).get(...a).c;
-    return ok(200, { total, items: fdb.prepare(`SELECT * FROM fin_tx WHERE ${w.join(' AND ')} ORDER BY day DESC, id DESC LIMIT ? OFFSET ?`).all(...a, limit, offset).map(txView) });
+    return ok(200, { total, items: fdb.prepare(`SELECT * FROM fin_tx WHERE ${w.join(' AND ')} ORDER BY day DESC, tm DESC, id DESC LIMIT ? OFFSET ?`).all(...a, limit, offset).map(txView) });
   }
   if (p === '/api/fin/tx' && m === 'POST') {
     const v = cleanTx(await readBody(req), uid), now = Date.now();
-    const id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-      .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, now, now).lastInsertRowid;
+    const id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, now, now).lastInsertRowid;
     return ok(201, txView(own('fin_tx', id, uid)));
+  }
+  // Lần 108: top 5 thứ mua nhiều nhất = khoản chi cùng tên (ghi chú, không phân biệt hoa thường) xếp theo số lần mua; ?month=YYYY-MM hoặc cả thời gian
+  if (p === '/api/fin/top' && m === 'GET') {
+    const w = ["user_id = ?", "kind = 'out'", "note <> ''"], a = [uid];
+    if (MONTH_RE.test(q.get('month') || '')) { w.push('day >= ? AND day < ?'); a.push(q.get('month') + '-01', shiftMonth(q.get('month'), 1) + '-01'); }
+    const g = new Map();
+    for (const r of fdb.prepare(`SELECT note, amount, quantity FROM fin_tx WHERE ${w.join(' AND ')} ORDER BY id DESC`).all(...a)) {
+      const k = nameKey(r.note), x = g.get(k) || { name: r.note, count: 0, total: 0, qty: 0 }; x.count++; x.total += r.amount; x.qty += r.quantity; g.set(k, x);
+    }
+    return ok(200, { items: [...g.values()].sort((x, y) => y.count - x.count || y.total - x.total).slice(0, 5) });
+  }
+  // Lần 107: hóa đơn — nhập nơi mua / mục chi / ngày giờ / tài khoản MỘT lần + danh sách món (tên, đơn giá) → tách thành từng giao dịch chi, lưu cùng lúc (hỏng một món là không lưu món nào)
+  if (p === '/api/fin/invoice' && m === 'POST') {
+    const d = await readBody(req), items = Array.isArray(d.items) ? d.items : [];
+    if (!items.length) return ok(400, { error: 'Hóa đơn cần ít nhất một sản phẩm' });
+    if (items.length > MAX_BILL) return ok(400, { error: `Một hóa đơn tối đa ${MAX_BILL} sản phẩm` });
+    const rows = items.map((it, i) => { // mỗi món đi qua đúng bộ kiểm tra của một khoản chi thường
+      try { return cleanTx({ kind: 'out', amount: it && it.amount, quantity: 1, note: it && it.name, day: d.day, tm: d.tm, account_id: d.account_id, category_id: d.category_id, place: d.place }, uid); }
+      catch (e) { throw fail(`Sản phẩm ${i + 1}: ${e.message}`); }
+    });
+    const now = Date.now(), ins = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), ids = [];
+    fdb.exec('BEGIN');
+    try { for (const v of rows) ids.push(ins.run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, now, now).lastInsertRowid); fdb.exec('COMMIT'); }
+    catch (e) { fdb.exec('ROLLBACK'); throw e; }
+    return ok(201, { count: ids.length, total: rows.reduce((a, v) => a + v.amount, 0), items: ids.map(id => txView(own('fin_tx', id, uid))) });
   }
   const tm = p.match(/^\/api\/fin\/tx\/(\d+)$/);
   if (tm) {
     const cur = own('fin_tx', tm[1], uid); if (!cur) return ok(404, { error: 'Không tìm thấy giao dịch' });
     if (m === 'PATCH') {
       const v = cleanTx(await readBody(req), uid, cur);
-      fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, updated_at = ? WHERE id = ? AND user_id = ?')
-        .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, Date.now(), cur.id, uid);
+      fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, quantity = ?, place = ?, tm = ?, updated_at = ? WHERE id = ? AND user_id = ?')
+        .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, Date.now(), cur.id, uid);
       return ok(200, txView(own('fin_tx', cur.id, uid)));
     }
     if (m === 'DELETE') { fdb.prepare('DELETE FROM fin_tx WHERE id = ? AND user_id = ?').run(cur.id, uid); return ok(200, { deleted: cur.id }); }

@@ -11,7 +11,7 @@ adb.exec(fs.readFileSync(path.join(__dirname, 'accounts.sql'), 'utf8'));
 // Nâng cấp CSDL tài khoản tạo bởi bản cũ: thêm cột hồ sơ, admin_key, mở khóa phiên
 const colsOf = t => adb.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['users', 'position', "TEXT NOT NULL DEFAULT ''"], ['users', 'department', "TEXT NOT NULL DEFAULT ''"],
-  ['users', 'avatar', 'TEXT'], ['users', 'admin_key_hash', 'TEXT'], ['users', 'admin_key_at', 'INTEGER'], ['users', 'admin_key_by', 'TEXT'], ['users', 'admin_key_used_at', 'INTEGER'],
+  ['users', 'avatar', 'TEXT'], ['users', 'cover', 'TEXT'], ['users', 'admin_key_hash', 'TEXT'], ['users', 'admin_key_at', 'INTEGER'], ['users', 'admin_key_by', 'TEXT'], ['users', 'admin_key_used_at', 'INTEGER'],
   ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER'],
   // Xác thực 2 lớp (Lần 71): khóa TOTP đã mã hóa, mã dự phòng, hạng phiên. Phiên admin cũ (chưa có hạng) bị sessionUser bỏ → phải đăng nhập lại qua bước 2
   ['users', 'totp_secret', 'TEXT'], ['users', 'totp_at', 'INTEGER'], ['users', 'totp_last', 'INTEGER'], ['users', 'totp_backup', 'TEXT'],
@@ -295,7 +295,7 @@ const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_fr
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
 const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
-  phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasKey: !!u.admin_key_hash,
+  phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret });
 
@@ -681,6 +681,23 @@ async function handle(req, res, p, readBody, send) {
     }
     updateUser(user.id, { avatar: v });
     return send(res, 200, { avatar: v || '' }), true;
+  }
+  // Ảnh bìa trang hồ sơ (Lần 111): trình duyệt cắt + nén (≤ 1200px) rồi gửi data URL; lấy ảnh qua GET (đường dẫn có ?v= nên đổi ảnh là tải lại). Chưa đặt → web dùng ảnh bìa mặc định
+  if (p === '/api/auth/cover' && m === 'GET') {
+    const r = adb.prepare('SELECT cover FROM users WHERE id = ?').get(user.id), mt = r && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(r.cover || '');
+    if (!mt) { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(), true; }
+    res.writeHead(200, { 'Content-Type': mt[1], 'Cache-Control': 'private, max-age=86400' });
+    return res.end(Buffer.from(mt[2], 'base64')), true;
+  }
+  if (p === '/api/auth/cover' && (m === 'PUT' || m === 'DELETE')) {
+    let v = null;
+    if (m === 'PUT') {
+      v = String((await readBody(req, 3e5)).cover || '');
+      if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(v)) return send(res, 400, { error: 'Ảnh không hợp lệ (chỉ nhận PNG, JPEG, WEBP)' }), true;
+      if (v.length > 260000) return send(res, 400, { error: 'Ảnh bìa quá lớn' }), true;
+    }
+    updateUser(user.id, { cover: v });
+    return send(res, 200, { hasCover: !!v, coverV: Date.now() }), true;
   }
   if (p === '/api/auth/sessions' && m === 'GET') {
     return send(res, 200, sessionList('s.user_id = ?').all(Date.now(), user.id).map(s => ({ ...s, current: s.id === user.sid }))), true;

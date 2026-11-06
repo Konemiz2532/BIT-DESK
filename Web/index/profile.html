@@ -71,19 +71,36 @@
     <main>
 
       <section id="page-profile" class="page active">
-        <div class="panel-grid">
-          <div class="panel profile-card">
-            <div id="pAvatar"></div>
-            <div class="p-name" id="pName">…</div>
-            <div class="p-sub" id="pSub"></div>
-            <div class="p-actions">
-              <label class="btn small" tabindex="0"><i class="fa-solid fa-camera"></i> Đổi ảnh đại diện<input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp" hidden></label>
-              <button type="button" class="btn danger small" id="avatarDel" hidden><i class="fa-solid fa-trash"></i> Xóa ảnh</button>
+        <!-- Đầu trang kiểu hồ sơ mạng xã hội (Lần 110): ảnh bìa, avatar đè lên bìa, tên + thông tin ngắn, nút hành động -->
+        <div class="panel pf-head">
+          <div class="pf-cover" id="pCover">
+            <div class="pf-covbtns">
+              <label class="pf-covbtn" tabindex="0" title="Đổi ảnh bìa"><i class="fa-solid fa-image"></i><span>Đổi ảnh bìa</span><input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+              <button type="button" class="pf-covbtn" id="coverDel" title="Về ảnh bìa mặc định" hidden><i class="fa-solid fa-rotate-left"></i><span>Mặc định</span></button>
             </div>
+          </div>
+          <div class="pf-id">
+            <div class="pf-avwrap"><div id="pAvatar"></div>
+              <label class="pf-cam" for="avatarFile" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện"><i class="fa-solid fa-camera"></i></label></div>
+            <div class="pf-who">
+              <div class="p-name" id="pName">…</div>
+              <div class="p-sub" id="pSub"></div>
+              <ul class="pf-info" id="pInfo"></ul>
+            </div>
+            <div class="p-actions">
+              <label class="btn" tabindex="0"><i class="fa-solid fa-camera"></i> Đổi ảnh đại diện<input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+              <button type="button" class="btn ghost" id="pfEdit"><i class="fa-solid fa-pen"></i> Chỉnh sửa thông tin</button>
+              <button type="button" class="btn danger" id="avatarDel" hidden><i class="fa-solid fa-trash"></i> Xóa ảnh</button>
+            </div>
+          </div>
+        </div>
+        <div class="panel-grid pf-grid">
+          <div class="panel pf-meta">
+            <h2><i class="fa-solid fa-circle-info"></i> Tài khoản</h2>
             <dl class="kv" id="pMeta"></dl>
           </div>
           <div>
-            <div class="panel">
+            <div class="panel" id="pfFormPanel">
               <h2><i class="fa-solid fa-id-card"></i> Thông tin cá nhân</h2>
               <form id="profileForm" novalidate>
                 <div class="form-grid">

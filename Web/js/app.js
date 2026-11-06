@@ -2,6 +2,24 @@
 document.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id);
   const api = new Api();
+
+  // Chuyển động (Lần 112): lúc mới mở trang bật body.mo-boot ~2,6 giây (CSS cho thẻ / bảng trồi lên lần lượt) và số liệu KPI chạy từ 0 lên;
+  // sau đó gỡ ra để lần tự làm mới dữ liệu về sau không nhấp nháy. Máy đặt "giảm chuyển động" thì bỏ qua hết
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.body.classList.add('mo-boot');
+    const countUp = el => { // giữ đúng kiểu hiển thị gốc (có / không dấu chấm nghìn)
+      if (el.dataset.cu || el.children.length) return;
+      const n = /^\d{1,3}(?:[.,]\d{3})*$|^\d+$/.test(el.textContent.trim()) ? +el.textContent.replace(/\D/g, '') : NaN;
+      el.dataset.cu = 1; if (!(n >= 2)) return;
+      const t0 = performance.now(), ms = 700;
+      const step = now => { const k = Math.min((now - t0) / ms, 1), v = Math.round(n * (1 - Math.pow(1 - k, 3))); el.textContent = k < 1 ? (/[.,]/.test(el.dataset.full) ? v.toLocaleString('vi-VN') : String(v)) : el.dataset.full; if (k < 1) requestAnimationFrame(step); };
+      el.dataset.full = el.textContent.trim(); requestAnimationFrame(step);
+    };
+    const scan = root => root.querySelectorAll && root.querySelectorAll('.kpi-value').forEach(countUp);
+    const mo = new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches('.kpi-value')) countUp(n); else scan(n); } })));
+    mo.observe(document.body, { childList: true, subtree: true }); scan(document);
+    setTimeout(() => { document.body.classList.remove('mo-boot'); mo.disconnect(); }, 2600);
+  }
   const tracker = new TaskTracker(api), cts = new CTSManager(api);
   window.__tracker = tracker; window.__cts = cts; // debug
 
@@ -21,7 +39,24 @@ document.addEventListener('DOMContentLoaded', () => {
     await Promise.all([needTasks && tracker.load(), needCTS && cts.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load()]);
     $('updatedAt').textContent = Utils.formatDate(new Date());
   };
-  loadAll();
+  // Khung chờ (Lần 113): lúc dữ liệu đang tải, bảng / thẻ số liệu / biểu đồ / lịch tuần hiện các khối xám lấp lánh (như phần bình luận Facebook) để người dùng biết đang tải.
+  // Chèn vào vùng còn trống; dữ liệu về là phần hiển thị ghi đè lên, còn sót thì gỡ ở cuối lần tải đầu (hoặc sau 20 giây nếu tải treo)
+  if (needTasks || needCTS || catalog || pkgs || props || meets) {
+    document.body.classList.add('sk-loading');
+    const ln = (w, c = '') => `<div class="sk-ln ${c}" style="width:${w}"></div>`;
+    document.querySelectorAll('.table-wrap tbody:empty').forEach(tb => {
+      const n = (tb.closest('table').querySelector('thead tr') || { children: [1] }).children.length, row = (a, b) => `<tr class="sk-row" data-sk><td colspan="${n}">${ln(a)}${ln(b, 's')}</td></tr>`;
+      tb.innerHTML = [['34%', '78%'], ['46%', '66%'], ['28%', '84%'], ['40%', '72%'], ['52%', '60%'], ['32%', '80%']].map(x => row(...x)).join('');
+    });
+    document.querySelectorAll('.kpi-grid:empty, .pkg-kpis:empty, .stat-grid:empty').forEach(g => {
+      g.innerHTML = Array.from({ length: 6 }, () => `<div class="kpi-card sk" data-sk>${ln('55%', 'k')}${ln('34%', 'v')}</div>`).join('');
+    });
+    document.querySelectorAll('.meet-week:empty').forEach(g => { g.innerHTML = Array.from({ length: 7 }, () => '<div class="sk-ln blk" data-sk></div>').join(''); });
+    const skDone = () => { document.body.classList.remove('sk-loading'); document.querySelectorAll('[data-sk]').forEach(x => x.remove()); };
+    setTimeout(skDone, 20000);
+    window.__skDone = skDone;
+  }
+  loadAll().catch(() => {}).finally(() => window.__skDone && window.__skDone());
   setInterval(loadAll, CONFIG.REFRESH_INTERVAL);
   // Nút làm mới (chỉ admin thấy): trang nhiệm vụ yêu cầu server cập nhật nhiệm vụ trước. Người khác: dữ liệu tự tải lại định kỳ.
   // Trang riêng (Quản trị, Tin nhắn) thêm việc tải lại vào window.RefreshHooks. Đang chạy: nút xoay, "Ngày cập nhật" → "Đang cập nhật…"; xong / lỗi: thông báo nổi
