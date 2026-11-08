@@ -24,6 +24,7 @@ function backup({ dataDir, keyFile, destRoot, prefix, keep }) {
     }
     if (!files.length) throw new Error('Không thấy tệp .db nào trong ' + dataDir);
     for (const f of ['config.json', 'push-vapid.json']) if (fs.existsSync(path.join(dataDir, f))) fs.copyFileSync(path.join(dataDir, f), path.join(dest, f));
+    if (fs.existsSync(path.join(dataDir, 'org'))) fs.cpSync(path.join(dataDir, 'org'), path.join(dest, 'org'), { recursive: true });   // Lần 146: logo + mẫu biên bản riêng từng sở
     if (fs.existsSync(path.join(dataDir, 'templates'))) fs.cpSync(path.join(dataDir, 'templates'), path.join(dest, 'templates'), { recursive: true });
     if (keyFile && fs.existsSync(keyFile)) fs.copyFileSync(keyFile, path.join(dest, '2fa.key'));
   } catch (e) { try { fs.rmSync(dest, { recursive: true, force: true }); } catch { } throw e; }

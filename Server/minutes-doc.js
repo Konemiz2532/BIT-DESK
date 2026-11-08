@@ -18,7 +18,7 @@ function kindOf(type) {
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const textOf = xml => xml.replace(/<w:tab\/>/g, '\t').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-const PH = /\{\{(MA_BIEN_BAN|DON_VI|NGAY|THANG|NAM)\}\}/;
+const PH = /\{\{(MA_BIEN_BAN|DON_VI|NGAY|THANG|NAM|TEN_SO|TEN_SO_HOA)\}\}/;
 
 /** Thay {{...}} trong nội dung. Placeholder bị Word tách thành nhiều đoạn chữ thì ghép lại cả đoạn văn (dự phòng). */
 function fillPlaceholders(xml, map) {
@@ -62,16 +62,17 @@ function fillTable(xml, spec, rows) {
 }
 
 /** rows: các dòng chứng thư đã chọn (theo thứ tự), code: mã biên bản, now: thời điểm xuất (ngày ghi trên biên bản) */
-function build(code, rows, now = new Date()) {
+function build(code, rows, now = new Date(), tpl = null) {   // tpl: { file, orgName } — file mẫu của sở (Lần 146); không truyền = mẫu chung cũ
   if (!rows.length) throw new Error('Chưa chọn thiết bị nào');
-  const kind = kindOf(rows[0].type), spec = SPECS[kind], file = path.join(cfg.TEMPLATES_DIR, spec.file);
-  if (!fs.existsSync(file)) throw new Error(`Thiếu file mẫu biên bản: Data/templates/${spec.file}`);
+  const kind = kindOf(rows[0].type), spec = SPECS[kind], file = tpl ? tpl.file : path.join(cfg.TEMPLATES_DIR, spec.file);
+  if (!file || !fs.existsSync(file)) throw new Error(tpl ? `Sở của bạn chưa có file mẫu "${spec.file}": quản trị viên sở tải lên ở Quản trị → Cấu hình sở.` : `Thiếu file mẫu biên bản: Data/templates/${spec.file}`);
   const p2 = n => String(n).padStart(2, '0'), ngay = p2(now.getDate()), thang = p2(now.getMonth() + 1), nam = String(now.getFullYear());
   const maBB = code || '..........', donVi = rows[0].manager || '..........';
   const entries = readZip(fs.readFileSync(file)), doc = entries.find(e => e.name === 'word/document.xml');
   if (!doc) throw new Error(`File mẫu ${spec.file} không phải .docx hợp lệ`);
   let xml = doc.data.toString('utf8');
-  xml = fillPlaceholders(xml, { MA_BIEN_BAN: maBB, DON_VI: donVi, NGAY: ngay, THANG: thang, NAM: nam });
+  const so = (tpl && tpl.orgName) || '';
+  xml = fillPlaceholders(xml, { MA_BIEN_BAN: maBB, DON_VI: donVi, NGAY: ngay, THANG: thang, NAM: nam, TEN_SO: so, TEN_SO_HOA: so.toLocaleUpperCase('vi-VN') });
   xml = fillTable(xml, spec, rows);
   doc.data = Buffer.from(xml, 'utf8');
   const safe = String(code || 'BB').replace(/[\\/:*?"<>|\s]+/g, '_');

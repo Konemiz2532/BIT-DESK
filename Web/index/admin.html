@@ -83,6 +83,7 @@
           <button type="button" data-tab="tokens" class="need-full root-only"><i class="fa-solid fa-key"></i> Token <span class="count" id="cTok"></span></button>
           <button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button>
           <button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button>
+          <button type="button" data-tab="orgcfg" class="need-full so-admin-only"><i class="fa-solid fa-gear"></i> Cấu hình sở</button>
           <button type="button" data-tab="system" class="root-only"><i class="fa-solid fa-server"></i> Hệ thống</button>
         </nav>
 
@@ -92,6 +93,7 @@
             <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="root">Quản trị hệ thống</option><option value="admin">Quản trị viên</option><option value="unit_lead">Lãnh đạo Sở</option><option value="dept_lead">Lãnh đạo phòng / đơn vị</option><option value="sub_lead">Lãnh đạo phòng sự nghiệp</option><option value="specialist">Chuyên viên</option></select>
             <select id="uDuty" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
             <select id="uState" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="1">Đang hoạt động</option><option value="0">Vô hiệu hóa</option></select>
+            <button type="button" id="uTransfers" class="btn ghost need-full" title="Tài khoản chuyển công tác đến sở này: gán dữ liệu Quản lý chi tiêu cho tài khoản mới"><i class="fa-solid fa-right-left"></i> Chuyển đến sở này</button>
             <button type="button" id="uExport" class="btn ghost need-full" title="Xuất Excel các tài khoản chưa đăng nhập lần nào, kèm mật khẩu tạm mới (hiệu lực 10 giờ)"><i class="fa-solid fa-file-excel"></i> Xuất Excel</button>
             <button type="button" id="uAdd" class="btn need-full"><i class="fa-solid fa-user-plus"></i> Thêm tài khoản</button>
           </div>
@@ -184,6 +186,13 @@
           <div class="table-wrap"><table id="aTable">
             <thead><tr><th>Thời điểm</th><th>Tài khoản</th><th>Hoạt động</th><th>Chi tiết</th><th>Địa chỉ IP</th></tr></thead>
             <tbody></tbody></table></div>
+        </div>
+
+        <div class="tab-pane" data-pane="orgcfg" hidden>
+          <p class="note"><i class="fa-solid fa-circle-info"></i> Cấu hình riêng của <b id="ocName"></b>: <b>logo</b> thay logo ở thanh bên mọi trang, và <b>file mẫu biên bản</b> (giao / nhận chứng thư số, bàn giao mật mã, SIM-PKI) dùng khi xuất biên bản ở trang Chứng thư số.
+            Sở nào cũng phải tự tải file mẫu của mình (có thông tin bên giao, tên sở, tên tỉnh). Trong file Word dùng chỗ điền: <code>{{MA_BIEN_BAN}}</code> (bắt buộc), <code>{{DON_VI}}</code>, <code>{{NGAY}}</code>, <code>{{THANG}}</code>, <code>{{NAM}}</code>, <code>{{TEN_SO}}</code>, <code>{{TEN_SO_HOA}}</code>;
+            bảng danh sách thiết bị có ô đầu tiên là <b>TT</b>, kèm một dòng mẫu bên dưới dòng tiêu đề.</p>
+          <div id="ocBody"></div>
         </div>
 
         <div class="tab-pane" data-pane="system" hidden>

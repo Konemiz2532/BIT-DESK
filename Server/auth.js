@@ -26,6 +26,7 @@ for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['use
   if (!colsOf(t).includes(c)) adb.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 // Thời điểm cấp mật khẩu tạm (hết hạn sau cfg.TEMP_PASSWORD_HOURS). Lần đầu thêm cột: mật khẩu tạm đang chờ tính từ lúc nâng cấp
 // Hạn riêng của mật khẩu tạm (Lần 91: xuất Excel tài khoản chưa đăng nhập → hạn 10 giờ). NULL = theo cfg.TEMP_PASSWORD_HOURS
+for (const [c, t] of [['transfer_to_org', 'INTEGER'], ['transferred_at', 'INTEGER'], ['transferred_by', 'TEXT'], ['fin_moved_to', 'INTEGER']]) if (!colsOf('users').includes(c)) adb.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);   // Lần 145: chuyển công tác
 if (!colsOf('users').includes('temp_password_until')) adb.exec('ALTER TABLE users ADD COLUMN temp_password_until INTEGER');
 if (!colsOf('users').includes('temp_password_at')) {
   adb.exec('ALTER TABLE users ADD COLUMN temp_password_at INTEGER');
@@ -217,6 +218,7 @@ const isDeptLead = u => !!u && (DEPT_LEADS.includes(u.role) || u.role === 'admin
 // Chặn ở mức CSDL: đúng một root; mỗi phòng / đơn vị tối đa một quản trị viên (dựng lại bảng users làm mất chỉ mục → tạo sau khối trên)
 adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_root ON users(role) WHERE role = 'root'");
 adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_dept_admin ON users(department_id) WHERE role = 'admin'");
+try { adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_so_admin ON users(org_id) WHERE role = 'admin' AND department_id IS NULL"); } catch (e) { log('Chưa tạo được chỉ mục một quản trị viên cấp sở / sở:', e.message); }   // Lần 145
 const COOKIE = 'qlcv_sid', PRE_COOKIE = 'qlcv_pre', PRE_PATH = '/api/auth/'; // PRE_COOKIE: đăng nhập dở của quản trị viên (chờ bước 2), chỉ gửi kèm /api/auth/*
 const TIERS = ['otp', 'token']; // hạng phiên quản trị viên hợp lệ (tier.js)
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -431,7 +433,7 @@ function orgTreeFor(u) {
 const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_from || 'web' : 'web';
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
-const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
+const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret, finOnly: !!u.fin_only, orgId: u.role === 'root' ? null : u.org_id ?? null });
@@ -456,7 +458,7 @@ function sessionUser(req, res) {
   const u = sessionUserBase(req, res); if (!u || u.role !== 'root') return u;
   const r = adb.prepare('SELECT active_org FROM sessions WHERE id = ?').get(u.sid), a = r ? r.active_org : null, def = (defaultOrg() || {}).id ?? null;
   const act = a === 0 ? null : (a && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(a) ? a : def), node = act ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(act) : null;
-  return { ...u, activeOrg: act, orgName: node ? node.name : 'Tất cả các sở' };
+  return { ...u, activeOrg: act, orgName: node ? node.name : 'Tất cả các sở', orgLogo: require('./orgcfg').logoV(act ?? (defaultOrg() || {}).id) };
 }
 function sessionUserBase(req, res) {
   const t = getCookie(req); if (!t) return null;
@@ -492,11 +494,14 @@ function sessionUserBase(req, res) {
 const canWrite = u => !!u && ROLES.includes(u.role);   // hiện mọi quyền đều được sửa; chỉ root / admin có trang Quản trị
 const hasDuty = (u, code) => !!u && (isRoot(u) || u.duties.some(d => d.code.toLowerCase() === String(code).toLowerCase())); // quản trị viên phòng: u.duties gồm mọi lĩnh vực của phòng
 /** Phạm vi quản trị: root → null (toàn Sở); quản trị viên phòng → [id phòng / đơn vị và các phòng con]; người khác → [] */
-const adminScope = u => isRoot(u) ? null : u && u.role === 'admin' ? deptSubtree(u.department_id ?? u.departmentId) : [];
-/** Phòng depId có trong phạm vi quản trị của u không (root: mọi phòng kể cả "không thuộc phòng") */
-const inScope = (u, depId) => { const sc = adminScope(u); return sc === null || (depId != null && sc.includes(depId)); };
+/** Lần 145: quản trị viên CẤP SỞ = role admin, không thuộc phòng (department_id NULL), org_id = sở của họ. Phạm vi = toàn bộ cây con của sở + người cấp sở của sở đó */
+const isSoAdmin = u => !!u && u.role === 'admin' && !(u.department_id ?? u.departmentId);
+const soOf = u => (u.org_id ?? u.orgId) || (defaultOrg() || {}).id;
+const adminScope = u => isRoot(u) ? null : u && u.role === 'admin' ? (isSoAdmin(u) ? deptSubtree(soOf(u)) : deptSubtree(u.department_id ?? u.departmentId)) : [];
+/** Phòng depId có trong phạm vi quản trị của u không (root: mọi phòng kể cả "không thuộc phòng"). depId NULL (người cấp sở) chỉ thuộc phạm vi của quản trị viên cấp sở — nơi gọi PHẢI kiểm thêm cùng sở (org.ok) */
+const inScope = (u, depId) => { const sc = adminScope(u); return sc === null || (depId != null ? sc.includes(depId) : isSoAdmin(u)); };
 /** Lĩnh vực thuộc phạm vi của quản trị viên phòng */
-const scopeDuties = row => { const sc = deptSubtree(row.department_id); return sc.length ? adb.prepare(`SELECT id, code, name FROM duties WHERE department_id IN (${sc.map(() => '?').join(',')}) ORDER BY code`).all(...sc) : []; };
+const scopeDuties = row => { if (isSoAdmin(row)) return adb.prepare('SELECT id, code, name FROM duties WHERE org_id = ? ORDER BY code').all(soOf(row)); const sc = deptSubtree(row.department_id); return sc.length ? adb.prepare(`SELECT id, code, name FROM duties WHERE department_id IN (${sc.map(() => '?').join(',')}) ORDER BY code`).all(...sc) : []; };
 /** Được xem lĩnh vực: phụ trách (hasDuty) hoặc chỉ xem (lãnh đạo, quyền xem tạm thời — u.viewDuties). Sửa vẫn phải phụ trách */
 const canSee = (u, code) => hasDuty(u, code) || (!!u && (u.viewDuties || []).some(d => d.code.toLowerCase() === String(code).toLowerCase()));
 const isLead = u => !!u && (isDeptLead(u) || u.role === 'unit_lead');
@@ -580,9 +585,9 @@ function lockAlert(u, ip) {
 }
 /** Người quản trị một tài khoản: root + quản trị viên phòng / đơn vị chứa tài khoản đó (đơn vị cha của phòng con) — trừ chính người đó */
 function adminsOver(u) {
-  const dep = u.department_id, par = deptParentId(dep);
-  return adb.prepare("SELECT id, role, department_id FROM users WHERE active = 1 AND role IN ('root', 'admin') AND id <> ?").all(u.id)
-    .filter(a => a.role === 'root' || (dep != null && (a.department_id === dep || a.department_id === par)));
+  const dep = u.department_id, par = deptParentId(dep), uo = u.org_id ?? (dep != null ? (orgOfDept(dep) || {}).id : null);
+  return adb.prepare("SELECT id, role, department_id, org_id FROM users WHERE active = 1 AND role IN ('root', 'admin') AND id <> ?").all(u.id)
+    .filter(a => a.role === 'root' || (dep != null && (a.department_id === dep || a.department_id === par)) || (a.department_id == null && uo != null && a.org_id === uo));   // + quản trị viên cấp sở của sở đó
 }
 /** Gửi 🔔 Thông báo hệ thống cho quản trị hệ thống (root) */
 function twofaNotify(text) {
@@ -931,6 +936,6 @@ function cleanup() {
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
-module.exports = { tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
+module.exports = { isSoAdmin, tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
   genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, tempHours, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource,
   isDept, repairOrgIds, dropUnique, ancestorsOf, defaultOrg, orgOfDept, orgOfUser, nodeOf, visibleNodes, canEditNode, childKinds, canAddUnder, orgTreeFor };

@@ -49,6 +49,7 @@ const Account = {
   /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Sở). Nhớ lần trước để không nháy chữ khi tải trang */
   brand(u) {
     const t = u ? (u.departmentShort || (u.departmentName ? u.departmentName.toUpperCase() : CONFIG.ORG_SHORT)) : (() => { try { return localStorage.getItem('brand'); } catch { return null; } })();
+    document.querySelectorAll('.brand-logo').forEach(i => { if (!i.dataset.def) i.dataset.def = i.getAttribute('src'); const want = u && u.orgLogo ? '/api/org/logo?v=' + u.orgLogo : i.dataset.def; if (i.getAttribute('src') !== want) i.src = want; });   // Lần 146: logo riêng của sở (không có thì logo mặc định)
     if (u && u.orgName) document.querySelectorAll('.brand-dept + span').forEach(el => { el.textContent = u.orgName; }); // Lần 136: tên sở lấy từ cây tổ chức (dòng dưới), không còn gắn cứng ở 16 trang HTML
     if (!t) return this.fitBrand(); // lần đầu (chưa nhớ tên): vẫn thu nhỏ chữ mặc định trong HTML cho vừa một dòng
     document.querySelectorAll('.brand-dept').forEach(el => { el.textContent = t; el.title = u && u.departmentName || ''; });
@@ -189,7 +190,7 @@ const Account = {
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   set(u) {
     this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.navGroups(u);
-    document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); // layout.css
+    document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); document.body.classList.toggle('is-so-admin', u.role === 'admin' && !u.departmentId); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa
     const cl = document.body.classList, see = [...(u.duties || []), ...(u.viewDuties || [])];

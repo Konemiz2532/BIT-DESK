@@ -69,7 +69,7 @@ if (!db.prepare('SELECT COUNT(*) AS c FROM proposal_types').get().c) {
 const userRow = id => id ? adb.prepare('SELECT id, full_name, username, role, department_id, active FROM users WHERE id = ?').get(id) : null;
 const nameOf = (id, m) => { if (!id) return ''; if (m && m.has(id)) return m.get(id); const r = userRow(id); return r ? r.full_name || r.username : '(Không rõ)'; };
 const names = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
-const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id FROM duties WHERE id = ?').get(id) : null;
+const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, org_id FROM duties WHERE id = ?').get(id) : null;
 /** Người nhận phiếu của một lĩnh vực: lãnh đạo phòng (dept_lead / sub_lead) đang hoạt động được gán lĩnh vực đó */
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
   WHERE ud.duty_id = ? AND u.active = 1 AND u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
@@ -116,7 +116,14 @@ function meetingOf(u, p) {
 }
 const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
-const types = (all, u) => db.prepare(`SELECT * FROM proposal_types WHERE 1 = 1${all ? '' : ' AND active = 1'}${u ? org.only(u) : ''} ORDER BY sort_order, id`).all();   // Lần 139: loại phiếu riêng từng sở
+/** Lần 144: loại phiếu là danh mục chung; lĩnh vực (người nhận) và bật / tắt là của TỪNG sở (proposal_type_orgs). Sở đang xem: root = sở đang chọn (null = tất cả → chưa có người nhận) */
+const types = (all, u) => {
+  const oid = org.of(u);
+  return db.prepare(`SELECT t.id, t.name, t.form, t.sort_order, t.active AS global_active, o.duty_id AS duty_id, CASE WHEN t.active = 1 AND COALESCE(o.active, 1) = 1 THEN 1 ELSE 0 END AS active
+    FROM proposal_types t LEFT JOIN proposal_type_orgs o ON o.type_id = t.id AND o.org_id = ? ORDER BY t.sort_order, t.id`).all(oid ?? 0).filter(t => all || t.active);
+};
+const setTypeOrg = (typeId, oid, f) => { const cur = db.prepare('SELECT * FROM proposal_type_orgs WHERE type_id = ? AND org_id = ?').get(typeId, oid) || { duty_id: null, active: 1 }, n = { ...cur, ...f };
+  db.prepare('INSERT OR REPLACE INTO proposal_type_orgs (type_id, org_id, duty_id, active) VALUES (?, ?, ?, ?)').run(typeId, oid, n.duty_id, n.active); };
 const typeView = t => { const d = dutyRow(t.duty_id), hs = handlersOf(t.duty_id);
   return { ...t, active: !!t.active, duty_code: d ? d.code : '', duty_name: d ? d.name : '', handler_dept: d ? auth.deptLabel(d.department_id) : '', handlers: hs.map(x => x.full_name || x.username) }; };
 
@@ -149,25 +156,36 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (p === '/api/proposal-types' && m === 'GET') return ok(200, (admin ? types(true, u) : types(false, u)).map(typeView));
   const tm = p.match(/^\/api\/proposal-types(?:\/(\d+))?$/);
   if (tm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
-    if (!admin) return ok(403, { error: 'Chỉ quản trị viên quản lý loại phiếu.' });
+    const sadmin = u.role === 'admin' && auth.canWrite(u);   // Lần 144: quản trị viên sở chỉ chọn người nhận phiếu + bật / tắt loại phiếu cho SỞ MÌNH
+    if (!admin && !sadmin) return ok(403, { error: 'Chỉ quản trị viên quản lý loại phiếu.' });
     const id = tm[1] && +tm[1], cur = id && db.prepare('SELECT * FROM proposal_types WHERE id = ?').get(id);
-    if (id && (!cur || !org.ok(u, cur))) return ok(404, { error: 'Không tìm thấy loại phiếu' });
+    if (id ? !cur : m !== 'POST') return ok(404, { error: 'Không tìm thấy loại phiếu' });
+    if (!admin && m !== 'PATCH') return ok(403, { error: 'Loại phiếu dùng chung: chỉ quản trị hệ thống (root) thêm / xóa được. Bạn chọn được người nhận phiếu cho sở mình.' });
     if (m === 'DELETE') { // đã có phiếu thì chỉ ẩn (giữ lịch sử)
       if (db.prepare('SELECT 1 FROM proposals WHERE type_id = ?').get(id)) { db.prepare('UPDATE proposal_types SET active = 0 WHERE id = ?').run(id); auth.audit(u, 'proposal_type', `Ẩn loại phiếu ${cur.name}`, req); return ok(200, { hidden: id }); }
-      db.prepare('DELETE FROM proposal_types WHERE id = ?').run(id); auth.audit(u, 'proposal_type', `Xóa loại phiếu ${cur.name}`, req); return ok(200, { deleted: id });
+      db.prepare('DELETE FROM proposal_types WHERE id = ?').run(id); db.prepare('DELETE FROM proposal_type_orgs WHERE type_id = ?').run(id); auth.audit(u, 'proposal_type', `Xóa loại phiếu ${cur.name}`, req); return ok(200, { deleted: id });
     }
     const d = await readBody(req), v = {};
+    const oid = org.of(u), perOrg = {};
+    if ('duty_id' in d) { perOrg.duty_id = d.duty_id ? +d.duty_id : null; if (perOrg.duty_id) { const dr = dutyRow(perOrg.duty_id); if (!dr || (oid != null && dr.org_id !== oid)) return ok(400, { error: 'Lĩnh vực không hợp lệ' }); } }
+    if (sadmin || (admin && oid != null)) { if ('active' in d) perOrg.active = d.active ? 1 : 0; }   // bật / tắt cho sở đang xem; root xem tất cả → bật / tắt toàn tỉnh (bên dưới)
+    if (Object.keys(perOrg).length && oid == null) return ok(400, { error: 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi gắn người nhận phiếu.' });
+    if (!admin) { // quản trị viên sở: chỉ phần của sở mình
+      if (!Object.keys(perOrg).length) return ok(400, { error: 'Bạn chỉ đổi được người nhận phiếu (lĩnh vực) và bật / tắt loại phiếu cho sở mình.' });
+      setTypeOrg(id, oid, perOrg); auth.audit(u, 'proposal_type', `Sở: loại phiếu ${cur.name} → ${JSON.stringify(perOrg)}`, req);
+      return ok(200, typeView(types(true, u).find(t => t.id === id)));
+    }
     if ('name' in d || !id) { v.name = clean(d.name, 100); if (!v.name) return ok(400, { error: 'Tên loại phiếu không được để trống' }); }
     if ('form' in d || !id) { v.form = d.form || 'general'; if (!FORMS[v.form]) return ok(400, { error: 'Mẫu phiếu không hợp lệ' }); }
-    if ('duty_id' in d) { v.duty_id = d.duty_id ? +d.duty_id : null; if (v.duty_id && !dutyRow(v.duty_id)) return ok(400, { error: 'Lĩnh vực không hợp lệ' }); }
-    if ('active' in d) v.active = d.active ? 1 : 0;
+    if ('active' in d && !(admin && oid != null)) v.active = d.active ? 1 : 0;   // toàn tỉnh
     if ('sort_order' in d) v.sort_order = +d.sort_order || 0;
-    if (v.name && db.prepare('SELECT 1 FROM proposal_types WHERE lower(name) = lower(?) AND id <> ? AND org_id IS ?').get(v.name, id || 0, cur ? cur.org_id : org.mine(u))) return ok(400, { error: 'Đã có loại phiếu tên này' });
-    if (id) db.prepare(`UPDATE proposal_types SET ${Object.keys(v).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...v, id });
-    else { v.sort_order = (db.prepare('SELECT MAX(sort_order) AS m FROM proposal_types').get().m || 0) + 1; v.org_id = org.mine(u); }
+    if (v.name && db.prepare('SELECT 1 FROM proposal_types WHERE lower(name) = lower(?) AND id <> ?').get(v.name, id || 0)) return ok(400, { error: 'Đã có loại phiếu tên này' });
+    if (id) { if (Object.keys(v).length) db.prepare(`UPDATE proposal_types SET ${Object.keys(v).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...v, id }); }
+    else v.sort_order = (db.prepare('SELECT MAX(sort_order) AS m FROM proposal_types').get().m || 0) + 1;   // org_id NULL = danh mục chung
     const nid = id || db.prepare(`INSERT INTO proposal_types (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
+    if (Object.keys(perOrg).length) setTypeOrg(nid, oid, perOrg);
     auth.audit(u, 'proposal_type', `${id ? 'Sửa' : 'Thêm'} loại phiếu ${v.name || cur.name}`, req);
-    return ok(id ? 200 : 201, typeView(db.prepare('SELECT * FROM proposal_types WHERE id = ?').get(nid)));
+    return ok(id ? 200 : 201, typeView(types(true, u).find(t => t.id === nid)));
   }
 
   // ===== Phiếu =====
@@ -177,7 +195,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   }
   if (p === '/api/proposals' && m === 'POST') {
     if (!auth.canWrite(u)) return ok(403, { error: 'Tài khoản của bạn chỉ có quyền xem.' });
-    const d = await readBody(req), t = db.prepare(`SELECT * FROM proposal_types WHERE id = ? AND active = 1${org.only(u)}`).get(+d.type_id);
+    const d = await readBody(req), t = types(false, u).find(x => x.id === +d.type_id);
     if (!t) return ok(400, { error: 'Hãy chọn loại phiếu' });
     const hs = handlersOf(t.duty_id), duty = dutyRow(t.duty_id);
     if (!hs.length) return ok(400, { error: `Loại phiếu "${t.name}" chưa có người phụ trách (lãnh đạo được gán lĩnh vực ${duty ? duty.code : 'tương ứng'}). Hãy báo quản trị viên.` });
@@ -186,7 +204,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     const ex = d.extra || {}, extra = Object.fromEntries(EXTRA[t.form].map(k => [k, clean(ex[k], 500)]));
     const now = Date.now(), v = { type_id: t.id, type_name: t.name, form: t.form, title, content: clean(d.content, 5000), urgent: d.urgent ? 1 : 0, want_date: want,
       extra: JSON.stringify(extra), created_by: u.id, creator_dept_id: u.departmentId || null, duty_id: t.duty_id, handler_dept_id: (duty && duty.department_id) || hs[0].department_id || null,
-      status: 'sent', created_at: now, updated_at: now, meeting_id: null, org_id: t.org_id ?? org.mine(u) };
+      status: 'sent', created_at: now, updated_at: now, meeting_id: null, org_id: org.mine(u) };
     if (d.meeting_id) { // chuẩn bị cho một cuộc họp trong Lịch họp
       const mt = meetings.getM(+d.meeting_id); if (!mt || mt.status !== 'active' || !meetings.canFull(u, mt)) return ok(400, { error: 'Cuộc họp không còn trong lịch (đã hủy?). Hãy chọn lại.' });
       v.meeting_id = mt.id;
@@ -254,7 +272,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   }
   if (p === '/api/proposals/meta' && m === 'GET') // loại phiếu tạo được (kèm người nhận), có phải người nhận phiếu không
     return ok(200, { types: types(false, u).map(typeView).map(t => ({ id: t.id, name: t.name, form: t.form, handlers: t.handlers, handler_dept: t.handler_dept })),
-      handler: types(true, u).some(t => handlersOf(t.duty_id).some(h => h.id === u.id)), admin });
+      handler: types(true, u).some(t => handlersOf(t.duty_id).some(h => h.id === u.id)), admin, typeAdmin: admin || u.role === 'admin' });
   return ok(404, { error: 'Không có API này' });
 }
 

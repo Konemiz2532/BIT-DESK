@@ -5,7 +5,7 @@ const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 
-const org = require('./org'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
+const org = require('./org'), orgcfg = require('./orgcfg'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -490,7 +490,8 @@ async function api(req, res, p) {
     const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, blank = chosen.filter(r => !r.handover);
     // thiết bị chưa có ngày bàn giao: lấy ngày hôm nay và tự điền vào DB
     if (blank.length) tx(() => { const up = db.prepare("UPDATE cts SET handover = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND handover = ''"); blank.forEach(r => { up.run(today, r.id); r.handover = today; }); });
-    let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now); } catch (e) { throw userError(e.message); } // thiếu / hỏng file mẫu: báo rõ để sửa mẫu
+    const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, ({ TOKEN: 'token', MAT: 'mat', SIMPKI: 'simpki' })[minutesDoc.kindOf(chosen[0].type)], org.defaultOrgId()), onode = auth.adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid);
+    let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now, { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw userError(e.message); } // thiếu / hỏng file mẫu: báo rõ để sửa mẫu
     log(`Xuất biên bản ${out.filename} (${out.count} thiết bị${blank.length ? `, tự điền ngày bàn giao ${today} cho ${blank.length} thiết bị` : ''})`);
     auth.audit(req.user, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
     res.writeHead(200, {
@@ -700,6 +701,11 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
+    if (p === '/api/org/logo' && req.method === 'GET') { // logo của sở đang dùng (root: sở đang xem; chưa chọn → sở mặc định); không có → 404, trang dùng logo mặc định
+      const oid = org.of(user) ?? org.defaultOrgId(), l = orgcfg.logoFile(oid);
+      if (!l) return send(res, 404, { error: 'Chưa có logo riêng' });
+      res.writeHead(200, { 'Content-Type': l.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(l.file));
+    }
     if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user) });   // Lần 140: root chọn sở đang xem (0 = tất cả)
     if (p === '/api/org/active' && req.method === 'POST') {
       if (user.role !== 'root') return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được sở đang xem.' });
@@ -709,7 +715,7 @@ http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, active: id });
     }
     if (p === '/api/org/tree' && req.method === 'GET') return send(res, 200, auth.orgTreeFor(user));   // Lần 136: cây tổ chức người dùng được nhìn thấy (đường tới nút của mình + cây con nếu là quản trị viên / lãnh đạo); root: cả cây
-    if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
+    if (await admin.handle(req, res, p, user, { readBody, readRaw, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)
     if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm
     if (await proposals.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/proposals/*: Phiếu đề nghị

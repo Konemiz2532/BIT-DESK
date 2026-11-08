@@ -473,4 +473,18 @@ async function handle(req, res, p, u, { readBody, send }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, allowed, stateFor, setAccess, FILE, COLORS, ICONS };
+/** Lần 145 (chuyển công tác): gán lại CHỦ SỞ HỮU toàn bộ dữ liệu QLCT từ tài khoản cũ sang tài khoản mới. Chỉ đổi cột user_id ở máy chủ, KHÔNG đọc nội dung (kể cả người gọi hàm).
+ *  Tài khoản mới phải chưa có giao dịch / tài khoản tiền (chỉ có danh mục mặc định tự sinh thì được: xóa đi, lấy dữ liệu cũ). Trả { ok: true } | { error } */
+function transferOwner(from, to) {
+  const T = ['fin_accounts', 'fin_categories', 'fin_sources', 'fin_tx', 'fin_invoices'], has = (id, t) => !!fdb.prepare(`SELECT 1 FROM ${t} WHERE user_id = ? LIMIT 1`).get(id);
+  if (!T.some(t => has(from, t)) && !accessOf(from)) return { error: 'Tài khoản cũ chưa dùng Quản lý chi tiêu, không có gì để chuyển.' };
+  if (has(to, 'fin_tx') || has(to, 'fin_accounts')) return { error: 'Tài khoản mới đã có dữ liệu Quản lý chi tiêu — không chuyển đè được.' };
+  fdb.exec('BEGIN');
+  try {
+    for (const t of ['fin_categories', 'fin_sources', 'fin_invoices', 'fin_profile', 'fin_access']) fdb.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(to);   // danh mục mặc định tự sinh của tài khoản mới
+    for (const t of [...T, 'fin_profile', 'fin_access']) fdb.prepare(`UPDATE ${t} SET user_id = ? WHERE user_id = ?`).run(to, from);
+    fdb.exec('COMMIT');
+  } catch (e) { fdb.exec('ROLLBACK'); throw e; }
+  return { ok: true };
+}
+module.exports = { handle, allowed, stateFor, setAccess, transferOwner, FILE, COLORS, ICONS };

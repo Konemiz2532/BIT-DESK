@@ -32,7 +32,7 @@ window.PageInit = api => {
   const fail = err => Utils.showError(err.message);
   // root (quản trị hệ thống): toàn bộ; quản trị viên phòng: chỉ phạm vi phòng mình (máy chủ đã lọc dữ liệu và tự chặn — ở đây chỉ ẩn nút / lựa chọn không dùng được)
   const isRoot = () => document.body.classList.contains('is-root');
-  const roleBadge = r => `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(ROLE_NAMES[r] || r)}</span>`;
+  const roleBadge = (r, u) => `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(r === 'admin' && u && !u.departmentId ? 'Quản trị viên cấp sở' : ROLE_NAMES[r] || r)}</span>`;
   const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
   const exp = u => u.mustChange && u.tempExpired;   // mật khẩu tạm quá hạn: điện thoại thay nhãn Hoạt động bằng nhãn này (máy tính: nhãn + ghi chú như cũ)
   // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Sở → như cũ
@@ -46,7 +46,25 @@ window.PageInit = api => {
     return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
 
   // ===== Tabs =====
-  const LOADERS = { users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, logins: loadLogins, audit: loadAudit, system: loadSystem };
+  /** Lần 146: Cấu hình sở — logo + file mẫu biên bản của sở đang quản (quản trị viên cấp sở, hoặc root đang xem một sở) */
+  async function loadOrgCfg() {
+    let c; try { c = await api.req('GET', '/api/admin/org-config'); } catch (err) { $('ocBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
+    $('ocName').textContent = c.orgName;
+    const SRC = { org: '<span class="badge s-ok">Mẫu riêng của sở</span>', default: '<span class="badge s-info">Mẫu chung (sở mặc định)</span>', none: '<span class="badge s-warn">Chưa có — chưa xuất được</span>' };
+    $('ocBody').innerHTML = `<h3>Logo</h3><div class="oc-logo"><img id="ocImg" alt="Logo sở" src="${c.logoV ? '/api/org/logo?v=' + c.logoV : 'asset/logo_cds.png'}" style="height:72px;max-width:220px;object-fit:contain;background:var(--card, #fff);border:1px solid var(--line, #ddd);border-radius:8px;padding:6px">
+        <div class="oc-act"><label class="btn ghost"><i class="fa-solid fa-upload"></i> Tải logo (PNG / JPG / WEBP, ≤ 400 KB)<input type="file" id="ocLogo" accept="image/png,image/jpeg,image/webp" hidden></label>
+        ${c.logoV ? '<button type="button" class="btn ghost danger" id="ocLogoDel"><i class="fa-solid fa-trash"></i> Dùng logo mặc định</button>' : '<span class="muted-s">Đang dùng logo mặc định</span>'}</div></div>
+      <h3 style="margin-top:20px">File mẫu biên bản</h3><div class="table-wrap"><table><thead><tr><th>Biên bản</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
+      ${c.templates.map(t => `<tr data-key="${t.key}"><td><b>${e(t.label)}</b></td><td>${SRC[t.source]}${t.size ? ` <small class="muted-s">${Math.round(t.size / 1024)} KB</small>` : ''}</td>
+        <td class="actions"><label class="icon-act" title="Tải file mẫu .docx lên"><i class="fa-solid fa-upload"></i><input type="file" data-tpl accept=".docx" hidden></label>
+        ${t.source === 'org' ? '<button type="button" class="icon-act danger" data-tpl-del title="Xóa mẫu riêng"><i class="fa-solid fa-trash"></i></button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    const put = async (url, file, type) => { const r = await fetch(url, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': type }, body: file }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Không tải lên được'); };
+    $('ocLogo').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await put('/api/admin/org-config/logo', f, f.type); Utils.toast('Đã đổi logo'); Account.refresh && Account.refresh(); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } };
+    if ($('ocLogoDel')) $('ocLogoDel').onclick = async () => { try { await api.req('DELETE', '/api/admin/org-config/logo'); Account.refresh && Account.refresh(); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } };
+    $('ocBody').querySelectorAll('[data-tpl]').forEach(inp => { inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await put('/api/admin/org-config/template/' + inp.closest('tr').dataset.key, f, 'application/octet-stream'); Utils.toast('Đã tải file mẫu'); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
+    $('ocBody').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => { if (!await Dlg.confirm('Xóa file mẫu riêng của sở? (Sở mặc định quay về mẫu chung; sở khác sẽ chưa xuất được biên bản.)')) return; try { await api.req('DELETE', '/api/admin/org-config/template/' + b.closest('tr').dataset.key); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
+  }
+  const LOADERS = { orgcfg: loadOrgCfg, users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, logins: loadLogins, audit: loadAudit, system: loadSystem };
   const show = tab => {
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -59,7 +77,7 @@ window.PageInit = api => {
   const tabsNav = document.querySelector('.tabs'), tabSel = document.createElement('select');
   tabSel.className = 'tab-select'; tabSel.setAttribute('aria-label', 'Chọn chức năng quản trị');
   // phiên OTP: bỏ các thẻ toàn quyền (.need-full) khỏi ô chọn — lớp tier-otp có sau khi biết tài khoản (account-ready)
-  const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].filter(b => !(document.body.classList.contains('tier-otp') && b.classList.contains('need-full')) && !(!isRoot() && b.classList.contains('root-only'))).map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
+  const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].filter(b => !(document.body.classList.contains('tier-otp') && b.classList.contains('need-full')) && !(!isRoot() && b.classList.contains('root-only')) && !(!isRoot() && !document.body.classList.contains('is-so-admin') && b.classList.contains('so-admin-only'))).map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
   tabsNav.after(tabSel); syncTabSel();
   window.addEventListener('account-ready', () => { // biết quyền: vẽ lại theo phạm vi; quản trị viên phòng mở link #system / #tokens → về Tài khoản
     syncTabSel(); if (!isRoot() && ['tokens', 'system'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
@@ -118,13 +136,14 @@ window.PageInit = api => {
       <td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
       <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' || u.finOnly ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
-      <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
-      <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : '<span class="badge s-bad">Vô hiệu hóa</span>'}
+      <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role, u)}</td><td>${dutyChips(u.duties)}</td>
+      <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở sở này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>')}
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
       <td>${!u.manageable ? '<span class="muted-s" title="Ngoài phạm vi quản trị của bạn (quản trị hệ thống / quản trị viên khác / chính bạn — sửa ở Thông tin tài khoản)">—</span>' : `<div class="row-actions">
         <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
         <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
+        ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang sở khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
         ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
@@ -260,7 +279,8 @@ window.PageInit = api => {
     });
   }
   const userForm = u => {
-    const cur = u ? u.role : 'specialist', can = k => k === cur || (k !== 'root' && (isRoot() || ['specialist', 'dept_lead', 'sub_lead'].includes(k)));
+    const cur = u ? u.role : 'specialist', soAdm = !isRoot() && !(window.__user || {}).departmentId;   // Lần 145: quản trị viên cấp sở (không thuộc phòng)
+    const boss = isRoot() || (S.orgTree || []).some(n => n.canEdit), can = k => k === cur || (k !== 'root' && (isRoot() || ['specialist', 'dept_lead', 'sub_lead'].includes(k) || (k === 'admin' && boss) || (k === 'unit_lead' && soAdm)));   // bổ nhiệm quản trị viên cho nút cấp dưới
     const roles = Object.entries(ROLE_NAMES).filter(([k]) => can(k)).map(([k, v]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${v}</option>`).join('');
     const mine = new Set(u ? u.duties.map(d => d.id) : []);
     const duties = S.duties.length ? S.duties.map(d => `<label class="chk" title="${e(d.description)}" data-dept="${d.shared ? '' : d.department_id}"><input type="checkbox" name="duty" value="${d.id}"${mine.has(d.id) ? ' checked' : ''}>
@@ -272,7 +292,7 @@ window.PageInit = api => {
     const orgField = u && u.role === 'root' ? `<label class="wide">Thuộc đơn vị<select disabled><option>${e(orgName())} (cấp Sở)</option></select></label>`
       : `<div class="wide org-field" data-orgfield><div class="org-lbl">Thuộc đơn vị <b>*</b></div><div class="org-sel"><div class="org-path" data-orgpath></div>
           <button type="button" class="btn ghost org-btn" data-orgpick><i class="fa-solid fa-sitemap"></i> Chọn</button></div>
-          <select name="department_id" hidden tabindex="-1">${isRoot() ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (chỉ Lãnh đạo Sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
+          <select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
       ${finBox}${orgField}
       <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
@@ -282,7 +302,7 @@ window.PageInit = api => {
         : `<label>${l}<input name="${k}" value="${e(u ? u[k] : '')}"${k === 'email' ? ' type="email"' : ''}></label>`).join('')}
       <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Sở)</small></legend>${duties}</fieldset></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> ${u ? 'Đổi quyền có hiệu lực ngay.' : 'Mật khẩu tạm tự sinh, hiện một lần sau khi tạo. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.'}
-        Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
+        Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp; chọn "Cấp Sở" = quản trị viên cấp sở (chỉ root bổ nhiệm, mỗi sở một người, quản trị cả sở); quản trị viên cấp trên bổ nhiệm cho phòng / đơn vị cấp dưới • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
         • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình.
         Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Quản trị hệ thống (root) chỉ có một, không tạo thêm được.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${u ? 'Lưu' : 'Tạo tài khoản'}</button></div></form>`;
@@ -293,6 +313,25 @@ window.PageInit = api => {
     showSecret('Đã tạo tài khoản', `Tài khoản <b>${e(r.user.username)}</b> (${r.user.finOnly ? 'chỉ dùng Quản lý chi tiêu' : e(ROLE_NAMES[r.user.role])}). Mật khẩu tạm:`, r.tempPassword,
       `Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
   }));
+
+  // Lần 145: tài khoản chuyển công tác đến sở này → gán dữ liệu QLCT từ tài khoản cũ sang tài khoản mới (chỉ đổi chủ sở hữu)
+  $('uTransfers').addEventListener('click', async () => {
+    let r; try { r = await api.req('GET', '/api/admin/transfers'); } catch (err) { return fail(err); }
+    const opts = '<option value="">— Chọn tài khoản mới —</option>' + r.candidates.map(c => `<option value="${c.id}">${e(c.fullName)} (${e(c.username)})</option>`).join('');
+    openDialog(`<form><h3>Tài khoản chuyển đến sở này</h3>${r.incoming.length ? `<div class="table-wrap"><table><thead><tr><th>Tài khoản cũ</th><th>Từ sở</th><th>Dữ liệu QLCT</th><th>Gán cho tài khoản mới</th><th></th></tr></thead><tbody>
+      ${r.incoming.map(x => `<tr data-id="${x.id}"><td><b>${e(x.fullName)}</b><br><small class="muted-s">${e(x.username)} • ${Fmt.time(x.at)}</small></td><td>${e(x.fromOrg)}</td>
+        <td>${x.finMoved ? '<span class="badge s-ok">Đã chuyển</span>' : x.hasFin ? '<span class="badge s-info">Có dữ liệu</span>' : '<span class="muted-s">Chưa dùng / không có</span>'}</td>
+        <td>${x.finMoved ? '' : `<select name="to">${opts}</select>`}</td>
+        <td class="actions">${x.finMoved ? '' : '<button type="button" class="icon-act" data-move title="Chuyển dữ liệu QLCT sang tài khoản mới"><i class="fa-solid fa-right-long"></i></button>'}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted-s">Chưa có tài khoản nào chuyển công tác đến sở này.</p>'}
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Chuyển dữ liệu QLCT chỉ đổi chủ sở hữu ở máy chủ — không ai (kể cả quản trị) xem được nội dung. Tài khoản mới phải chưa có giao dịch Quản lý chi tiêu.</p>
+      <div class="form-actions"><button type="button" class="btn" data-close>Đóng</button></div></form>`, async () => { });
+    dlg.querySelectorAll('[data-move]').forEach(b => { b.onclick = async () => {
+      const tr = b.closest('tr'), to = tr.querySelector('[name="to"]').value; if (!to) return Dlg.alert('Hãy chọn tài khoản mới.');
+      if (!await Dlg.confirm('Gán toàn bộ dữ liệu Quản lý chi tiêu của tài khoản cũ cho tài khoản đã chọn? Việc này không hoàn tác được.')) return;
+      try { await api.req('POST', '/api/admin/transfers/fin', { fromId: +tr.dataset.id, toId: +to }); Utils.toast('Đã chuyển dữ liệu QLCT'); dlg.close(); await loadUsers(); } catch (err) { Dlg.alert(err.message); }
+    }; });
+  });
 
   // Lần 91: xuất Excel tài khoản chưa đăng nhập lần nào — máy chủ cấp ngay mật khẩu tạm mới (10 giờ) cho từng tài khoản rồi trả file
   $('uExport').addEventListener('click', async () => {
@@ -325,6 +364,16 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       const r = await api.req('POST', base + '/reset-password');
       await loadUsers();
       return showSecret('Đã cấp lại mật khẩu', `Mật khẩu tạm mới của <b>${e(u.username)}</b>:`, r.tempPassword, `Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
+    }
+    if (act === 'transfer') {
+      let orgs; try { orgs = (await api.req('GET', '/api/admin/orgs/names')).filter(o => o.id !== u.orgId); } catch (err) { return fail(err); }
+      return openDialog(`<form><h3>Chuyển công tác — ${e(u.fullName || u.username)}</h3><div class="form-grid">
+        <label class="wide">Chuyển đến sở *<select name="orgId" required><option value="">— Chọn sở —</option>${orgs.map(o => `<option value="${o.id}">${e(o.name)}</option>`).join('')}</select></label></div>
+        <p class="hint"><i class="fa-solid fa-circle-info"></i> Tài khoản <b>${e(u.username)}</b> sẽ bị <b>vô hiệu hóa</b> (không xóa): nhiệm vụ và lịch sử vẫn ở sở này. Quản trị viên sở mới tạo tài khoản mới cho người này, rồi bấm <b>Chuyển đến sở này</b> để gán lại dữ liệu Quản lý chi tiêu (nếu có; chỉ đổi chủ sở hữu, không ai xem nội dung).</p>
+        <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn danger">Chuyển công tác</button></div></form>`, async d => {
+        if (!d.orgId) throw new Error('Hãy chọn sở sẽ chuyển đến.');
+        await api.req('POST', base + '/transfer', { orgId: +d.orgId }); dlg.close(); await loadUsers(); Utils.toast('Đã chuyển công tác ' + u.username);
+      });
     }
     if (act === 'logout') {
       if (!await Dlg.confirm(`Đăng xuất "${u.username}" khỏi mọi thiết bị?`)) return;
@@ -479,7 +528,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       <label class="wide">Nguồn nhiệm vụ<select name="task_source">
         <option value="" data-child>Theo đơn vị cấp trên</option>
         <option value="web"${x && x.task_source === 'web' ? ' selected' : ''}>Nhập trên web — người trong phòng tự thêm nhiệm vụ</option>
-        <option value="sheet"${x && x.task_source === 'sheet' ? ' selected' : ''}>Google Sheet — kéo tự động, không thêm được trên web</option></select>
+        ${x && x.task_source === 'sheet' ? '<option value="sheet" selected>Google Sheet — kéo tự động, không thêm được trên web</option>' : ''}</select>
         <small class="muted-s">Đổi nguồn không xóa nhiệm vụ đã có. Phòng dùng Google Sheet: mỗi người một trang tính mang họ tên mình.</small></label>
       <label class="wide">Tên viết tắt (hiện ở thanh bên)<input name="short_name" value="${e(x ? x.short_name : '')}" maxlength="40" placeholder="VD: CHUYỂN ĐỔI SỐ NB">
         <small class="muted-s">Người thuộc nơi này thấy tên này ở góc trên bên trái, trên dòng "${e(oname)}". Để trống thì hiện tên đầy đủ.</small></label></div>

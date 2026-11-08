@@ -19,7 +19,7 @@ function approversFor(r) {
   return x.length ? x : activeBy("role = 'root' AND id <> ?", r.id);
 }
 // root: mọi yêu cầu; quản trị viên phòng: yêu cầu của người trong phòng / đơn vị mình
-const canDecide = (u, r) => { const q = userRow(r.user_id); return !!q && u.id !== q.id && (u.role === 'root' || (u.role === 'admin' && auth.inScope(u, q.department_id)) || approversFor(q).some(a => a.id === u.id)); };
+const canDecide = (u, r) => { const q = userRow(r.user_id); return !!q && u.id !== q.id && (u.role === 'root' || (u.role === 'admin' && auth.inScope(u, q.department_id) && (q.department_id != null || q.org_id === (u.org_id ?? u.orgId))) || approversFor(q).some(a => a.id === u.id)); };
 /** pending | active | expired | rejected | cancelled | revoked */
 const stateOf = (r, now = Date.now()) => r.status === 'approved' ? (r.expires_at > now ? 'active' : 'expired') : r.status;
 const dutyInfo = id => adb.prepare('SELECT d.id, d.code, d.name, d.department_id, p.name AS dept FROM duties d LEFT JOIN departments p ON p.id = d.department_id WHERE d.id = ?').get(id);

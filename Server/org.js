@@ -27,6 +27,7 @@ function migrate() {
     if (!hasCol(db, t, 'org_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN org_id INTEGER`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_${t}_org ON ${t}(org_id)`);
   }
+  mergeProposalTypes();
   repair();
   // Lần 140: mã / tên riêng theo SỞ (bỏ UNIQUE toàn cục viết trong cột; chỉ mục duy nhất theo (sở, mã / tên))
   auth.dropUnique(db, 'fields', 'CREATE UNIQUE INDEX IF NOT EXISTS ux_fields_org_code ON fields(COALESCE(org_id, 0), code)');
@@ -38,7 +39,25 @@ function migrate() {
 function repair() {
   auth.repairOrgIds();   // phía accounts.db (phòng, tài khoản, lĩnh vực, chức vụ)
   const so = defaultOrgId(); if (so == null) return;
-  for (const t of DATA_TABLES) db.prepare(`UPDATE ${t} SET org_id = ? WHERE org_id IS NULL`).run(so);
+  for (const t of DATA_TABLES) if (t !== 'proposal_types') db.prepare(`UPDATE ${t} SET org_id = ? WHERE org_id IS NULL`).run(so);   // loại phiếu: org_id NULL = danh mục chung
+}
+/** Lần 144: loại phiếu là DANH MỤC CHUNG (org_id NULL, root quản tên / mẫu / thứ tự); phần riêng từng sở (lĩnh vực = người nhận phiếu, bật / tắt) ở proposal_type_orgs.
+ *  Gộp các bản nhân theo sở (cùng tên) về một bản; phiếu cũ trỏ về bản gộp. Chạy lại vẫn đúng. */
+function mergeProposalTypes() {
+  db.exec(`CREATE TABLE IF NOT EXISTS proposal_type_orgs (type_id INTEGER NOT NULL, org_id INTEGER NOT NULL, duty_id INTEGER, active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (type_id, org_id))`);
+  const rows = db.prepare('SELECT * FROM proposal_types WHERE org_id IS NOT NULL ORDER BY sort_order, id').all(); if (!rows.length) return;
+  const canon = new Map();   // tên (không phân biệt hoa thường) → id bản gộp
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const k = r.name.toLowerCase(); let c = canon.get(k);
+      if (!c) { const ex = db.prepare('SELECT id FROM proposal_types WHERE org_id IS NULL AND lower(name) = ?').get(k); c = ex ? ex.id : r.id; canon.set(k, c); }
+      db.prepare('INSERT OR REPLACE INTO proposal_type_orgs (type_id, org_id, duty_id, active) VALUES (?, ?, ?, ?)').run(c, r.org_id, r.duty_id, r.active);
+      if (r.id !== c) { db.prepare('UPDATE proposals SET type_id = ? WHERE type_id = ?').run(c, r.id); db.prepare('DELETE FROM proposal_types WHERE id = ?').run(r.id); }
+    }
+    for (const c of new Set(canon.values())) db.prepare('UPDATE proposal_types SET org_id = NULL, active = 1 WHERE id = ?').run(c);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
 /** Các sở (nút cấp 2) theo thứ tự: [{ id, name, short_name }] */
@@ -46,9 +65,7 @@ const list = () => adb.prepare('SELECT id, name, short_name FROM departments WHE
 /** Sở mới: nhân bộ mẫu từ sở nguồn — các loại phiếu đề nghị (chưa gắn lĩnh vực: quản trị sở mới gắn sau). Chưa có phòng, tài khoản, lĩnh vực, danh mục */
 function cloneTemplate(newOrg, fromOrg) {
   const now = Date.now();
-  // Lần 142: chức vụ dùng chung (Trưởng phòng, Chuyên viên…) KHÔNG nhân bản — là một nhóm chung (org_id NULL) dùng lại cho mọi sở
-  for (const t of db.prepare('SELECT * FROM proposal_types WHERE org_id IS ? ORDER BY sort_order, id').all(fromOrg))
-    db.prepare('INSERT INTO proposal_types (name, form, duty_id, sort_order, active, org_id) VALUES (?, ?, NULL, ?, ?, ?)').run(t.name, t.form, t.sort_order, t.active, newOrg);
+  // Lần 142–144: chức vụ và loại phiếu là danh mục CHUNG (org_id NULL) — không nhân bản; sở mới tự gắn người nhận phiếu cho từng loại
 }
 /** Sở chưa có dữ liệu nào (phòng, tài khoản, lĩnh vực, nhiệm vụ…; bộ mẫu chức vụ / loại phiếu không tính) → xóa được. Trả lý do nếu chưa rỗng, '' nếu rỗng */
 function notEmpty(id) {
@@ -59,6 +76,6 @@ function notEmpty(id) {
   for (const t of ['tasks', 'fields', 'units', 'cts', 'packages', 'proposals', 'meeting_rooms', 'meetings']) if (n(db, `SELECT COUNT(*) AS c FROM ${t} WHERE org_id = ?`)) return 'còn dữ liệu (' + t + ')';
   return '';
 }
-function dropTemplate(id) { adb.prepare('DELETE FROM positions WHERE org_id = ?').run(id); db.prepare('DELETE FROM proposal_types WHERE org_id = ?').run(id); }
+function dropTemplate(id) { adb.prepare('DELETE FROM positions WHERE org_id = ?').run(id); db.prepare('DELETE FROM proposal_type_orgs WHERE org_id = ?').run(id); }
 
 module.exports = { DATA_TABLES, of, only, ok, mine, migrate, repair, defaultOrgId, list, cloneTemplate, notEmpty, dropTemplate };

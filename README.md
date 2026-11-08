@@ -1,6 +1,9 @@
-# QLCV — Quản lý công việc
+# Project-91 — QLCV & QLCT
 
-Web quản lý công việc của Sở Khoa học và Công nghệ: nhiệm vụ, chứng thư số, gói thầu, tin nhắn.
+**Project-91** là mã nội bộ của dự án, gồm hai chức năng lớn:
+
+- **QLCV — Quản lý công việc:** nhiệm vụ, chứng thư số, gói thầu, phiếu đề nghị, lịch họp, tin nhắn. Dùng cho nhiều sở của tỉnh (cây tổ chức 4 cấp: UBND tỉnh → sở → phòng / đơn vị → phòng; dữ liệu cô lập theo sở, root xem toàn bộ).
+- **QLCT — Quản lý chi tiêu cá nhân:** chức năng ẩn, mỗi người chỉ xem dữ liệu của chính mình (kể cả root không xem được).
 
 - `Web/`: giao diện web
 - `Server/`: máy chủ Node.js + SQLite (`cd Server && npm start`)
