@@ -89,9 +89,9 @@ window.PageInit = api => {
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
     const isSo = u => u.role === 'unit_lead' || (!u.departmentId && !!(posOf(u) || {}).at_so); // Giám đốc Trung tâm thuộc phòng Trung tâm → nhóm phòng
     // Quản trị hệ thống (root) là nhóm riêng trên cùng; quản trị viên phòng là cán bộ → nằm trong nhóm phòng của mình
-    const groupOf = u => u.role === 'root' ? 'admin' : isSo(u) ? 'so' : u.departmentId || 'none';
+    const groupOf = u => u.role === 'root' ? 'admin' : u.finOnly ? 'fin' : isSo(u) ? 'so' : u.departmentId || 'none';
     const groups = [{ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }, { key: 'so', name: CONFIG.ORG_NAME, icon: 'fa-landmark' },
-      ...S.departments.map(d => ({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0 })), { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
+      ...S.departments.map(d => ({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0 })), { key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' }, { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
       .map(g => ({ ...g, users: list.filter(u => groupOf(u) === g.key)
         .sort((a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi')) }))
       .filter(g => g.users.length);
@@ -102,8 +102,8 @@ window.PageInit = api => {
       + (open(g) ? g.users.map(u => `<tr data-id="${u.id}">
       <td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
-      <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
-      <td>${roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
+      <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' || u.finOnly ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
+      <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role)}</td><td>${dutyChips(u.duties)}</td>
       <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : '<span class="badge s-bad">Vô hiệu hóa</span>'}
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
@@ -149,6 +149,16 @@ window.PageInit = api => {
       role.addEventListener('change', syncSo); syncSo();
     }
     if (dep && !so && !dep.value && dep.options.length) dep.selectedIndex = 0; // quản trị viên phòng: không có ô cấp Sở
+    // Lần 135: tick "Chỉ dùng Quản lý chi tiêu" → ẩn + khóa các ô của Quản lý công việc (phone, chức vụ, phòng, quyền, lĩnh vực): ô khóa không gửi lên máy chủ
+    const fin = f && f.querySelector('[name="finOnly"]');
+    if (fin) {
+      const sel = '[name="phone"],[name="department"],[name="position"],[name="department_id"],[name="role"]';
+      const work = [...f.querySelectorAll(sel)].map(x => x.closest('label')).concat([...f.querySelectorAll('.user-duties')]);
+      const ctl = [...f.querySelectorAll(sel + ',[name="duty"]')];
+      ctl.forEach(c => { c.dataset.was = c.disabled ? '1' : ''; });
+      const sync = () => { work.forEach(w => { w.hidden = fin.checked; }); ctl.forEach(c => { c.disabled = fin.checked || !!c.dataset.was; }); };
+      fin.addEventListener('change', sync); sync();
+    }
     // Quyền theo nơi công tác: phòng của đơn vị trực thuộc → "Lãnh đạo phòng sự nghiệp", nơi khác → "Lãnh đạo phòng / đơn vị" (quyền đang chọn vẫn giữ; máy chủ báo lỗi nếu không hợp)
     if (dep && role && !role.disabled) {
       const sync = () => {
@@ -182,8 +192,11 @@ window.PageInit = api => {
     const mine = new Set(u ? u.duties.map(d => d.id) : []);
     const duties = S.duties.length ? S.duties.map(d => `<label class="chk" title="${e(d.description)}" data-dept="${d.shared ? '' : d.department_id}"><input type="checkbox" name="duty" value="${d.id}"${mine.has(d.id) ? ' checked' : ''}>
       <b>${e(d.code)}</b> ${e(d.name)}${d.shared ? ' <small class="badge s-ok">Sở</small>' : ''}</label>`).join('') : '<span class="muted-s">Chưa có lĩnh vực nào — thêm ở tab "Lĩnh vực".</span>';
+    // Lần 135: chỉ root; tài khoản chỉ dùng Quản lý chi tiêu (không phòng / chức vụ / quyền / lĩnh vực). Sửa tài khoản đang chỉ-QLCT: bỏ tick = cấp quyền dùng QLCV (chọn phòng, chức vụ, quyền ngay sau đó)
+    const finBox = isRoot() && (!u || u.finOnly) ? `<label class="chk wide fin-pick"><input type="checkbox" name="finOnly" value="1"${u && u.finOnly ? ' checked' : ''}> <b>Chỉ dùng Quản lý chi tiêu</b>
+      <small class="muted-s">${u ? '(bỏ tick để cấp thêm quyền dùng Quản lý công việc)' : '(không vào được Quản lý công việc)'}</small></label>` : '';
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
-      <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
+      ${finBox}<label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
       ${PROFILE_FORM.map(([k, l]) => k === 'position' ? (u && u.role === 'root' ? `<label>${l}<select disabled><option>${e(u.position)}</option></select></label>`
         : `<label>${l}<select name="position">${Utils.positionOptions(u ? u.position : '', S.positions)}</select></label>`)
         : `<label>${l}<input name="${k}" value="${e(u ? u[k] : '')}"${k === 'email' ? ' type="email"' : ''}></label>`).join('')}
@@ -200,7 +213,7 @@ window.PageInit = api => {
   $('uAdd').addEventListener('click', () => openDialog(userForm(null), async d => {
     const r = await api.req('POST', '/api/admin/users', d);
     await loadUsers();
-    showSecret('Đã tạo tài khoản', `Tài khoản <b>${e(r.user.username)}</b> (${e(ROLE_NAMES[r.user.role])}). Mật khẩu tạm:`, r.tempPassword,
+    showSecret('Đã tạo tài khoản', `Tài khoản <b>${e(r.user.username)}</b> (${r.user.finOnly ? 'chỉ dùng Quản lý chi tiêu' : e(ROLE_NAMES[r.user.role])}). Mật khẩu tạm:`, r.tempPassword,
       `Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
   }));
 
@@ -226,6 +239,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   const userAct = async (act, u) => {
     const base = '/api/admin/users/' + u.id;
     if (act === 'edit') return openDialog(userForm(u), async d => {
+      if (u.finOnly) d.finOnly = !!d.finOnly; // ô tick chỉ có ở tài khoản đang chỉ-QLCT; bỏ tick = cấp quyền QLCV
       await api.req('PATCH', base, d); dlg.close(); await loadUsers(); Utils.toast('Đã lưu tài khoản ' + u.username);
       if (u.id === meId()) Account.refresh(); // tự đổi phòng của mình → thanh bên đổi theo
     });

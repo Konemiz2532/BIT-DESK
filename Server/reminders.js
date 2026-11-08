@@ -37,7 +37,7 @@ const dueText = d => d.late ? (d.days > 0 ? `Quá hạn ${d.days} ngày` : `Quá
 
 /** Gom nội dung nhắc của mọi người. Trả về Map(userId → text) */
 function buildDigest(now = new Date()) {
-  const users = adb.prepare('SELECT id, full_name, username, role, department_id FROM users WHERE active = 1').all();
+  const users = adb.prepare('SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND fin_only = 0').all();
   const byId = new Map(users.map(u => [u.id, u])), byKey = new Map(users.filter(u => u.full_name).map(u => [sheet.nameKey(u.full_name), u]));
   const leadsOf = new Map(); // phòng → lãnh đạo trực tiếp
   for (const u of users) if (auth.DEPT_LEADS.includes(u.role) && u.department_id) (leadsOf.get(u.department_id) || leadsOf.set(u.department_id, []).get(u.department_id)).push(u);

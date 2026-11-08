@@ -260,8 +260,10 @@
       <section class="fx-panel wide"><h3>Giao diện</h3><p class="mut" style="font-size:12.5px;margin-bottom:10px">Chỉ áp dụng cho trình duyệt / thiết bị này. “Theo máy” tự đổi sáng / tối theo cài đặt của máy.</p>
         <div class="theme-pick" role="radiogroup" aria-label="Chế độ màu">${[['light', 'sun', 'Sáng'], ['dark', 'moon', 'Tối'], ['auto', 'circle-half-stroke', 'Theo máy']].map(([k, ic, n]) => `<button type="button" role="radio" aria-checked="${Theme.get() === k}" data-theme-set="${k}"><i class="fa-solid fa-${ic}" aria-hidden="true"></i>${n}</button>`).join('')}</div></section>
       <section class="fx-panel wide fx-danger"><h3>Xóa dữ liệu của tôi</h3><p>Xóa vĩnh viễn toàn bộ tài khoản, mục chi, nguồn thu và giao dịch của bạn trong Quản lý chi tiêu. Không khôi phục được.
-        Muốn tắt hẳn chức năng: vào Cài đặt của Quản lý công việc → Cá nhân hóa.</p><button type="button" class="fx-btn danger" data-act="wipe"><i class="fa-solid fa-trash-can"></i> Xóa toàn bộ dữ liệu</button></section>
-      <a class="fx-panel wide m-only fx-backrow" href="index.html"><i class="fa-solid fa-arrow-left"></i><span><b>Về Quản lý công việc</b><small>${esc($('fxName').textContent)} · dữ liệu chi tiêu chỉ mình bạn xem được</small></span></a>
+        ${S.finOnly ? '' : 'Muốn tắt hẳn chức năng: vào Cài đặt của Quản lý công việc → Cá nhân hóa.'}</p><button type="button" class="fx-btn danger" data-act="wipe"><i class="fa-solid fa-trash-can"></i> Xóa toàn bộ dữ liệu</button></section>
+      ${S.finOnly ? `<a class="fx-panel wide fx-backrow" href="change-password.html?next=chitieu.html"><i class="fa-solid fa-key"></i><span><b>Đổi mật khẩu</b><small>${esc($('fxName').textContent)}</small></span></a>
+        <a class="fx-panel wide fx-backrow" href="#" data-logout><i class="fa-solid fa-right-from-bracket"></i><span><b>Đăng xuất</b><small>Thoát khỏi Quản lý chi tiêu trên thiết bị này</small></span></a>`
+      : `<a class="fx-panel wide m-only fx-backrow" href="index.html"><i class="fa-solid fa-arrow-left"></i><span><b>Về Quản lý công việc</b><small>${esc($('fxName').textContent)} · dữ liệu chi tiêu chỉ mình bạn xem được</small></span></a>`}
     </div>`;
   };
 
@@ -758,8 +760,20 @@
 
   // ===== Khởi động =====
   const d0 = new Date(); $('fxDate').textContent = `${WD[d0.getDay()]}, ${two(d0.getDate())} tháng ${d0.getMonth() + 1}, ${d0.getFullYear()}`;
-  req('GET', '/api/auth/me').then(r => { const u = r.user || {}; $('fxName').textContent = u.fullName || u.username || ''; $('fxAv').textContent = (u.fullName || u.username || '?').trim().split(/\s+/).pop().charAt(0).toUpperCase(); }).catch(() => {});
-  (async () => { try { view.innerHTML = skel(location.hash.slice(1)); D = await sum(); await render(); } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; } })();
+  const meP = req('GET', '/api/auth/me').then(r => {
+    const u = r.user || {}; $('fxName').textContent = u.fullName || u.username || ''; $('fxAv').textContent = (u.fullName || u.username || '?').trim().split(/\s+/).pop().charAt(0).toUpperCase();
+    // Lần 135: tài khoản CHỈ dùng QLCT không có Quản lý công việc → bỏ các nút "Về Quản lý công việc", thay bằng Đăng xuất (đổi mật khẩu nằm ở Cài đặt)
+    if (u.finOnly) {
+      S.finOnly = true;
+      const b = document.querySelector('.fx-back'); if (b) { b.href = '#'; b.setAttribute('data-logout', ''); b.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i> Đăng xuất'; }
+      const g = document.querySelector('.fx-gact.qlcv'); if (g) { g.href = '#'; g.setAttribute('data-logout', ''); g.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i><span>Đăng xuất</span>'; }
+    }
+  }).catch(() => {});
+  document.addEventListener('click', async ev => { // Đăng xuất (chỉ tài khoản chỉ dùng QLCT có nút này)
+    if (!ev.target.closest('[data-logout]')) return; ev.preventDefault();
+    try { await req('POST', '/api/auth/logout', {}); } catch { } location.replace('login.html?out=1');
+  });
+  (async () => { try { view.innerHTML = skel(location.hash.slice(1)); await meP; D = await sum(); await render(); } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; } })();
 })();
 
 /** Rà soát UI/UX (Lần 114): biểu tượng Font Awesome chỉ để trang trí → ẩn khỏi trình đọc màn hình (nút chỉ có biểu tượng đã có aria-label / title);

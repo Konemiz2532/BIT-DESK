@@ -90,7 +90,7 @@ function cleanMeeting(d, cur) {
   if (v.end <= v.start) throw fail('Giờ kết thúc phải sau giờ bắt đầu');
   v.chair_id = +g('chair_id') || null;
   // Lần 89: chủ trì chỉ là lãnh đạo Sở / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
-  if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'")
+  if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0")
     : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role IN (${CHAIR_ROLES.map(() => '?').join(',')})`)).get(v.chair_id, ...(cur && cur.chair_id === v.chair_id ? [] : CHAIR_ROLES)))
     throw fail('Hãy chọn người chủ trì (lãnh đạo Sở hoặc lãnh đạo phòng / đơn vị)');
   v.location_kind = g('location_kind') || 'room';
@@ -103,7 +103,7 @@ function cleanMeeting(d, cur) {
   v.guests = clean(g('guests'), 2000); v.content = clean(g('content'), 5000);
   v.people = Math.max(0, Math.min(5000, Math.round(+g('people') || 0)));
   const people = 'people_ids' in d ? [...new Set((Array.isArray(d.people_ids) ? d.people_ids : []).map(Number).filter(Number.isInteger))]
-    .filter(id => adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root'").get(id)) : null; // bỏ tài khoản quản trị hệ thống (quản trị viên phòng là cán bộ: vẫn dự họp)
+    .filter(id => adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0").get(id)) : null; // bỏ tài khoản quản trị hệ thống (quản trị viên phòng là cán bộ: vẫn dự họp)
   // trùng phòng: cùng phòng, cùng ngày, khung giờ giao nhau (cuộc họp chưa hủy)
   if (v.location_kind === 'room') {
     const c = db.prepare("SELECT * FROM meetings WHERE status = 'active' AND location_kind = 'room' AND room_id = ? AND day = ? AND start < ? AND ? < end AND id <> ?")
@@ -170,7 +170,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   // ===== Cuộc họp =====
   if (p === '/api/meetings/meta' && m === 'GET') { // phòng họp, danh sách người (chủ trì, thành phần) theo phòng
     const deps = new Map(auth.deptTree().map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
-    const users = adb.prepare("SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root'").all() // quản trị hệ thống không chủ trì / dự họp
+    const users = adb.prepare("SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0").all() // quản trị hệ thống không chủ trì / dự họp
       .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo Sở',
         order: x.department_id ? ((deps.get(x.department_id) || {}).order ?? 999) : -1 }))
       .sort((a, b) => a.order - b.order || (RANK[a.role] ?? 5) - (RANK[b.role] ?? 5) || a.name.localeCompare(b.name, 'vi'));

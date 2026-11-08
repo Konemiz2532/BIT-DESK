@@ -80,7 +80,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
   if (p === '/api/admin/users/export-new' && m === 'POST') {
     const EXPORT_HOURS = 10, list = adb.prepare("SELECT * FROM users WHERE active = 1 AND last_login_at IS NULL AND role <> 'root' AND id <> ?").all(me.id).filter(manages);
     if (!list.length) return ok(400, { error: 'Không có tài khoản nào chưa đăng nhập (trong phạm vi quản trị của bạn).' });
-    const order = new Map(auth.deptTree().map((d, i) => [d.id, i])), dep = u => u.department_id ? auth.deptLabel(u.department_id) : 'Lãnh đạo Sở';
+    const order = new Map(auth.deptTree().map((d, i) => [d.id, i])), dep = u => u.fin_only ? 'Chỉ dùng QLCT' : u.department_id ? auth.deptLabel(u.department_id) : 'Lãnh đạo Sở';
     list.sort((a, b) => (a.department_id ? order.get(a.department_id) ?? 1e6 : -1) - (b.department_id ? order.get(b.department_id) ?? 1e6 : -1) || (a.full_name || a.username).localeCompare(b.full_name || b.username, 'vi'));
     const t = Date.now(), until = t + EXPORT_HOURS * 3600e3, rows = [];
     const upd = adb.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = ?, temp_password_until = ?, updated_at = ? WHERE id = ?');
@@ -101,6 +101,18 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
   if (p === '/api/admin/users' && m === 'POST') {
     const d = await readBody(req), username = String(d.username || '').trim();
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) return ok(400, { error: 'Tên đăng nhập 3–40 ký tự, chỉ gồm chữ không dấu, số, dấu . _ -' });
+    if (d.finOnly) { // Lần 135: tài khoản CHỈ dùng Quản lý chi tiêu — chỉ root tạo; không phòng, không chức vụ, không lĩnh vực; tạo là cấp luôn quyền QLCT (không chờ duyệt)
+      if (!root) return ok(403, ROOT_ONLY);
+      if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
+      const r = auth.profileFields({ fullName: d.fullName || username, ...['email'].reduce((o, k) => (k in d ? { ...o, [k]: d[k] } : o), {}) });
+      if (r.error) return ok(400, { error: r.error });
+      const pw = auth.genPassword(), t = Date.now(), s = { email: null, ...r.set };
+      const id = adb.prepare(`INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, fin_only, created_at, updated_at)
+        VALUES (?,?,?,?, 'specialist', 1, ?, 1, ?, ?)`).run(username, s.email, s.full_name, await auth.hashPassword(pw), t, t, t).lastInsertRowid;
+      try { require('./finance').setAccess(id, 'active', { requested_at: t, decided_at: t, decided_by: me.id }); } catch { }
+      A('user_create', `${username} (chỉ dùng QLCT)`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (chỉ dùng Quản lý chi tiêu)`);
+      return ok(201, { user: row(getUser(id)), tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
+    }
     if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
     if (deptOf(d) === false) return ok(400, { error: 'Phòng không hợp lệ' });
@@ -149,6 +161,11 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
         set.role = d.role; changes.push(`quyền ${u.role} → ${d.role}`);
       } else if (u.role === 'admin' && 'department_id' in set) { // quản trị viên chuyển phòng: phòng mới chưa có quản trị viên, không để trống
         const rr = roleRule('admin', set.department_id, u.id); if (rr) return ok(400, { error: rr });
+      }
+      if ('finOnly' in d && !!d.finOnly !== !!u.fin_only) { // Lần 135: chỉ root; chỉ BỎ cờ (cấp quyền QLCV trên chính tài khoản này). Muốn đặt cờ phải tạo tài khoản mới
+        if (!root) return ok(403, ROOT_ONLY);
+        if (d.finOnly) return ok(400, { error: 'Chỉ đặt "Chỉ dùng QLCT" khi tạo tài khoản. Tài khoản đã có QLCV không chuyển ngược được.' });
+        set.fin_only = 0; changes.push('cấp quyền dùng QLCV (bỏ "Chỉ dùng QLCT")');
       }
       if ('active' in d && !!d.active !== !!u.active) {
         if (!d.active && u.id === me.id) return ok(400, { error: 'Không thể tự vô hiệu hóa tài khoản đang dùng' });

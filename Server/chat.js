@@ -78,7 +78,7 @@ const approval = (userId, refId, text) => post(sysChat('approval', userId), null
 /** Danh bạ: tài khoản đang hoạt động (ảnh đại diện tải riêng qua /api/chat/avatar/:id) */
 function people() {
   const deps = new Map(adb.prepare('SELECT id, name, short_name FROM departments').all().map(d => [d.id, d.short_name || d.name]));
-  return adb.prepare('SELECT id, username, full_name, role, department_id, position, active, updated_at, avatar IS NOT NULL AND avatar <> \'\' AS has_av FROM users ORDER BY full_name').all()
+  return adb.prepare('SELECT id, username, full_name, role, department_id, position, active, updated_at, avatar IS NOT NULL AND avatar <> \'\' AS has_av FROM users WHERE fin_only = 0 ORDER BY full_name').all()   // fin_only (Lần 135): tài khoản chỉ dùng QLCT không nằm trong danh bạ
     .map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username, role: x.role, dept: deps.get(x.department_id) || '', position: x.position || '',
       active: !!x.active, avatar: x.has_av ? `/api/chat/avatar/${x.id}?v=${x.updated_at || 0}` : '' }));
 }
@@ -157,7 +157,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
 
   // Tạo nhóm
   if (p === '/api/chat/groups' && m === 'POST') {
-    const d = await readBody(req), title = txt(d.title, 100), act = new Set(adb.prepare('SELECT id FROM users WHERE active = 1').all().map(x => x.id));
+    const d = await readBody(req), title = txt(d.title, 100), act = new Set(adb.prepare('SELECT id FROM users WHERE active = 1 AND fin_only = 0').all().map(x => x.id));
     const ids = [...new Set((Array.isArray(d.members) ? d.members : []).map(Number))].filter(x => x !== u.id && act.has(x));
     if (!title) return ok(400, { error: 'Hãy đặt tên nhóm' });
     if (!ids.length) return ok(400, { error: 'Hãy chọn ít nhất một thành viên' });

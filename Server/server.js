@@ -121,7 +121,7 @@ const userNames = () => new Map(auth.adb.prepare('SELECT id, full_name, username
  *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo Sở, admin: bất kỳ ai */
 function assignees(u) {
   const sub = leadSub(u), deps = new Map(auth.deptTree().map(d => [d.id, d]));
-  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' ORDER BY full_name").all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
+  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0 ORDER BY full_name").all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
     .filter(x => (deps.get(x.department_id) || { tasks_from: 'web' }).tasks_from === 'web' && (x.id === u.id || seesAllTasks(u) || sub.includes(x.department_id)))
     .map(x => ({ id: x.id, name: x.full_name || x.username, departmentId: x.department_id || null, departmentName: x.department_id ? (deps.get(x.department_id) || {}).label || '' : '' }));
 }
@@ -596,6 +596,8 @@ const PAGE_DIR = { '/chitieu.html': 'QLCT' }; // trang không nằm trong Web/in
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+const FIN_ONLY_PAGES = ['/chitieu.html', '/change-password.html'];   // Lần 135: tài khoản chỉ dùng QLCT chỉ mở được các trang HTML này (trang khác → về Quản lý chi tiêu); file js / css / asset vẫn tải được (không chứa dữ liệu)
+const FIN_ONLY_DENY = { code: 'FIN_ONLY', error: 'Tài khoản này chỉ dùng Quản lý chi tiêu.' };
 const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó
 const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
@@ -614,6 +616,7 @@ function serveStatic(req, res, p) {
   if (!isPublic(rel)) {
     if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan
     if (user.mustChange && !MUST_CHANGE_OK.includes(rel)) return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
+    if (user.finOnly && page && !FIN_ONLY_PAGES.includes(rel)) return redirect(res, '/chitieu.html');
     if (ADMIN_PAGES.includes(rel) && !isAdmin(user)) return redirect(res, '/');
     if (ROOT_PAGES.includes(rel) && !isRoot(user)) return redirect(res, '/');
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
@@ -693,6 +696,7 @@ http.createServer(async (req, res) => {
     if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
     req.user = user; push.seen(user.sid); // thiết bị đang mở app → không đẩy thông báo tới nó (push.js)
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
+    if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
     if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)

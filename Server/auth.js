@@ -13,6 +13,8 @@ const colsOf = t => adb.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name
 for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['users', 'position', "TEXT NOT NULL DEFAULT ''"], ['users', 'department', "TEXT NOT NULL DEFAULT ''"],
   ['users', 'avatar', 'TEXT'], ['users', 'cover', 'TEXT'], ['users', 'admin_key_hash', 'TEXT'], ['users', 'admin_key_at', 'INTEGER'], ['users', 'admin_key_by', 'TEXT'], ['users', 'admin_key_used_at', 'INTEGER'],
   ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER'],
+  // Lần 135: tài khoản CHỈ dùng Quản lý chi tiêu (1 = bị chặn khỏi mọi trang / API của QLCV; chỉ root tạo, bỏ cờ này là cấp quyền QLCV trên chính tài khoản đó)
+  ['users', 'fin_only', 'INTEGER NOT NULL DEFAULT 0'],
   // Xác thực 2 lớp (Lần 71): khóa TOTP đã mã hóa, mã dự phòng, hạng phiên. Phiên admin cũ (chưa có hạng) bị sessionUser bỏ → phải đăng nhập lại qua bước 2
   ['users', 'totp_secret', 'TEXT'], ['users', 'totp_at', 'INTEGER'], ['users', 'totp_last', 'INTEGER'], ['users', 'totp_backup', 'TEXT'],
   ['sessions', 'tier', "TEXT NOT NULL DEFAULT 'pw'"], ['audit_log', 'tier', 'TEXT'],
@@ -297,7 +299,7 @@ const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WH
 const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
-  passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret });
+  passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret, finOnly: !!u.fin_only });
 
 /** Lĩnh vực chỉ được XEM (ngoài lĩnh vực phụ trách): lãnh đạo phòng → mọi lĩnh vực thuộc phòng mình (phòng là đơn vị trực thuộc: cả các phòng con); lãnh đạo đơn vị → mọi lĩnh vực;
  *  quyền xem tạm thời đã được duyệt và còn hạn (bảng duty_requests). [{ id, code, name, via: 'lead' | 'grant', until }] */

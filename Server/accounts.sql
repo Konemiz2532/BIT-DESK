@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at           INTEGER NOT NULL,
   updated_at           INTEGER NOT NULL
 );
--- Các cột thêm sau (auth.js tự ALTER TABLE cho CSDL cũ): phone, position (chức vụ), department (phòng/đơn vị),
+-- Các cột thêm sau (auth.js tự ALTER TABLE cho CSDL cũ): fin_only (Lần 135: 1 = tài khoản CHỈ dùng Quản lý chi tiêu, chặn khỏi mọi trang / API QLCV — chỉ root tạo), phone, position (chức vụ), department (phòng/đơn vị),
 -- avatar (ảnh đại diện dạng data:image/...;base64, đã thu nhỏ ở trình duyệt),
 -- admin_key_hash (SHA-256 của admin_key — khóa ngẫu nhiên quản trị viên cấp cho từng tài khoản để xem/sửa mật khẩu thiết bị, xuất biên bản),
 -- admin_key_at, admin_key_by (ai cấp), admin_key_used_at. Bảng sessions có thêm unlock_until: phiên đã nhập đúng admin_key đến thời điểm này.

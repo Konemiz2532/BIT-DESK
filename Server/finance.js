@@ -95,7 +95,7 @@ const DEF_SOURCES = [['Lương', 'briefcase'], ['Thưởng', 'gift'], ['Freelanc
 const isRoot = u => !!u && u.role === 'root';
 const accessOf = uid => fdb.prepare('SELECT * FROM fin_access WHERE user_id = ?').get(uid) || null;
 /** Người u có được dùng chức năng không (root: luôn được) */
-const allowed = u => !!u && (isRoot(u) || (accessOf(u.id) || {}).status === 'active');
+const allowed = u => !!u && (isRoot(u) || u.finOnly || (accessOf(u.id) || {}).status === 'active'); // finOnly (Lần 135): tài khoản root tạo riêng cho QLCT — luôn dùng được
 const hasData = uid => !!fdb.prepare('SELECT 1 FROM fin_accounts WHERE user_id = ? UNION SELECT 1 FROM fin_tx WHERE user_id = ? LIMIT 1').get(uid, uid);
 const setAccess = (uid, status, extra = {}) => {
   const now = Date.now(), cur = accessOf(uid);
@@ -110,7 +110,7 @@ const userRow = id => adb.prepare('SELECT id, username, full_name, role, departm
 const nameOf = r => r ? r.full_name || r.username : '?';
 /** Trạng thái quyền của chính người u (trang Cài đặt → Cá nhân hóa) */
 function stateFor(u) {
-  const a = accessOf(u.id), st = isRoot(u) ? 'active' : a ? a.status : 'none';
+  const a = accessOf(u.id), st = isRoot(u) || u.finOnly ? 'active' : a ? a.status : 'none';
   const retryAt = st === 'rejected' && a.decided_at ? a.decided_at + REJECT_WAIT : 0;
   return { status: st, root: isRoot(u), requestedAt: a ? a.requested_at : null, decidedAt: a ? a.decided_at : null, retryAt: retryAt > Date.now() ? retryAt : 0, hasData: hasData(u.id) };
 }
@@ -236,8 +236,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     const out = stateFor(u);
     if (isRoot(u)) { // root: danh sách người dùng + trạng thái quyền (KHÔNG có số liệu chi tiêu)
       const acc = new Map(fdb.prepare('SELECT * FROM fin_access').all().map(a => [a.user_id, a]));
-      out.users = adb.prepare("SELECT id, username, full_name, role, department_id FROM users WHERE active = 1 AND role <> 'root' ORDER BY full_name").all().map(r => {
-        const a = acc.get(r.id); return { id: r.id, name: nameOf(r), username: r.username, dept: r.department_id ? auth.deptLabel(r.department_id) : 'Lãnh đạo Sở',
+      out.users = adb.prepare("SELECT id, username, full_name, role, department_id, fin_only FROM users WHERE active = 1 AND role <> 'root' ORDER BY full_name").all().map(r => {
+        const a = acc.get(r.id); return { id: r.id, name: nameOf(r), username: r.username, dept: r.fin_only ? 'Chỉ dùng QLCT' : r.department_id ? auth.deptLabel(r.department_id) : 'Lãnh đạo Sở',
           status: a ? a.status : 'none', requestedAt: a ? a.requested_at : null, decidedAt: a ? a.decided_at : null };
       });
     }
@@ -473,4 +473,4 @@ async function handle(req, res, p, u, { readBody, send }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, allowed, stateFor, FILE, COLORS, ICONS };
+module.exports = { handle, allowed, stateFor, setAccess, FILE, COLORS, ICONS };

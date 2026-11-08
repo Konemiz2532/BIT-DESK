@@ -1706,3 +1706,8 @@ td.empty .es { padding: 18px 8px; } .nm-empty .es, .chat-list .es { padding: 22p
 }
 /* Khung chờ (Lần 127): hộp chat nhỏ đang tải */
 .cbox-sk { padding: 6px 4px; flex: 1; overflow: hidden; }
+
+/* Lần 135: ô tick "Chỉ dùng Quản lý chi tiêu" ở form tài khoản (nằm một hàng, ô công việc bị ẩn thật khi tick) */
+.form-grid label.fin-pick { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--t-2c3e50); padding: 2px 0 6px; cursor: pointer; }
+.fin-pick input { width: 16px; height: 16px; accent-color: var(--b-2563eb); }
+.form-grid [hidden] { display: none !important; }
