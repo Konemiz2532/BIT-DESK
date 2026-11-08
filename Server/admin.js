@@ -56,7 +56,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
 
   // ===== Tài khoản =====
   /** department_id trong dữ liệu gửi lên: null = chưa thuộc phòng, false = không hợp lệ */
-  const deptOf = d => { const v = d.department_id; if (v === '' || v == null) return null; return adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(+v) ? +v : false; };
+  const deptOf = d => { const v = d.department_id; if (v === '' || v == null) return null; return auth.isDept(v) ? +v : false; };
   /** Quyền hợp với nơi công tác: lãnh đạo phòng sự nghiệp (sub_lead) chỉ ở phòng của đơn vị trực thuộc; lãnh đạo phòng / đơn vị (dept_lead) không ở đó. Trả lỗi hoặc '' */
   const roleMismatch = (role, dep) => {
     const child = !!auth.deptParentId(dep);
@@ -255,7 +255,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
       return ok(400, { error: `Không đổi được mã "${cur.code}": hệ thống dùng mã này cho chức năng chứng thư số (CTS_DUTY trong config-server.js).` });
     // Thuộc phòng nào; để trống (NULL) = thuộc Sở: dùng chung, phòng nào cũng thấy và chọn được
     v.department_id = 'department_id' in d ? (d.department_id === '' || d.department_id == null ? null : +d.department_id) : cur ? cur.department_id : null;
-    if (v.department_id != null && !adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(v.department_id)) return ok(400, { error: 'Phòng không hợp lệ' });
+    if (v.department_id != null && !auth.isDept(v.department_id)) return ok(400, { error: 'Phòng không hợp lệ' });
     if (!root && !inSc(v.department_id)) return ok(400, { error: 'Lĩnh vực phải thuộc phòng / đơn vị trong phạm vi quản trị của bạn (lĩnh vực cấp Sở: chỉ quản trị hệ thống).' });
     // Danh mục nhiệm vụ của lĩnh vực (tick thêm / bớt): chỉ đổi liên kết của lĩnh vực này, danh mục và liên kết với lĩnh vực khác giữ nguyên
     let fieldIds = null;
@@ -287,14 +287,14 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
   if (p === '/api/admin/departments' && m === 'GET') {
     const cnt = (sql) => new Map(adb.prepare(sql).all().map(r => [r.k, r.c]));
     const nd = cnt('SELECT department_id AS k, COUNT(*) AS c FROM duties GROUP BY department_id'), nu = cnt('SELECT department_id AS k, COUNT(*) AS c FROM users GROUP BY department_id');
-    const nc = cnt('SELECT parent_id AS k, COUNT(*) AS c FROM departments WHERE parent_id IS NOT NULL GROUP BY parent_id');
+    const nc = cnt('SELECT parent_id AS k, COUNT(*) AS c FROM departments WHERE level = 4 GROUP BY parent_id');
     return ok(200, auth.deptTree().filter(d => root || inSc(d.id)).map(d => ({ ...d, duties: nd.get(d.id) || 0, users: nu.get(d.id) || 0, children: nc.get(d.id) || 0,
       editable: root || d.id !== myDep })));
   }
   const pm = p.match(/^\/api\/admin\/departments(?:\/(\d+))?$/);
   if (pm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
     const id = pm[1] && +pm[1], cur = id ? adb.prepare('SELECT * FROM departments WHERE id = ?').get(id) : null;
-    if (id ? !cur || !(root || inSc(cur.id)) : m !== 'POST') return ok(404, { error: 'Không tìm thấy phòng' });
+    if (id ? !cur || cur.level < 3 || !(root || inSc(cur.id)) : m !== 'POST') return ok(404, { error: 'Không tìm thấy phòng' });
     // Quản trị viên phòng: chỉ thêm / sửa / xóa phòng con của đơn vị mình (không sửa chính phòng / đơn vị của mình — việc của root)
     if (!root && cur && cur.id === myDep) return ok(403, { error: 'Phòng / đơn vị của bạn chỉ quản trị hệ thống (root) sửa được. Bạn quản lý được các phòng con.' });
     if (!root && !cur && (adb.prepare('SELECT kind, parent_id FROM departments WHERE id = ?').get(myDep) || {}).kind !== 'donvi')
@@ -320,11 +320,13 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     if (!name) return ok(400, { error: 'Tên phòng không được để trống' });
     // Loại: phòng / văn phòng ('phong') hoặc đơn vị trực thuộc ('donvi'). Cấp cha: trống = trực thuộc Sở; chỉ đơn vị trực thuộc Sở mới có phòng con (cây 2 cấp)
     const kind = 'kind' in body ? (body.kind === 'donvi' ? 'donvi' : 'phong') : cur ? cur.kind : 'phong';
-    const parent = 'parent_id' in body ? (body.parent_id === '' || body.parent_id == null ? null : +body.parent_id) : cur ? cur.parent_id ?? null : null;
+    // Lần 136: phòng thuộc thẳng sở có cha THẬT là nút sở (cha trống từ giao diện / mã cũ = nút sở)
+    const SO = (auth.defaultOrg() || {}).id;
+    const parent = 'parent_id' in body ? (body.parent_id === '' || body.parent_id == null ? SO : +body.parent_id) : cur ? cur.parent_id ?? SO : SO;
     const children = cur ? adb.prepare('SELECT COUNT(*) AS c FROM departments WHERE parent_id = ?').get(id).c : 0;
-    if (parent != null) {
+    if (parent !== SO) {
       const pr = adb.prepare('SELECT * FROM departments WHERE id = ?').get(parent);
-      if (!pr || pr.id === id || pr.parent_id != null || pr.kind !== 'donvi') return ok(400, { error: 'Chỉ chọn được đơn vị trực thuộc Sở (Chi cục, Trung tâm...) làm cấp trên' });
+      if (!pr || pr.id === id || pr.level !== 3 || pr.kind !== 'donvi') return ok(400, { error: 'Chỉ chọn được đơn vị trực thuộc Sở (Chi cục, Trung tâm...) làm cấp trên' });
       if (kind === 'donvi') return ok(400, { error: 'Đơn vị trực thuộc phải trực thuộc Sở, không nằm trong đơn vị khác' });
       if (children) return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc nên không chuyển vào đơn vị khác được` });
     }
@@ -332,9 +334,10 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND parent_id IS ? AND id <> ?').get(name, parent, id || 0)) return ok(409, { error: `Cùng cấp này đã có "${name}"` });
     // Nguồn nhiệm vụ: 'sheet' | 'web'; phòng của đơn vị được để trống (= theo đơn vị). Trực thuộc Sở mà để trống → web
     let src = 'task_source' in body ? body.task_source : cur ? cur.task_source : null;
-    src = src === 'sheet' || src === 'web' ? src : parent != null ? null : 'web';
-    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, task_source, created_at, sort_order) VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, src, Date.now()).lastInsertRowid
-      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ?, task_source = ? WHERE id = ?').run(name, short, kind, parent, src, id), id);
+    src = src === 'sheet' || src === 'web' ? src : parent !== SO ? null : 'web';
+    const level = parent === SO ? 3 : 4;
+    const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, level, task_source, created_at, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, level, src, Date.now()).lastInsertRowid
+      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ?, level = ?, task_source = ? WHERE id = ?').run(name, short, kind, parent, level, src, id), id);
     A(m === 'POST' ? 'department_create' : 'department_update', (auth.deptLabel(nid) || name) + (short ? ` (${short})` : '') + ` • nhiệm vụ: ${auth.taskSource(nid) === 'sheet' ? 'Google Sheet' : 'nhập trên web'}${src ? '' : ' (theo đơn vị)'}`);
     return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
   }
@@ -369,7 +372,7 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
     if (adb.prepare('SELECT 1 FROM positions WHERE name = ? AND id <> ?').get(name, id || 0)) return ok(409, { error: `Đã có chức vụ "${name}"` });
     const atSo = 'at_so' in body ? (body.at_so && body.at_so !== '0' ? 1 : 0) : cur ? cur.at_so : 0;
     // Dùng ở đâu: cấp Sở (atSo) và / hoặc các phòng; không tick gì = dùng chung mọi nơi
-    const valid = new Set(adb.prepare('SELECT id FROM departments').all().map(x => x.id));
+    const valid = new Set(adb.prepare('SELECT id FROM departments WHERE level >= 3').all().map(x => x.id));
     const deps = 'department_ids' in body ? [...new Set((Array.isArray(body.department_ids) ? body.department_ids : []).map(Number))].filter(x => valid.has(x)) : null;
     // Quản trị viên phòng: chức vụ chỉ thuộc các phòng trong phạm vi, không cấp Sở
     if (!root && (atSo || !(deps || (cur ? auth.positionList().find(x => x.id === cur.id).department_ids : [])).length || (deps || []).some(x => !inSc(x))))

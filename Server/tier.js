@@ -23,6 +23,8 @@ const ALLOW = [
   // Tin nhắn, thông báo: đầy đủ; thông báo đẩy trên thiết bị (Lần 83)
   ['*', /^\/api\/chat\//],
   ['*', /^\/api\/push\//],
+  // Cây tổ chức (Lần 136): chỉ xem phần mình được nhìn thấy
+  ['GET', /^\/api\/org\/tree$/],
   // Quản lý chi tiêu cá nhân (Lần 92): dữ liệu riêng của chính người đăng nhập + root duyệt quyền
   ['*', /^\/api\/fin\//],
   // File đính kèm: chỉ tải về (không xóa)

@@ -49,6 +49,7 @@ const Account = {
   /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Sở). Nhớ lần trước để không nháy chữ khi tải trang */
   brand(u) {
     const t = u ? (u.departmentShort || (u.departmentName ? u.departmentName.toUpperCase() : CONFIG.ORG_SHORT)) : (() => { try { return localStorage.getItem('brand'); } catch { return null; } })();
+    if (u && u.orgName) document.querySelectorAll('.brand-dept + span').forEach(el => { el.textContent = u.orgName; }); // Lần 136: tên sở lấy từ cây tổ chức (dòng dưới), không còn gắn cứng ở 16 trang HTML
     if (!t) return this.fitBrand(); // lần đầu (chưa nhớ tên): vẫn thu nhỏ chữ mặc định trong HTML cho vừa một dòng
     document.querySelectorAll('.brand-dept').forEach(el => { el.textContent = t; el.title = u && u.departmentName || ''; });
     this.fitBrand();

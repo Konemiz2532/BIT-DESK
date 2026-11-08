@@ -84,7 +84,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
     if (!r.set.name) return ok(400, { error: 'Thiếu tên gói thầu' });
     let dept = u.departmentId || null;
     if (isAdmin(u) && 'department_id' in d) dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
-    if (dept && !adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
+    if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
     if (!dept && !isAdmin(u)) return ok(403, { error: 'Tài khoản của bạn chưa thuộc phòng nào nên chưa thêm được gói thầu. Nhờ quản trị viên gán phòng.' });
     const v = { ...r.set, department_id: dept, created_by: u.id, created_name: u.fullName }, ks = Object.keys(v);
     const id = db.prepare(`INSERT INTO packages (${ks.join(', ')}) VALUES (${ks.map(k => '@' + k).join(', ')})`).run(v).lastInsertRowid;
@@ -106,7 +106,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
       if (r.error) return ok(400, { error: r.error });
       if (isAdmin(u) && 'department_id' in d) {
         const dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
-        if (dept && !adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
+        if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
         r.set.department_id = dept;
       }
       const ks = Object.keys(r.set);

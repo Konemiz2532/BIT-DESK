@@ -276,8 +276,8 @@ function seedDefaultFields() {
 // Phòng: nạp "Phòng Chuyển đổi số" lần đầu và gán các lĩnh vực chưa thuộc phòng nào vào đó
 function seedDepartments() {
   const a = auth.adb;
-  if (a.prepare('SELECT COUNT(*) AS c FROM departments').get().c) return;
-  const id = a.prepare("INSERT INTO departments (name, task_source, created_at) VALUES (?, 'sheet', ?)").run(cfg.DEPARTMENT_SEED, Date.now()).lastInsertRowid;
+  if (a.prepare('SELECT COUNT(*) AS c FROM departments WHERE level >= 3').get().c) return;
+  const id = a.prepare("INSERT INTO departments (name, task_source, parent_id, level, created_at) VALUES (?, 'sheet', ?, 3, ?)").run(cfg.DEPARTMENT_SEED, (auth.defaultOrg() || {}).id ?? null, Date.now()).lastInsertRowid;
   const n = a.prepare('UPDATE duties SET department_id = ? WHERE department_id IS NULL').run(id).changes;
   log(`Phòng: tạo "${cfg.DEPARTMENT_SEED}", gán ${n} lĩnh vực vào phòng này`);
 }
@@ -698,6 +698,7 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
+    if (p === '/api/org/tree' && req.method === 'GET') return send(res, 200, auth.orgTreeFor(user));   // Lần 136: cây tổ chức người dùng được nhìn thấy (đường tới nút của mình + cây con nếu là quản trị viên / lãnh đạo); root: cả cây
     if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)
     if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm

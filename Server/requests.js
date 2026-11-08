@@ -41,7 +41,7 @@ function view(r, u) {
   const q = userRow(r.user_id) || {}, d = dutyInfo(r.duty_id) || {}, st = stateOf(r), dec = !!u && canDecide(u, r);
   const dep = q.department_id ? adb.prepare('SELECT name, short_name FROM departments WHERE id = ?').get(q.department_id) : null;
   return { id: r.id, state: st, userId: r.user_id, userName: q.full_name || q.username || '', userDept: dep ? dep.short_name || dep.name : '',
-    dutyCode: d.code || '', dutyName: d.name || '', dutyDept: d.dept || 'Sở Khoa học và Công nghệ', hours: r.hours, reason: r.reason,
+    dutyCode: d.code || '', dutyName: d.name || '', dutyDept: d.dept || (auth.defaultOrg() || {}).name || 'Sở Khoa học và Công nghệ', hours: r.hours, reason: r.reason,
     createdAt: r.created_at, decidedAt: r.decided_at, decidedName: r.decided_name, note: r.note, expiresAt: r.expires_at, endedAt: r.ended_at,
     mine: !!u && u.id === r.user_id, canDecide: st === 'pending' && dec, canRevoke: st === 'active' && dec };
 }
