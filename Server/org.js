@@ -43,11 +43,10 @@ function repair() {
 
 /** Các sở (nút cấp 2) theo thứ tự: [{ id, name, short_name }] */
 const list = () => adb.prepare('SELECT id, name, short_name FROM departments WHERE level = 2 ORDER BY sort_order, id').all();
-/** Sở mới: nhân bộ mẫu từ sở nguồn — chức vụ dùng chung / cấp Sở (không gắn phòng) và các loại phiếu đề nghị (chưa gắn lĩnh vực: quản trị sở mới gắn sau). Chưa có phòng, tài khoản, lĩnh vực, danh mục */
+/** Sở mới: nhân bộ mẫu từ sở nguồn — các loại phiếu đề nghị (chưa gắn lĩnh vực: quản trị sở mới gắn sau). Chưa có phòng, tài khoản, lĩnh vực, danh mục */
 function cloneTemplate(newOrg, fromOrg) {
   const now = Date.now();
-  for (const p of adb.prepare('SELECT * FROM positions WHERE org_id IS ? AND name <> ? COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM position_departments d WHERE d.position_id = positions.id) ORDER BY sort_order, id').all(fromOrg, auth.SYS_POSITION))
-    adb.prepare('INSERT INTO positions (name, at_so, sort_order, created_at, org_id) VALUES (?, ?, ?, ?, ?)').run(p.name, p.at_so, p.sort_order, now, newOrg);
+  // Lần 142: chức vụ dùng chung (Trưởng phòng, Chuyên viên…) KHÔNG nhân bản — là một nhóm chung (org_id NULL) dùng lại cho mọi sở
   for (const t of db.prepare('SELECT * FROM proposal_types WHERE org_id IS ? ORDER BY sort_order, id').all(fromOrg))
     db.prepare('INSERT INTO proposal_types (name, form, duty_id, sort_order, active, org_id) VALUES (?, ?, NULL, ?, ?, ?)').run(t.name, t.form, t.sort_order, t.active, newOrg);
 }

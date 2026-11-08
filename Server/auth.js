@@ -104,7 +104,8 @@ function repairOrgIds() {
   for (const lv of [3, 4]) adb.prepare('UPDATE departments SET org_id = COALESCE((SELECT p.org_id FROM departments p WHERE p.id = departments.parent_id), ?) WHERE level = ? AND org_id IS NULL').run(so, lv);
   adb.prepare("UPDATE users SET org_id = COALESCE((SELECT d.org_id FROM departments d WHERE d.id = users.department_id), ?) WHERE org_id IS NULL AND role <> 'root'").run(so);
   adb.prepare('UPDATE duties SET org_id = COALESCE((SELECT d.org_id FROM departments d WHERE d.id = duties.department_id), ?) WHERE org_id IS NULL').run(so);
-  adb.prepare('UPDATE positions SET org_id = ? WHERE org_id IS NULL').run(so);
+  // Lần 143: chức vụ là DANH MỤC CHUNG toàn tỉnh (org_id NULL) — không gán sở cho dòng nào; phạm vi dùng ở phòng nào do từng sở gắn (position_departments).
+  // Chỉ chức vụ riêng do quản trị viên một sở tự tạo mới có org_id (gán lúc tạo).
 }
 repairOrgIds();
 /** Bỏ ràng buộc UNIQUE viết thẳng trong cột (SQLite không gỡ được bằng ALTER): dựng lại bảng giữ nguyên id + chỉ mục, rồi tạo chỉ mục duy nhất theo (sở, mã / tên). Chạy MỘT lần (khi còn UNIQUE trong CREATE TABLE) */
@@ -124,6 +125,19 @@ function dropUnique(d, table, uniqueIndexSql) {
 }
 dropUnique(adb, 'duties', 'CREATE UNIQUE INDEX IF NOT EXISTS ux_duties_org_code ON duties(COALESCE(org_id, 0), code COLLATE NOCASE)');
 dropUnique(adb, 'positions', 'CREATE UNIQUE INDEX IF NOT EXISTS ux_positions_org_name ON positions(COALESCE(org_id, 0), name COLLATE NOCASE)');
+/** Lần 142: chức vụ dùng chung gom về MỘT nhóm dùng lại cho mọi sở (trước đó mỗi sở mới bị nhân bản "Trưởng phòng", "Chuyên viên"... → 60 dòng). Chạy lại nhiều lần vẫn đúng:
+ *  (1) xóa bản nhân bộ mẫu ở các sở khác trùng tên với chức vụ dùng chung của sở mặc định; (2) chức vụ dùng chung của sở mặc định → org_id NULL (của mọi sở) */
+function shareCommonPositions() {
+  // Lần 143: MỌI chức vụ hiện có (Kế toán, Văn thư, Chánh Văn phòng, Giám đốc… — sở nào cũng có văn phòng và đơn vị sự nghiệp) thành danh mục chung; liên kết phòng giữ nguyên
+  // (phòng của sở nào thì thuộc sở đó). Xóa bản nhân bộ mẫu còn sót ở sở khác (không gắn phòng, trùng tên chức vụ chung).
+  if (adb.prepare('PRAGMA user_version').get().user_version >= 143) return;   // chỉ MỘT lần: về sau chức vụ riêng do quản trị viên sở tạo giữ nguyên org_id
+  const so = (adb.prepare('SELECT id FROM departments WHERE level = 2 ORDER BY sort_order, id').get() || {}).id; if (!so) return;
+  adb.prepare(`DELETE FROM positions WHERE org_id IS NOT NULL AND org_id <> ? AND at_so = 0 AND NOT EXISTS (SELECT 1 FROM position_departments d WHERE d.position_id = positions.id)
+    AND name IN (SELECT p2.name FROM positions p2 WHERE p2.org_id IS NULL OR p2.org_id = ?)`).run(so, so);
+  adb.prepare(`UPDATE positions SET org_id = NULL WHERE org_id = ? AND name <> 'Quản trị hệ thống' COLLATE NOCASE`).run(so);
+  adb.exec('PRAGMA user_version = 143');
+}
+shareCommonPositions();
 
 // Chức vụ: bản 8.16.0–8.16.2 gọi cột cấp Sở là is_leader → đổi tên, giữ nguyên giá trị
 if (colsOf('positions').includes('is_leader')) adb.exec('ALTER TABLE positions RENAME COLUMN is_leader TO at_so');
@@ -140,14 +154,14 @@ function positionList(u) {
   // Lần 139: chức vụ riêng từng sở — truyền người dùng u (không phải root) → chỉ chức vụ của sở đó
   const own = u ? (u.role === 'root' ? (u.activeOrg ?? null) : (u.org_id ?? u.orgId ?? (defaultOrg() || {}).id)) : null;   // root: theo sở đang xem (null = tất cả)
   const links = adb.prepare('SELECT position_id, department_id FROM position_departments').all();
-  return adb.prepare(`SELECT * FROM positions WHERE name <> ? COLLATE NOCASE${own ? ' AND org_id = ' + +own : ''} ORDER BY sort_order, id`).all(SYS_POSITION)
+  return adb.prepare(`SELECT * FROM positions WHERE name <> ? COLLATE NOCASE${own ? ' AND (org_id = ' + +own + ' OR org_id IS NULL)' : ''} ORDER BY sort_order, id`).all(SYS_POSITION)   // Lần 142: của sở + dùng chung (org_id NULL)
     .map(x => ({ ...x, department_ids: links.filter(l => l.position_id === x.id).map(l => l.department_id) }));
 }
 /** Chức vụ có dùng được cho phòng depId (null = không thuộc phòng = cấp Sở) không. Không tìm thấy chức vụ → true (profileFields đã kiểm tra tên) */
 function positionFits(name, depId, orgId) {
   // Lần 140: chức vụ riêng từng sở — tra theo sở của phòng (hoặc orgId nếu không thuộc phòng); chỉ có ở sở khác thì KHÔNG dùng được
   const oid = orgId ?? (depId ? (orgOfDept(depId) || {}).id : null) ?? (defaultOrg() || {}).id ?? null;
-  const p = name && adb.prepare('SELECT id, at_so FROM positions WHERE name = ? AND org_id IS ?').get(name, oid);
+  const p = name && adb.prepare('SELECT id, at_so FROM positions WHERE name = ? AND (org_id IS ? OR org_id IS NULL) ORDER BY org_id IS NULL LIMIT 1').get(name, oid);   // chức vụ riêng của sở trước, rồi dùng chung
   if (!p) return !(name && adb.prepare('SELECT 1 FROM positions WHERE name = ?').get(name));
   const deps = adb.prepare('SELECT department_id FROM position_departments WHERE position_id = ?').all(p.id).map(r => r.department_id);
   if (!deps.length && !p.at_so) return true; // dùng chung
