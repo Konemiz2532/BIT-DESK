@@ -67,7 +67,7 @@ const MiniChat = {
         <a href="messages.html" class="cm-tool" title="Mở trang Tin nhắn" aria-label="Mở trang Tin nhắn"><i class="fa-solid fa-up-right-and-down-left-from-center"></i></a></div>
       <div class="cm-search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input class="cm-search" type="search" placeholder="Tìm cuộc trò chuyện" aria-label="Tìm cuộc trò chuyện"></div>
       <div class="cm-tabs">${[['all', 'Tất cả'], ['unread', 'Chưa đọc'], ['group', 'Nhóm']].map(([k, t]) => `<button type="button" data-tab="${k}">${t}</button>`).join('')}</div>
-      <div class="cm-list"><div class="nm-empty">Đang tải…</div></div>
+      <div class="cm-list">${Utils.skChats(5)}</div>
       <a class="cm-foot" href="messages.html">Xem tất cả trong Tin nhắn</a>`;
     menu.hidden = false;
     if (!Utils.isMobile()) menu.querySelector('.cm-search').focus();
@@ -84,7 +84,7 @@ const MiniChat = {
       return `<a class="cm-item${c.unread ? ' unread' : ''}" href="messages.html#c=${c.id}" data-id="${c.id}">${this.icon(c, 48)}
         <span class="cm-main"><b>${e(c.title)}${this.bot(c)}</b><span class="cm-last"><span>${e(c.last ? who + c.last.body.replace(/\s+/g, ' ') : 'Chưa có tin nhắn')}</span>
         <small>· ${this.when(c.last ? c.last.at : c.lastAt)}</small></span></span>${c.unread ? '<i class="cm-dot"></i>' : ''}</a>`;
-    }).join('') || `<div class="nm-empty">${q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : this.tab === 'unread' ? 'Không có tin nhắn chưa đọc' : this.tab === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào'}</div>`;
+    }).join('') || `<div class="nm-empty">${Utils.empty({ icon: q ? 'magnifying-glass' : 'comments', title: q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : this.tab === 'unread' ? 'Không có tin nhắn chưa đọc' : this.tab === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào', compact: true })}</div>`;
   },
   /** Kênh hệ thống (Thông báo hệ thống, Yêu cầu cần phê duyệt — tin tự động): tích xanh + nhãn "Bot" cạnh tên, kiểu HanoiWork (Lần 86) */
   bot: c => c && (c.kind === 'notice' || c.kind === 'approval') ? '<i class="fa-solid fa-circle-check bot-tick" title="Tài khoản hệ thống" aria-hidden="true"></i><span class="bot-tag">Bot</span>' : '',
@@ -107,7 +107,7 @@ const MiniChat = {
     let b = this.boxes.find(x => x.id === id);
     if (b) { if (b.min) this.toggleMin(b); b.el.querySelector('textarea')?.focus(); return; }
     b = { id, min: !!min, msgs: [], el: document.createElement('section') };
-    b.el.className = 'cbox' + (b.min ? ' min' : ''); b.el.innerHTML = '<div class="cbox-head"><b>Đang tải…</b></div>';
+    b.el.className = 'cbox' + (b.min ? ' min' : ''); b.el.innerHTML = '<div class="cbox-head"><b>Đang tải…</b></div><div class="cbox-sk">' + Utils.skChats(3) + '</div>';
     this.boxes.push(b); this.dock().append(b.el); // mới nhất ở sát mép phải
     while (this.boxes.length > this.max()) this.close(this.boxes[0]);
     this.save();

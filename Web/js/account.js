@@ -42,7 +42,7 @@ const Account = {
     const name = String((u && (u.fullName || u.username)) || '?').trim(), words = name.split(/\s+/);
     box.textContent = (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
     let h = 0; for (const c of String(u && u.username || name)) h = (h * 31 + c.charCodeAt(0)) % 360;
-    box.style.background = `hsl(${h} 55% 45%)`;
+    box.style.background = `hsl(${h} 55% 36%)`;   // Lần 116: tối hơn chút (45% → 36%) để chữ trắng đạt tương phản ≥ 4,5:1
     return box;
   },
 
@@ -86,10 +86,14 @@ const Account = {
       btn.innerHTML = `<i class="fa-solid ${g.icon}"></i> <span></span><i class="fa-regular nav-tog ${open ? 'fa-square-minus' : 'fa-square-plus'}"></i>`;
       btn.querySelector('span').textContent = g.label;
       sub.className = 'nav-sub'; sub.hidden = !open;
+      const setOpen = (sb, bt, key, on) => { // mở / đóng một nhóm + nhớ trạng thái
+        sb.hidden = !on; bt.setAttribute('aria-expanded', on);
+        bt.querySelector('.nav-tog').className = `fa-regular nav-tog ${on ? 'fa-square-minus' : 'fa-square-plus'}`;
+        try { localStorage.setItem('nav:' + key, on ? '1' : '0'); } catch { /* bỏ qua */ }
+      };
       btn.addEventListener('click', () => {
-        sub.hidden = !sub.hidden; btn.setAttribute('aria-expanded', !sub.hidden);
-        btn.querySelector('.nav-tog').className = `fa-regular nav-tog ${sub.hidden ? 'fa-square-plus' : 'fa-square-minus'}`;
-        try { localStorage.setItem(store, sub.hidden ? '0' : '1'); } catch { /* bỏ qua */ }
+        const on = sub.hidden; setOpen(sub, btn, g.key, on);
+        if (on) nav.querySelectorAll('.nav-group').forEach(o => { if (o !== box) setOpen(o.querySelector('.nav-sub'), o.querySelector('.nav-group-btn'), o.dataset.group, false); }); // Lần 118: mở nhóm này thì tự đóng các nhóm khác
       });
       links[0].before(box); box.append(btn, sub); links.forEach(a => sub.append(a));
     }
@@ -121,12 +125,18 @@ const Account = {
         if (onClick) a.addEventListener('click', onClick);
         return a;
       };
+      const themeItem = () => {
+        const paint = a => { const d = Theme.isDark(); a.innerHTML = `<i class="fa-solid fa-${d ? 'sun' : 'moon'}"></i> `; a.append(d ? 'Giao diện sáng' : 'Giao diện tối'); };
+        const a = item('fa-moon', '', null, () => { Theme.set(Theme.isDark() ? 'light' : 'dark'); }); paint(a);
+        window.addEventListener('themechange', () => paint(a)); return a;
+      };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
       info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (ROLE_NAMES[u.role] || u.role)));
       if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
-        item('fa-id-card', 'Thông tin tài khoản', 'profile.html'),
+        item('fa-id-card', 'Trang cá nhân', 'profile.html'),
+        themeItem(), // đổi nhanh sáng / tối (Lần 117): chọn rõ Sáng hoặc Tối; muốn "Theo máy" thì vào Cài đặt → Giao diện
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
         ...(u.fin ? [item('fa-sack-dollar', 'Quản lý chi tiêu', 'chitieu.html')] : []), // chức năng cá nhân hóa: root + người đã được root duyệt (Lần 92)
         item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
@@ -168,7 +178,7 @@ const Account = {
 
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   set(u) {
-    this.user = window.__user = u; document.body.dataset.role = u.role; this.brand(u); this.navGroups(u);
+    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.navGroups(u);
     document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa
@@ -338,7 +348,7 @@ const Inbox = {
   /** Danh sách thông báo gần nhất; mở ra là coi như đã đọc */
   async openMenu() {
     const menu = document.getElementById('noticeMenu'), e = Utils.esc;
-    menu.innerHTML = '<div class="nm-head"><b>Thông báo</b></div><div class="nm-empty">Đang tải…</div>'; menu.hidden = false;
+    menu.innerHTML = '<div class="nm-head"><b>Thông báo</b></div>' + Utils.skChats(4); menu.hidden = false;
     try {
       const r = await this.get('GET', '/api/chat/notices'), all = r.chats.notice;
       const when = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString();
@@ -347,7 +357,7 @@ const Inbox = {
         <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="${x.link || 'messages.html#c=' + x.chatId}">
           <span class="avatar chat-ic ${x.kind}"><i class="fa-solid ${x.kind === 'approval' ? 'fa-clipboard-check' : 'fa-bell'}"></i></span>
           <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span></a>`).join('')
-          || '<div class="nm-empty">Chưa có thông báo nào</div>'}</div>`;
+          || `<div class="nm-empty">${Utils.empty({ icon: 'bell', title: 'Chưa có thông báo nào', text: 'Thông báo mới sẽ hiện ở đây.', compact: true })}</div>`}</div>`;
       if (r.items.some(x => x.unread)) { await this.get('POST', '/api/chat/notices/read'); this.check(); }
     } catch (err) { menu.innerHTML = `<div class="nm-empty">${e(err.message)}</div>`; }
   }
@@ -403,3 +413,39 @@ const PushClient = {
   }
 };
 window.addEventListener('account-ready', () => { if (!CONFIG.DEMO) PushClient.sync(Account.api); }, { once: true });
+
+/** Rà soát UI/UX (Lần 114): biểu tượng Font Awesome chỉ để trang trí → ẩn khỏi trình đọc màn hình (nút chỉ có biểu tượng đã có aria-label / title);
+ *  thêm liên kết "Bỏ qua điều hướng" (Tab lần đầu) nhảy thẳng tới nội dung chính */
+(() => {
+  const hide = root => (root.querySelectorAll ? root.querySelectorAll('i.fa-solid:not([aria-hidden]), i.fa-regular:not([aria-hidden]), i.fa-brands:not([aria-hidden])') : []).forEach(i => i.setAttribute('aria-hidden', 'true'));
+  const start = () => {
+    const main = document.querySelector('main');
+    if (main && !document.querySelector('.skip-link')) { main.id = main.id || 'main'; main.tabIndex = -1; const a = document.createElement('a'); a.className = 'skip-link'; a.href = '#' + main.id; a.textContent = 'Bỏ qua điều hướng'; a.addEventListener('click', ev => { ev.preventDefault(); main.focus(); }); document.body.prepend(a); }
+    hide(document); let t = 0;
+    new MutationObserver(() => { if (!t) t = setTimeout(() => { t = 0; hide(document); }, 200); }).observe(document.body, { childList: true, subtree: true });
+  };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', start) : start();
+})();
+
+/** Màn hình trống (Lần 115): ô "Không có … / Chưa có …" của mọi bảng (td.empty) tự đổi thành khối có biểu tượng + lời giải thích; ô "không tìm thấy / không phù hợp" có nút Xóa bộ lọc.
+ *  Nút trong khối: data-es-click bấm giúp nút có sẵn của trang, data-es-clear xóa các ô tìm / lọc. */
+(() => {
+  const clear = () => {
+    document.querySelectorAll('main input[type="search"], main input[type="text"], main .toolbar input:not([type]), main select').forEach(el => {
+      if (el.closest('dialog') || el.disabled) return;
+      if (el.tagName === 'SELECT') { if (el.selectedIndex !== 0) { el.selectedIndex = 0; el.dispatchEvent(new Event('change', { bubbles: true })); } }
+      else if (el.value) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+  };
+  const up = () => document.querySelectorAll('td.empty:not([data-es])').forEach(td => {
+    td.dataset.es = '1'; if (td.querySelector('.es')) return;
+    const raw = td.textContent.trim(), [title, ...rest] = raw.split(/\s+[—–]\s+/), filt = /phù hợp|tìm thấy/i.test(title);
+    td.innerHTML = Utils.empty({ icon: filt ? 'magnifying-glass' : 'inbox', title, text: rest.join(' — ').replace(/^bấm\s+/i, 'Bấm ') || (filt ? 'Thử đổi từ khóa hoặc bỏ bớt bộ lọc.' : ''), compact: true, actions: filt ? [{ label: 'Xóa bộ lọc', clear: true }] : [] });
+  });
+  document.addEventListener('click', ev => {
+    const c = ev.target.closest('[data-es-click]'); if (c) { document.querySelector(c.dataset.esClick)?.click(); return; }
+    if (ev.target.closest('[data-es-clear]')) clear();
+  });
+  const start = () => { up(); let t = 0; new MutationObserver(() => { if (!t) t = setTimeout(() => { t = 0; up(); }, 60); }).observe(document.body, { childList: true, subtree: true }); };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', start) : start();
+})();

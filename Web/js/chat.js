@@ -71,7 +71,7 @@ class ChatPage {
       return `<button type="button" class="chat-item${this.cur && this.cur.id === c.id ? ' on' : ''}${c.unread ? ' unread' : ''}" data-id="${c.id}">
         ${this.icon(c, 46)}<span class="ci-main"><span class="ci-top"><b>${e(c.title)}</b>${MiniChat.bot(c)}<small>${this.when(c.last ? c.last.at : c.lastAt)}</small></span>
         <span class="ci-bottom"><span class="ci-last">${e(last)}</span>${c.unread ? `<span class="ci-badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
-    }).join('') || `<div class="chat-hint">${q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : f === 'unread' ? 'Không có tin nhắn chưa đọc' : f === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào'}</div>`;
+    }).join('') || Utils.empty({ icon: q ? 'magnifying-glass' : 'comments', title: q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : f === 'unread' ? 'Không có tin nhắn chưa đọc' : f === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào', text: q ? 'Thử gõ tên khác.' : '', compact: true });
     const n = this.chats.filter(c => c.unread > 0).length, rn = this.$('chatRail').querySelector('.rail-n');
     rn.hidden = !n; rn.textContent = n > 99 ? '99+' : n;
     this.$('chatRail').querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('on', b.dataset.filter === f));
@@ -133,7 +133,7 @@ class ChatPage {
         ${sys ? '' : ChatMsg.tools(m)}</div>`;
       prev = m;
     }
-    if (!this.msgs.length) html += `<div class="chat-hint">${this.cur.sys ? 'Chưa có thông báo nào.' : 'Chưa có tin nhắn. Hãy gửi lời chào!'}</div>`;
+    if (!this.msgs.length) html += Utils.empty({ icon: this.cur.sys ? 'bell' : 'hand', title: this.cur.sys ? 'Chưa có thông báo nào' : 'Chưa có tin nhắn', text: this.cur.sys ? '' : 'Hãy gửi lời chào!', compact: true });
     const keep = box.scrollHeight - box.scrollTop;
     box.innerHTML = html;
     if (toBottom === 'keep') box.scrollTop = box.scrollHeight - keep; // vừa tải tin cũ: giữ nguyên chỗ đang xem

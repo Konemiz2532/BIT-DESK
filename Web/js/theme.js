@@ -1,0 +1,18 @@
+// js/theme.js — chế độ Sáng / Tối / Theo máy (Lần 116). Nạp ở đầu <head> của mọi trang để không nháy sáng rồi mới tối.
+// Lưu lựa chọn trong trình duyệt (localStorage 'qlcv_theme': light | dark | auto, mặc định auto = theo hệ điều hành). Đặt data-theme trên thẻ html;
+// màu của từng chế độ nằm ở css/theme.css. Trang khác dùng: Theme.get() / Theme.set('dark') / Theme.isDark(); sự kiện 'themechange' khi đổi.
+(() => {
+  const KEY = 'qlcv_theme', mq = matchMedia('(prefers-color-scheme: dark)');
+  const get = () => { try { const v = localStorage.getItem(KEY); return v === 'light' || v === 'dark' ? v : 'auto'; } catch { return 'auto'; } };
+  const isDark = () => document.documentElement.dataset.theme === 'dark';
+  const sync = () => {
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) { if (!m.dataset.light) m.dataset.light = m.content; m.content = isDark() ? '#070d19' : m.dataset.light; }
+    if (window.Chart) { Chart.defaults.color = isDark() ? '#c3cee2' : '#666'; Chart.defaults.borderColor = isDark() ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'; Object.values(Chart.instances || {}).forEach(c => { try { c.update(); } catch { } }); }
+  };
+  const apply = () => { const t = get(), dark = t === 'dark' || (t === 'auto' && mq.matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; sync(); window.dispatchEvent(new Event('themechange')); };
+  window.Theme = { get, isDark, apply, set(t) { try { localStorage.setItem(KEY, t === 'light' || t === 'dark' ? t : 'auto'); } catch { } apply(); } };
+  apply();
+  if (mq.addEventListener) mq.addEventListener('change', () => { if (get() === 'auto') apply(); });
+  document.addEventListener('DOMContentLoaded', sync);
+  window.addEventListener('storage', e => { if (e.key === KEY) apply(); });   // đổi ở thẻ khác → các thẻ đang mở đổi theo
+})();

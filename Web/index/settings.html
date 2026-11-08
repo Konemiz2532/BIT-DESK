@@ -11,6 +11,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="QLCV" />
+  <script src="js/theme.js"></script>
+  <script src="js/dlg-anim.js"></script>
+  <link rel="stylesheet" href="css/theme.css" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -77,6 +80,7 @@
             <h2>Cài đặt</h2>
             <a class="set-nav-item" href="#security" data-nav="security"><i class="fa-solid fa-gear"></i><span>Cài đặt bảo mật</span><i class="fa-solid fa-chevron-right set-go"></i></a>
             <a class="set-nav-item" href="#notify" data-nav="notify"><i class="fa-solid fa-bell"></i><span>Cài đặt thông báo</span><i class="fa-solid fa-chevron-right set-go"></i></a>
+            <a class="set-nav-item" href="#appearance" data-nav="appearance"><i class="fa-solid fa-circle-half-stroke"></i><span>Giao diện</span><i class="fa-solid fa-chevron-right set-go"></i></a>
             <a class="set-nav-item" href="#personal" data-nav="personal"><i class="fa-solid fa-user-lock"></i><span>Cá nhân hóa</span><i class="fa-solid fa-chevron-right set-go"></i></a>
           </nav>
           <div class="panel set-pane">
@@ -103,6 +107,13 @@
               <div class="table-wrap"><table id="sessTable">
                 <thead><tr><th>Thiết bị / trình duyệt</th><th>Địa chỉ IP</th><th>Đăng nhập lúc</th><th>Hoạt động gần nhất</th><th></th></tr></thead>
                 <tbody></tbody></table></div>
+            </section>
+            <section data-view="appearance" data-nav="appearance" hidden>
+              <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Giao diện</h3>
+              <div class="set-list">
+                <div class="set-row" style="flex-direction:column;align-items:stretch;gap:10px"><span class="set-txt"><b>Chế độ màu</b><small>Chỉ áp dụng cho trình duyệt / thiết bị này. "Theo máy" tự đổi sáng / tối theo cài đặt của điện thoại hoặc máy tính.</small></span>
+                  <div class="theme-pick" id="themePick" role="radiogroup" aria-label="Chế độ màu"></div></div>
+              </div>
             </section>
             <section data-view="notify" data-nav="notify" hidden>
               <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Cài đặt thông báo</h3>

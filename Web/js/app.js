@@ -21,6 +21,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => { document.body.classList.remove('mo-boot'); mo.disconnect(); }, 2600);
   }
   const tracker = new TaskTracker(api), cts = new CTSManager(api);
+  window.addEventListener('userchange', () => { if (document.getElementById('personTable') && tracker.tasks) { const tb = document.querySelector('#personTable tbody'); delete tb.dataset.bound; tracker.renderPersonTable(); } }); // biết vai trò sau khi bảng đã vẽ → vẽ lại (nhóm theo phòng cho root / lãnh đạo Sở)
   window.__tracker = tracker; window.__cts = cts; // debug
 
   // Phiên bản và tác giả lấy từ CONFIG (js/config-web.js), HTML chỉ để ô trống

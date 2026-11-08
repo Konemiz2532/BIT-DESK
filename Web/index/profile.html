@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Thông tin tài khoản</title>
+  <title>Trang cá nhân</title>
   <link rel="icon" type="image/png" href="asset/logo-qg.png" />
   <link rel="manifest" href="asset/manifest.json" />
   <link rel="apple-touch-icon" href="asset/app-180.png" />
@@ -11,6 +11,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="QLCV" />
+  <script src="js/theme.js"></script>
+  <script src="js/dlg-anim.js"></script>
+  <link rel="stylesheet" href="css/theme.css" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -80,12 +83,12 @@
             </div>
           </div>
           <div class="pf-id">
-            <div class="pf-avwrap"><div id="pAvatar"></div>
+            <div class="pf-avwrap"><div id="pAvatar"><span class="sk-circle" style="width:100%;height:100%"></span></div>
               <label class="pf-cam" for="avatarFile" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện"><i class="fa-solid fa-camera"></i></label></div>
             <div class="pf-who">
-              <div class="p-name" id="pName">…</div>
-              <div class="p-sub" id="pSub"></div>
-              <ul class="pf-info" id="pInfo"></ul>
+              <div class="p-name" id="pName"><span class="sk-ln" style="width:min(240px,60vw);height:22px"></span></div>
+              <div class="p-sub" id="pSub"><span class="sk-ln s" style="width:min(120px,40vw)"></span></div>
+              <ul class="pf-info" id="pInfo"><li><span class="sk-ln s" style="width:min(180px,55vw)"></span></li></ul>
             </div>
             <div class="p-actions">
               <label class="btn" tabindex="0"><i class="fa-solid fa-camera"></i> Đổi ảnh đại diện<input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp" hidden></label>

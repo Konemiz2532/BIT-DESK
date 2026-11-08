@@ -215,3 +215,44 @@ const Mobile = {
 };
 if (Mobile.app) document.documentElement.classList.add('m-app');   // gắn ngay, trước khi vẽ trang
 document.addEventListener('DOMContentLoaded', () => Mobile.init());
+
+/** Tờ bộ lọc trên điện thoại (Lần 115): thanh công cụ có từ 3 ô chọn trở lên (Nhiệm vụ, Gói thầu, Quản trị…) → trên điện thoại các ô chọn được ẩn, thay bằng một nút lọc có số đếm
+ *  + các thẻ "bộ lọc đang bật" (bấm × để bỏ). Bấm nút lọc → tờ từ dưới lên, mỗi ô chọn thành một nhóm nút chọn; "Áp dụng" gán lại giá trị cho chính các ô chọn đó rồi phát sự kiện change,
+ *  nên mọi mã lọc có sẵn của từng trang chạy nguyên như cũ (không đổi dữ liệu / API). Máy tính: không thay đổi gì (CSS ẩn nút lọc). */
+(() => {
+  const label = s => (s.getAttribute('aria-label') || s.title || (s.options[0] ? s.options[0].text.replace(/^Tất cả\s+/i, '') : '')).replace(/^Lọc\s+(theo\s+)?/i, '').replace(/^./, c => c.toUpperCase());
+  const usable = c => [...c.querySelectorAll('select')].filter(s => !s.hidden && !s.closest('[hidden]') && s.style.display !== 'none' && !s.disabled);
+  const active = c => usable(c).filter(s => s.selectedIndex > 0);
+  const setup = c => {
+    if (c.dataset.flt) return; c.dataset.flt = '1'; c.classList.add('flt-on');
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'flt-btn'; btn.setAttribute('aria-label', 'Mở bộ lọc'); btn.dataset.n = '0'; btn.innerHTML = '<i class="fa-solid fa-filter" aria-hidden="true"></i>';
+    const chips = document.createElement('div'); chips.className = 'flt-act';
+    const sb = c.querySelector('input:not([type="checkbox"])'); sb ? sb.after(btn) : c.prepend(btn); c.after(chips);
+    c.querySelectorAll('select').forEach(x => x.classList.add('flt-hid'));
+    const refresh = () => {
+      const on = active(c); btn.dataset.n = on.length;
+      chips.innerHTML = on.map((x, i) => `<button type="button" class="flt-chip" data-i="${i}" aria-label="Bỏ lọc ${Utils.esc(x.options[x.selectedIndex].text)}">${Utils.esc(x.options[x.selectedIndex].text)}<i aria-hidden="true">×</i></button>`).join('');
+      chips.hidden = !on.length;
+    };
+    chips.addEventListener('click', ev => { const b = ev.target.closest('.flt-chip'); if (!b) return; const x = active(c)[+b.dataset.i]; if (x) { x.selectedIndex = 0; x.dispatchEvent(new Event('change', { bubbles: true })); } });
+    c.addEventListener('change', refresh); setTimeout(refresh, 900); setTimeout(refresh, 3000);
+    c.querySelectorAll('select').forEach(x => new MutationObserver(refresh).observe(x, { childList: true }));
+    btn.addEventListener('click', () => {
+      const sels = usable(c), draft = sels.map(x => x.selectedIndex), d = document.createElement('dialog'); d.className = 'flt-sheet';
+      const body = () => sels.map((x, g) => `<div class="flt-grp"><span>${Utils.esc(label(x))}</span><div class="flt-opts">${[...x.options].map((o, k) => `<button type="button" class="flt-opt" data-g="${g}" data-k="${k}" aria-pressed="${draft[g] === k}">${Utils.esc(o.text)}</button>`).join('')}</div></div>`).join('');
+      d.innerHTML = `<div class="flt-grip"></div><div class="flt-h"><b>Bộ lọc</b><button type="button" class="flt-x" data-x>Xong</button></div><div class="flt-b">${body()}</div><div class="flt-f"><button type="button" class="btn ghost" data-clr>Xóa lọc</button><button type="button" class="btn" data-ok>Áp dụng</button></div>`;
+      document.body.append(d);
+      const redraw = () => { const b = d.querySelector('.flt-b'), st = b.scrollTop; b.innerHTML = body(); b.scrollTop = st; };
+      d.addEventListener('click', ev => {
+        if (ev.target === d || ev.target.closest('[data-x]')) return d.close();
+        const o = ev.target.closest('.flt-opt'); if (o) { draft[+o.dataset.g] = +o.dataset.k; redraw(); return; }
+        if (ev.target.closest('[data-clr]')) { draft.fill(0); redraw(); return; }
+        if (ev.target.closest('[data-ok]')) { sels.forEach((x, g) => { if (x.selectedIndex !== draft[g]) { x.selectedIndex = draft[g]; x.dispatchEvent(new Event('change', { bubbles: true })); } }); refresh(); d.close(); }
+      });
+      d.addEventListener('close', () => d.remove()); d.showModal(); d.querySelector('[data-ok]').focus();
+    });
+    refresh();
+  };
+  const start = () => document.querySelectorAll('main .toolbar, main .filters, main .scope-bar').forEach(c => { if (c.querySelectorAll('select').length >= 3) setup(c); });
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', start) : start();
+})();

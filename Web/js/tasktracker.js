@@ -103,22 +103,39 @@ class TaskTracker {
     return `<small class="owner-tag"><i class="fa-solid fa-user"></i> ${Utils.esc(t.owner)}${dep ? ` <span class="owner-dept" title="${Utils.esc(p.departmentName)}"><i class="fa-solid fa-building"></i> ${Utils.esc(dep)}</span>` : ''}</small>`;
   }
 
-  /** Mục III của DASHBOARD: thống kê theo người chủ trì (admin, lãnh đạo) */
+  /** Mục II / III của DASHBOARD: thống kê theo người chủ trì (admin, lãnh đạo).
+   *  Root và lãnh đạo Sở (Lần 119): nhóm theo phòng, mỗi phòng một dòng tổng bấm để gập / mở; quản trị viên (phòng) và lãnh đạo phòng chỉ thấy phòng mình nên giữ danh sách phẳng. */
   renderPersonTable() {
     const groups = new Map();
     this.tasks.forEach(t => { if (!groups.has(t.ownerKey)) groups.set(t.ownerKey, []); groups.get(t.ownerKey).push(t); });
-    const sum = { t: 0, o: 0, d: 0, s: 0, r: 0, so: 0, l: 0 }, e = Utils.esc;
-    const rows = [...groups].sort((a, b) => (a[1][0].owner || '').localeCompare(b[1][0].owner || '', 'vi')).map(([key, f], i) => {
+    const sum = { t: 0, o: 0, d: 0, s: 0, r: 0, so: 0, l: 0 }, e = Utils.esc, byDept = ['root', 'unit_lead'].includes(document.body.dataset.role);
+    const people = [...groups].sort((a, b) => (a[1][0].owner || '').localeCompare(b[1][0].owner || '', 'vi')).map(([key, f]) => {
       const p = this.people.get(key) || {}, n = fn => Utils.count(f, fn);
-      const v = { t: f.length, o: n(x => x.status === 'Mở'), d: n(x => x.status === 'Hoàn thành'), s: n(x => x.status === 'Lên lịch'),
-        r: n(x => x.reject), so: n(x => this.isSoon(x)), l: n(x => x.status === 'Trễ') };
-      Object.keys(sum).forEach(k => sum[k] += v[k]);
-      return `<tr><td>${i + 1}</td><td><b>${e(f[0].owner || '(Không rõ)')}</b></td><td>${e(p.departmentName || '—')}</td>
-        <td>${v.t}</td><td>${v.o}</td><td>${v.d}</td><td>${v.s}</td><td>${v.r}</td><td>${v.so}</td><td>${v.l}</td></tr>`;
+      return { f, dept: p.departmentName || '', v: { t: f.length, o: n(x => x.status === 'Mở'), d: n(x => x.status === 'Hoàn thành'), s: n(x => x.status === 'Lên lịch'),
+        r: n(x => x.reject), so: n(x => this.isSoon(x)), l: n(x => x.status === 'Trễ') } };
     });
+    const cells = v => `<td>${v.t}</td><td>${v.o}</td><td>${v.d}</td><td>${v.s}</td><td>${v.r}</td><td>${v.so}</td><td>${v.l}</td>`;
+    const add = (a, v) => Object.keys(a).forEach(k => a[k] += v[k]);
+    let i = 0; const row = x => `<tr${byDept ? ` data-dept="${e(x.dept || '(Chưa có phòng)')}"` : ''}><td>${++i}</td><td><b>${e(x.f[0].owner || '(Không rõ)')}</b></td><td>${e(x.dept || '—')}</td>${cells(x.v)}</tr>`;
+    const rows = [];
+    if (byDept) {
+      const depts = new Map(); people.forEach(x => { const k = x.dept || '(Chưa có phòng)'; if (!depts.has(k)) depts.set(k, []); depts.get(k).push(x); });
+      [...depts].sort((a, b) => (a[0].startsWith('(') - b[0].startsWith('(')) || a[0].localeCompare(b[0], 'vi')).forEach(([name, list]) => {
+        const gs = { t: 0, o: 0, d: 0, s: 0, r: 0, so: 0, l: 0 }; list.forEach(x => add(gs, x.v)); add(sum, gs);
+        rows.push(`<tr class="pgrp-row" data-g="${e(name)}" tabindex="0" role="button" aria-expanded="true"><td colspan="3"><i class="fa-solid fa-chevron-down pgrp-ic" aria-hidden="true"></i> ${e(name)} <span class="pgrp-n">${list.length} người</span></td>${cells(gs)}</tr>`);
+        list.forEach(x => rows.push(row(x)));
+      });
+    } else people.forEach(x => { add(sum, x.v); rows.push(row(x)); });
     rows.push(`<tr class="total-row"><td colspan="3">TỔNG CỘNG</td><td>${sum.t}</td><td>${sum.o}</td><td>${sum.d}</td>
       <td>${sum.s}</td><td>${sum.r}</td><td>${sum.so}</td><td>${sum.l}</td></tr>`);
-    document.querySelector('#personTable tbody').innerHTML = rows.join('');
+    const tb = document.querySelector('#personTable tbody'); tb.innerHTML = rows.join('');
+    if (byDept && !tb.dataset.bound) {
+      tb.dataset.bound = '1';
+      const flip = tr => { const open = tr.getAttribute('aria-expanded') !== 'true'; tr.setAttribute('aria-expanded', open); tr.classList.toggle('shut', !open);
+        tb.querySelectorAll('tr[data-dept]').forEach(r => { if (r.dataset.dept === tr.dataset.g) r.hidden = !open; }); };
+      tb.addEventListener('click', ev => { const tr = ev.target.closest('.pgrp-row'); if (tr) flip(tr); });
+      tb.addEventListener('keydown', ev => { const tr = ev.target.closest('.pgrp-row'); if (tr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); flip(tr); } });
+    }
   }
 
   isSoon(t) { return t.status === 'Mở' && t.daysLeft >= 0 && t.daysLeft <= 3; }

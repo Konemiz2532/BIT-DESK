@@ -25,6 +25,7 @@ window.PageInit = api => {
   const $ = id => document.getElementById(id), e = Utils.esc, dlg = $('admDialog');
   const S = { users: [], duties: [], departments: [], positions: [], logins: [], audit: [], tab: 'users', loaded: {} };
   const meId = () => Account.user && Account.user.id;
+  Utils.skTables(document, 6);   // khung chờ: mọi bảng còn trống hiện hàng xám cho tới khi dữ liệu về (loadXxx ghi đè)
   const fold = s => Utils.fold ? Utils.fold(s) : String(s || '').toLowerCase();
   const fail = err => Utils.showError(err.message);
   // root (quản trị hệ thống): toàn bộ; quản trị viên phòng: chỉ phạm vi phòng mình (máy chủ đã lọc dữ liệu và tự chặn — ở đây chỉ ẩn nút / lựa chọn không dùng được)

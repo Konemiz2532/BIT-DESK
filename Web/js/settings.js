@@ -216,3 +216,11 @@ Chức năng này sẽ <b>thu thập các dữ liệu tài chính cá nhân do b
   loadSessions().catch(() => {});
   show();
 };
+
+/** Giao diện (Lần 116): chọn Sáng / Tối / Theo máy (theme.js) */
+(() => {
+  const box = () => document.getElementById('themePick');
+  const draw = () => { const b = box(); if (!b || !window.Theme) return; const cur = Theme.get(); b.innerHTML = [['light', 'sun', 'Sáng'], ['dark', 'moon', 'Tối'], ['auto', 'circle-half-stroke', 'Theo máy']].map(([k, ic, n]) => `<button type="button" role="radio" aria-checked="${cur === k}" data-theme-set="${k}"><i class="fa-solid fa-${ic}" aria-hidden="true"></i>${n}</button>`).join(''); };
+  document.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (!b) return; Theme.set(b.dataset.themeSet); draw(); });
+  document.addEventListener('DOMContentLoaded', draw);
+})();

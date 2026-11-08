@@ -1,5 +1,19 @@
 // js/utils.js
 const Utils = {
+  /** Khung chờ (Lần 127): n dòng kiểu danh sách trò chuyện / thông báo (vòng tròn + 2 dòng xám lấp lánh), dùng cho vùng sẽ được ghi đè khi dữ liệu về */
+  skChats(n = 5) {
+    const w = [['48%', '72%'], ['38%', '64%'], ['56%', '80%'], ['44%', '58%'], ['52%', '70%'], ['34%', '76%']];
+    return Array.from({ length: n }, (_, i) => `<div class="sk-chat" data-sk><span class="sk-circle"></span><div><div class="sk-ln" style="width:${w[i % 6][0]}"></div><div class="sk-ln s" style="width:${w[i % 6][1]}"></div></div></div>`).join('');
+  },
+  /** Khung chờ (Lần 127): điền các hàng xám vào mọi thân bảng còn trống trong vùng root (cột = số ô ở hàng tiêu đề); dữ liệu về, trang ghi đè innerHTML là hết */
+  skTables(root = document, n = 5) {
+    const w = [['34%', '78%'], ['46%', '66%'], ['28%', '84%'], ['40%', '72%'], ['52%', '60%']];
+    root.querySelectorAll('.table-wrap tbody:empty').forEach(tb => {
+      const t = tb.closest('table'), c = (t.querySelector('thead tr') || { children: [1] }).children.length;
+      tb.innerHTML = Array.from({ length: n }, (_, i) => `<tr class="sk-row" data-sk><td colspan="${c}"><div class="sk-ln" style="width:${w[i % 5][0]}"></div><div class="sk-ln s" style="width:${w[i % 5][1]}"></div></td></tr>`).join('');
+    });
+    setTimeout(() => root.querySelectorAll('tr[data-sk]').forEach(x => x.remove()), 20000);   // tải treo / lỗi: gỡ khung chờ, khỏi xám mãi
+  },
   esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },
@@ -147,6 +161,13 @@ const Utils = {
 
   /** Thông báo ngắn (xanh) ở giữa phía dưới, tự tắt sau vài giây */
   /** Thông báo nổi ở dưới màn hình. kind = 'err': nền đỏ (lỗi) */
+  /** Màn hình trống có hướng dẫn (Lần 115): biểu tượng + tiêu đề + lời giải thích + nút hành động.
+   *  o = { icon: 'inbox', title, text, compact, actions: [{ label, click: '#idNút' | clear: true, ghost: true }] }
+   *  click: bấm giúp nút đã có trên trang (không hiện nếu nút đó không có / đang ẩn → người không có quyền không thấy nút thừa); clear: xóa các ô tìm / lọc của trang. */
+  empty(o) {
+    const e = Utils.esc, acts = (o.actions || []).filter(a => !a.click || (() => { const b = document.querySelector(a.click); return b && !b.hidden && b.offsetParent !== null; })());
+    return `<div class="es${o.compact ? ' compact' : ''}"><span class="es-ic"><i class="fa-solid fa-${e(o.icon || 'inbox')}" aria-hidden="true"></i></span><b class="es-t">${e(o.title)}</b>${o.text ? `<p>${e(o.text)}</p>` : ''}${acts.length ? `<div class="es-acts">${acts.map(a => `<button type="button" class="btn${a.ghost ? ' ghost' : ''}" ${a.click ? `data-es-click="${e(a.click)}"` : 'data-es-clear'}>${e(a.label)}</button>`).join('')}</div>` : ''}</div>`;
+  },
   toast(msg, kind) {
     const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg; document.body.appendChild(t);
     setTimeout(() => t.remove(), kind === 'err' ? 7000 : 4500);
