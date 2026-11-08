@@ -965,15 +965,19 @@ dialog.ui-dlg { width: min(440px, 92vw); padding: 0; border-radius: 14px; overfl
 @media (max-width: 600px) { .scope-list { grid-template-columns: 1fr; } .scope-box { margin-left: 0; } }
 
 /* Cây tổ chức (Quản trị → Cơ cấu tổ chức) và nhóm tài khoản theo cây */
-.org-table tr.org-root td { background: var(--b-eef3fb); font-weight: 600; color: var(--t-0f2a55); }
-.org-table tr.org-root i { color: var(--t-1a3a6b); margin-right: 4px; }
-.org-table .org-name { position: relative; display: inline-block; }
+.org-table tr.org-lv1 td, .org-table tr.org-lv2 td { background: var(--b-eef3fb); font-weight: 600; color: var(--t-0f2a55); }
+.org-table tr.org-lv1 i, .org-table tr.org-lv2 i { color: var(--t-1a3a6b); }
+.org-table .org-name { position: relative; display: inline-flex; align-items: center; }
 .org-table .org-name i { color: var(--t-57606f); margin-right: 4px; width: 16px; text-align: center; }
-.org-table tr.org-d0 td:first-child { padding-left: 34px; }
-.org-table tr.org-d1 td:first-child { padding-left: 64px; }
-.org-table tr.org-d0 .org-name::before, .org-table tr.org-d1 .org-name::before { content: ''; position: absolute; left: -16px; top: -12px; width: 11px; height: 21px;
+.org-table .org-tog { width: 20px; height: 20px; padding: 0; margin-right: 2px; border: 0; background: none; color: var(--t-57606f); cursor: pointer; border-radius: 4px; }
+.org-table .org-tog:hover { background: var(--b-e9f0fa); } .org-table .org-tog i { margin: 0; font-size: 11px; transition: transform .15s; } .org-table .org-tog.fold i { transform: rotate(-90deg); }
+.org-table .org-tog-sp { display: inline-block; width: 22px; }
+.org-table tr.org-lv2 td:first-child { padding-left: 30px; }
+.org-table tr.org-lv3 td:first-child { padding-left: 52px; }
+.org-table tr.org-lv4 td:first-child { padding-left: 82px; }
+.org-table tr.org-lv2 .org-name::before, .org-table tr.org-lv3 .org-name::before, .org-table tr.org-lv4 .org-name::before { content: ''; position: absolute; left: -16px; top: -12px; width: 11px; height: 21px;
   border-left: 1px solid var(--l-b8c4d6); border-bottom: 1px solid var(--l-b8c4d6); border-bottom-left-radius: 4px; }
-.org-table tr.org-d1 td { background: var(--b-fbfcfe); }
+.org-table tr.org-lv4 td { background: var(--b-fbfcfe); }
 #uTable tr.grp-row.grp-sub td { padding-left: 38px; font-size: 13px; background: var(--b-e9f0fa); box-shadow: inset 4px 0 0 var(--l-93b4e8); border-top-width: 2px; }
 .scope-quick { margin: 10px 0 2px; font-size: 12.5px; } .scope-quick a { color: var(--t-2563eb); text-decoration: none; } .scope-quick a:hover { text-decoration: underline; }
 .scope-sec h4 i { color: var(--t-57606f); margin-right: 2px; font-size: 11px; }
@@ -1711,3 +1715,19 @@ td.empty .es { padding: 18px 8px; } .nm-empty .es, .chat-list .es { padding: 22p
 .form-grid label.fin-pick { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--t-2c3e50); padding: 2px 0 6px; cursor: pointer; }
 .fin-pick input { width: 16px; height: 16px; accent-color: var(--b-2563eb); }
 .form-grid [hidden] { display: none !important; }
+
+/* Chọn đơn vị theo cây (Lần 138, kiểu Cục Chứng thực số): khung chọn trong form tài khoản + hộp "Chọn đơn vị" */
+.org-field { display: flex; flex-direction: column; gap: 4px; } .org-field .org-lbl { font-size: 12px; color: var(--t-57606f); }
+.org-sel { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; background: var(--b-ffffff); min-height: 40px; }
+.org-path { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; font-size: 13px; }
+.org-chip { padding: 2px 9px; border: 1px solid var(--l-b8c4d6); border-radius: 12px; background: var(--b-eef3fb); color: var(--t-0f2a55); font-size: 12px; line-height: 1.5; }
+.org-chip.last { font-weight: 700; border-color: var(--l-93b4e8); } .org-sep { font-size: 9px; color: var(--t-57606f); } .org-none { color: var(--t-57606f); font-size: 13px; }
+.org-btn { flex: none; white-space: nowrap; }
+dialog.org-pick { width: min(540px, 94vw); }
+.org-find { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; margin-bottom: 8px; } .org-find i { color: var(--t-57606f); }
+.org-find input { flex: 1; border: 0; outline: 0; font: inherit; font-size: 13px; background: transparent; color: var(--t-2c3e50); }
+.org-found { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-height: 190px; overflow: auto; }
+.org-found button { text-align: left; padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; background: var(--b-ffffff); color: var(--t-2c3e50); font: inherit; font-size: 13px; cursor: pointer; } .org-found button:hover { background: var(--b-eef3fb); }
+.org-levels { display: grid; gap: 10px; margin: 6px 0 14px; } .org-levels label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--t-57606f); }
+.org-levels select { padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; font: inherit; font-size: 13px; color: var(--t-2c3e50); background: var(--b-ffffff); } .org-levels select:disabled { opacity: .55; }
+

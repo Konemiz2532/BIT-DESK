@@ -56,7 +56,7 @@ window.PageInit = api => {
     form.elements.position.disabled = !isAdminRole(u.role) || u.role === 'root'; form.elements.position.title = isAdminRole(u.role) ? '' : 'Chỉ quản trị viên đổi được chức vụ';
     form.elements.fullName.readOnly = !isAdminRole(u.role); // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
     $('fDept').value = u.departmentName || 'Chưa thuộc phòng';
-    $('pMeta').innerHTML = [['Quyền', e(ROLE_NAMES[u.role] || u.role)],
+    $('pMeta').innerHTML = [['Thuộc', '<span id="pPath" class="muted-s">…</span>'], ['Quyền', e(ROLE_NAMES[u.role] || u.role)],
       ['Lĩnh vực', (u.duties || []).length ? u.duties.map(d => `<span class="badge duty" title="${e(d.code)}">${e(d.name)}</span>`).join(' ') : 'Chưa được phân'],
       // Lãnh đạo: các lĩnh vực tự xem được gom thành một dòng (tên đơn vị + số lĩnh vực), bấm để xổ danh sách. Quyền xem tạm thời: liệt kê kèm hạn
       ...(() => {
@@ -69,6 +69,13 @@ window.PageInit = api => {
       })(),
       ['Tạo lúc', e(Fmt.time(u.createdAt))], ['Đăng nhập gần nhất', e(Fmt.time(u.lastLoginAt))]]
       .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    // Lần 137: đường từ gốc tới nút của mình trong cây tổ chức (UBND tỉnh › Sở › Phòng…)
+    api.req('GET', '/api/org/tree').then(nodes => {
+      const by = new Map(nodes.map(n => [n.id, n]));
+      let n = u.departmentId ? by.get(u.departmentId) : nodes.find(x => x.level === (u.role === 'root' ? 1 : 2));
+      const path = []; for (let g = 0; n && g < 8; n = by.get(n.parent_id), g++) path.unshift(n.short_name || n.name);
+      const el = $('pPath'); if (el) { el.textContent = path.join(' › ') || '—'; el.classList.remove('muted-s'); }
+    }).catch(() => { const el = $('pPath'); if (el) el.textContent = '—'; });
     // ô "Được xem" của lãnh đạo: thu nhỏ chữ tới khi vừa một dòng
     const sm = $('pMeta').querySelector('.vd-drop summary');
     if (sm) for (let fs = 12; sm.scrollWidth > sm.clientWidth && fs > 8.5; fs -= .5) sm.style.fontSize = fs - .5 + 'px';

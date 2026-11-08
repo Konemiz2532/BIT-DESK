@@ -294,7 +294,16 @@ async function handle(req, res, p, me, { readBody, send, db, syncTasks, sheetWri
   const pm = p.match(/^\/api\/admin\/departments(?:\/(\d+))?$/);
   if (pm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
     const id = pm[1] && +pm[1], cur = id ? adb.prepare('SELECT * FROM departments WHERE id = ?').get(id) : null;
-    if (id ? !cur || cur.level < 3 || !(root || inSc(cur.id)) : m !== 'POST') return ok(404, { error: 'Không tìm thấy phòng' });
+    if (id ? !cur || !(root || (cur.level >= 3 && inSc(cur.id))) : m !== 'POST') return ok(404, { error: 'Không tìm thấy phòng' });
+    // Lần 137: nút tỉnh / sở (cấp 1, 2) — chỉ root đổi tên + tên viết tắt; không xóa, không đổi cấp (thêm sở mới: giai đoạn 2, khi đã cô lập dữ liệu giữa các sở)
+    if (cur && cur.level < 3) {
+      if (m === 'DELETE') return ok(400, { error: `Không xóa được ${cur.level === 1 ? 'nút cấp tỉnh' : 'sở'} "${cur.name}".` });
+      const b = await readBody(req), nm = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150), sh = String('short_name' in b ? b.short_name ?? '' : cur.short_name).replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!nm) return ok(400, { error: 'Tên không được để trống' });
+      adb.prepare('UPDATE departments SET name = ?, short_name = ? WHERE id = ?').run(nm, sh, cur.id);
+      A('department_update', `${cur.level === 1 ? 'Cấp tỉnh' : 'Sở'}: ${cur.name} → ${nm}${sh ? ` (${sh})` : ''}`);
+      return ok(200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(cur.id));
+    }
     // Quản trị viên phòng: chỉ thêm / sửa / xóa phòng con của đơn vị mình (không sửa chính phòng / đơn vị của mình — việc của root)
     if (!root && cur && cur.id === myDep) return ok(403, { error: 'Phòng / đơn vị của bạn chỉ quản trị hệ thống (root) sửa được. Bạn quản lý được các phòng con.' });
     if (!root && !cur && (adb.prepare('SELECT kind, parent_id FROM departments WHERE id = ?').get(myDep) || {}).kind !== 'donvi')
