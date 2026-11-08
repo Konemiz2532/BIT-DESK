@@ -731,9 +731,32 @@ setInterval(() => {
   // Phiếu đề nghị: nhắc người tạo xác nhận / tự Hoàn thành — kiểm tra lúc khởi động (bù thời gian máy chủ tắt) và mỗi 30 phút
   const proposalTick = () => { try { proposals.tick(); } catch (e) { log('Lỗi nhắc phiếu đề nghị:', e.message); } };
   proposalTick(); setInterval(proposalTick, 30 * 60000);
+  startDbBackup(); // đặt TRƯỚC lần đồng bộ Google Sheet (đồng bộ chậm / treo vì mất mạng không được cản sao lưu)
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
   reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
   sheetWrite.start();
   require('./tokenwatch').start(); // token VGCA của quản trị viên: kiểm thu hồi (CRL) + nhắc sắp hết hạn
 })();
+
+// Sao lưu CSDL tự động (Lần 130): mỗi ngày MỘT bản (từ 02:00; chưa có bản nào thì sau khởi động ~2 phút) vào Backups/DB-backups, giữ 14 bản mới nhất (tiền tố "daily").
+// Chỉ chạy khi máy chủ dùng đúng thư mục Data/ cạnh Server/ VÀ có thư mục ../../Backups/DB-backups (cấu trúc Production) — máy chủ thử (DATA_DIR khác) không đụng tới.
+// Ép bằng biến BACKUP_DIR (thư mục đích) hoặc BACKUP_DIR=off để tắt; BACKUP_DELAY_MS đổi độ trễ lần kiểm đầu (dùng khi thử). Lỗi chỉ ghi nhật ký, không làm sập máy chủ.
+function startDbBackup() {
+  const env = process.env.BACKUP_DIR;
+  if (env === 'off') return;
+  const dir = env ? path.resolve(env) : path.resolve(__dirname, '..', '..', 'Backups', 'DB-backups');
+  if (!env && (path.resolve(cfg.DATA_DIR) !== path.resolve(__dirname, '..', 'Data') || !fs.existsSync(dir))) return;
+  const { backup, stamp } = require('./backup-db');
+  const tick = () => {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const last = fs.readdirSync(dir).filter(n => /^daily-\d{8}-\d{6}$/.test(n)).sort().pop(), now = new Date();
+      if (last && (last.slice(6, 14) === stamp(now).slice(0, 8) || now.getHours() < 2)) return; // hôm nay đã có rồi / chưa tới 02:00
+      const r = backup({ dataDir: cfg.DATA_DIR, keyFile: cfg.TWOFA_KEY_FILE, destRoot: dir, prefix: 'daily', keep: 14 });
+      log(`Đã sao lưu CSDL tự động (${r.files.join(', ')}) → ${path.basename(r.dest)}` + (r.removed.length ? `; xóa bản cũ ${r.removed.length}` : ''));
+    } catch (e) { log('Lỗi sao lưu CSDL tự động:', e.message); }
+  };
+  setTimeout(tick, +process.env.BACKUP_DELAY_MS || 120000).unref();
+  setInterval(tick, 10 * 60000).unref();
+}
