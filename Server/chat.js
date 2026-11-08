@@ -77,9 +77,10 @@ const approval = (userId, refId, text) => post(sysChat('approval', userId), null
 
 /** Danh bạ: tài khoản đang hoạt động (ảnh đại diện tải riêng qua /api/chat/avatar/:id) */
 function people() {
-  const deps = new Map(adb.prepare('SELECT id, name, short_name FROM departments').all().map(d => [d.id, d.short_name || d.name]));
-  return adb.prepare('SELECT id, username, full_name, role, department_id, position, active, updated_at, avatar IS NOT NULL AND avatar <> \'\' AS has_av FROM users WHERE fin_only = 0 ORDER BY full_name').all()   // fin_only (Lần 135): tài khoản chỉ dùng QLCT không nằm trong danh bạ
-    .map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username, role: x.role, dept: deps.get(x.department_id) || '', position: x.position || '',
+  const all = adb.prepare('SELECT id, name, short_name, level FROM departments').all(), deps = new Map(all.map(d => [d.id, d.short_name || d.name])), multi = all.filter(d => d.level === 2).length > 1;
+  const orgs = new Map(all.filter(d => d.level === 2).map(d => [d.id, d.short_name || d.name]));   // Lần 140: nhiều sở → nhãn "Phòng – Sở" (danh bạ liên sở)
+  return adb.prepare('SELECT id, username, full_name, role, department_id, org_id, position, active, updated_at, avatar IS NOT NULL AND avatar <> \'\' AS has_av FROM users WHERE fin_only = 0 ORDER BY full_name').all()   // fin_only (Lần 135): tài khoản chỉ dùng QLCT không nằm trong danh bạ
+    .map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username, role: x.role, dept: [deps.get(x.department_id) || '', multi && x.org_id ? orgs.get(x.org_id) || '' : ''].filter(Boolean).join(' – '), position: x.position || '',
       active: !!x.active, avatar: x.has_av ? `/api/chat/avatar/${x.id}?v=${x.updated_at || 0}` : '' }));
 }
 const member = (chatId, uid) => db.prepare('SELECT * FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, uid);

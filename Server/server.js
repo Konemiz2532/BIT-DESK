@@ -5,6 +5,7 @@ const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 
+const org = require('./org'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -39,8 +40,8 @@ const clean = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => {
 }));
 const nkey = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();   // so tên không phân biệt hoa/thường
 // Đơn vị quản lý gõ tự do trên chứng thư: nếu chưa có trong danh mục thì tự thêm
-const ensureUnit = name => {
-  if (name && !db.prepare('SELECT name FROM units').all().some(u => nkey(u.name) === nkey(name))) db.prepare('INSERT INTO units (name) VALUES (?)').run(name);
+const ensureUnit = (name, orgId) => {   // Lần 139: danh mục đơn vị riêng từng sở (orgId = sở của người thao tác)
+  if (name && !db.prepare('SELECT name FROM units WHERE org_id IS ?').all(orgId).some(u => nkey(u.name) === nkey(name))) { try { db.prepare('INSERT INTO units (name, org_id) VALUES (?, ?)').run(name, orgId); } catch { /* tên đã có ở sở khác (UNIQUE toàn cục, gỡ ở giai đoạn 2B) */ } }
 };
 // Quyền chỉnh sửa (thêm/sửa/xóa, import, xuất biên bản): hiện mọi quyền đều có (auth.canWrite). Người dùng đã được kiểm tra đăng nhập ở bộ xử lý chính (req.user)
 const authed = req => auth.canWrite(req.user);
@@ -66,11 +67,11 @@ const seeDutyIds = u => new Set([...u.duties, ...(u.viewDuties || [])].map(d => 
 /** Map field_id → [duty_id] */
 const fieldLinks = () => { const m = new Map(); for (const r of db.prepare('SELECT field_id, duty_id FROM field_duties').all()) (m.get(r.field_id) || m.set(r.field_id, []).get(r.field_id)).push(r.duty_id); return m; };
 // Danh mục mặc định (is_default): lĩnh vực nào cũng có → ai cũng thấy, chỉ admin sửa. own = chỉ tính lĩnh vực phụ trách (chọn danh mục cho nhiệm vụ)
-const fieldVisible = (u, f, ids, own) => isRoot(u) || !!f.is_default || ids.some(id => (own ? myDutyIds(u) : seeDutyIds(u)).has(id));
+const fieldVisible = (u, f, ids, own) => org.ok(u, f) && (isRoot(u) || !!f.is_default || ids.some(id => (own ? myDutyIds(u) : seeDutyIds(u)).has(id)));
 /** Người thường chỉ sửa được danh mục mà mọi lĩnh vực của nó đều do mình phụ trách (không sửa danh mục dùng chung với lĩnh vực khác) */
-const fieldEditable = (u, f, ids) => isRoot(u) || (!f.is_default && ids.length > 0 && ids.every(id => myDutyIds(u).has(id)));
+const fieldEditable = (u, f, ids) => org.ok(u, f) && (isRoot(u) || (!f.is_default && ids.length > 0 && ids.every(id => myDutyIds(u).has(id))));
 /** Mã các danh mục người này KHÔNG được thấy → ẩn luôn nhiệm vụ thuộc các danh mục đó */
-const hiddenFieldCodes = (u, own) => { const L = fieldLinks(); return new Set(db.prepare('SELECT id, code, is_default FROM fields').all().filter(f => !fieldVisible(u, f, L.get(f.id) || [], own)).map(f => f.code)); };
+const hiddenFieldCodes = (u, own) => { const L = fieldLinks(); return new Set(db.prepare(`SELECT id, code, is_default, org_id FROM fields WHERE 1 = 1${org.only(u)}`).all().filter(f => !fieldVisible(u, f, L.get(f.id) || [], own)).map(f => f.code)); };
 /** Gắn lại toàn bộ lĩnh vực của một danh mục */
 const setFieldDuties = (fieldId, ids) => {
   db.prepare('DELETE FROM field_duties WHERE field_id = ?').run(fieldId);
@@ -91,7 +92,8 @@ function syncOwner(owner, rows) {
   const common = ['task', 'basis', 'result', 'note', 'done', 'progress', 'start_date', 'deadline', 'dl_hour'];
   const pick = (r, keys) => Object.fromEntries(keys.map(k => [k, r[k]]));
   // Chỉ đụng nhiệm vụ nguồn sheet: nhiệm vụ nhập trên web của người trùng tên không bao giờ bị sửa / xóa
-  const ins = db.prepare(`INSERT INTO tasks (source, owner, stt, priority, field, reject, ${common.join(',')}) VALUES ('sheet', @owner, @stt, @priority, @field, @reject, ${common.map(c => '@' + c).join(',')})`);
+  const so = org.defaultOrgId();   // Lần 139: nhiệm vụ lấy từ Google Sheet thuộc sở mặc định (sheet chỉ cấu hình cho một sở)
+  const ins = db.prepare(`INSERT INTO tasks (source, owner, stt, priority, field, reject, org_id, ${common.join(',')}) VALUES ('sheet', @owner, @stt, @priority, @field, @reject, ${so == null ? 'NULL' : +so}, ${common.map(c => '@' + c).join(',')})`);
   const upd = db.prepare(`UPDATE tasks SET ${common.map(c => `${c} = @${c}`).join(', ')} WHERE source = 'sheet' AND owner = @owner AND stt = @stt`);
   const have = new Set(db.prepare("SELECT stt FROM tasks WHERE source = 'sheet' AND owner = ?").all(owner).map(r => r.stt)), seen = new Set();
   let added = 0, snap = 0;
@@ -113,15 +115,15 @@ function syncOwner(owner, rows) {
 const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead'; // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
 const leadSub = u => auth.isDeptLead(u) && u.departmentId ? auth.deptSubtree(u.departmentId) : []; // lãnh đạo phòng (đơn vị trực thuộc: cả phòng con)
 /** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo Sở, admin) */
-const webVisible = (u, t) => seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id);
+const webVisible = (u, t) => org.ok(u, t) && (seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id));
 /** Nhiệm vụ web: xóa / khôi phục — lãnh đạo như trên, chuyên viên chỉ nhiệm vụ do chính mình tạo */
-const webDeletable = (u, t) => seesAllTasks(u) || leadSub(u).includes(t.department_id) || t.created_by === u.id;
+const webDeletable = (u, t) => org.ok(u, t) && (seesAllTasks(u) || leadSub(u).includes(t.department_id) || t.created_by === u.id);
 const userNames = () => new Map(auth.adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
 /** Người được giao nhiệm vụ web: tài khoản đang hoạt động thuộc phòng nhập trên web, và
  *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo Sở, admin: bất kỳ ai */
 function assignees(u) {
   const sub = leadSub(u), deps = new Map(auth.deptTree().map(d => [d.id, d]));
-  return auth.adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0 ORDER BY full_name").all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
+  return auth.adb.prepare(`SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)} ORDER BY full_name`).all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
     .filter(x => (deps.get(x.department_id) || { tasks_from: 'web' }).tasks_from === 'web' && (x.id === u.id || seesAllTasks(u) || sub.includes(x.department_id)))
     .map(x => ({ id: x.id, name: x.full_name || x.username, departmentId: x.department_id || null, departmentName: x.department_id ? (deps.get(x.department_id) || {}).label || '' : '' }));
 }
@@ -132,23 +134,23 @@ function assignees(u) {
 function taskScope(u) {
   const me = ownerOf(u), all = seesAllTasks(u), lead = auth.isLead(u) && u.departmentId, sub = new Set(auth.deptSubtree(u.departmentId));
   const deps = new Map(auth.deptTree().map(d => [d.id, { ...d, name: d.label }]));
-  const byKey = new Map(auth.adb.prepare("SELECT full_name, department_id FROM users WHERE full_name <> ''").all().map(x => [sheet.nameKey(x.full_name), x]));
+  const byKey = new Map(auth.adb.prepare(`SELECT full_name, department_id FROM users WHERE full_name <> ''${org.only(u)}`).all().map(x => [sheet.nameKey(x.full_name), x]));
   const people = new Map(), keys = new Set();
   const add = (key, name, dep) => { if (people.has(key)) return; const d = deps.get(dep) || {}; people.set(key, { key, name, departmentId: dep, departmentName: d.name || '', departmentShort: d.short_name || '' }); };
-  for (const { owner } of db.prepare("SELECT DISTINCT owner FROM tasks WHERE source = 'sheet'").all()) {
+  for (const { owner } of db.prepare(`SELECT DISTINCT owner FROM tasks WHERE source = 'sheet'${org.only(u)}`).all()) {
     const key = sheet.nameKey(owner), x = byKey.get(key), dep = x ? x.department_id || null : null;
     if (!(all || key === me || (lead && sub.has(dep)))) continue;
     keys.add(key); add(key, owner, dep);
   }
   const names = userNames();
-  for (const t of db.prepare("SELECT owner_id, department_id, created_by FROM tasks WHERE source = 'web' AND deleted_at IS NULL").all())
+  for (const t of db.prepare(`SELECT owner_id, department_id, created_by, org_id FROM tasks WHERE source = 'web' AND deleted_at IS NULL${org.only(u)}`).all())
     if (webVisible(u, t)) { const n = names.get(t.owner_id) || '(Không rõ)'; add(sheet.nameKey(n), n, t.department_id || null); }
   return { keys, people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi')) };
 }
 /** Nhiệm vụ (chưa xóa, cả hai nguồn) người u xem được. Danh mục bị ẩn (khác lĩnh vực) chỉ lọc trên nhiệm vụ sheet của chính mình */
 function visibleTasks(u) {
   const hidden = hiddenFieldCodes(u), me = ownerOf(u), { keys } = taskScope(u);
-  return db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all().filter(t => {
+  return db.prepare(`SELECT * FROM tasks WHERE deleted_at IS NULL${org.only(u)} ORDER BY id`).all().filter(t => {
     if (t.source === 'web') return webVisible(u, t);
     const k = sheet.nameKey(t.owner);
     return keys.has(k) && !(k === me && hidden.has(t.field));
@@ -191,7 +193,7 @@ function cleanTask(d, u, cur) {
   for (const k of ['basis', 'result', 'note']) if (k in d) set[k] = txt(d[k], 5000);
   if ('priority' in d) { if (d.priority && !cfg.PRIORITIES.includes(d.priority)) return { error: 'Ưu tiên không hợp lệ' }; set.priority = d.priority || ''; }
   if ('field' in d) {
-    if (d.field && (!db.prepare('SELECT 1 FROM fields WHERE code = ?').get(d.field) || hiddenFieldCodes(u, true).has(d.field))) return { error: 'Danh mục nhiệm vụ không hợp lệ' };
+    if (d.field && (!db.prepare(`SELECT 1 FROM fields WHERE code = ?${org.only(u)}`).get(d.field) || hiddenFieldCodes(u, true).has(d.field))) return { error: 'Danh mục nhiệm vụ không hợp lệ' };
     set.field = d.field || '';
   }
   for (const k of ['reject', 'done']) if (k in d) set[k] = d[k] && d[k] !== '0' ? 1 : 0;
@@ -286,9 +288,9 @@ function seedDepartments() {
 async function catalog(req, res, kind, id) {
   const m = req.method, isField = kind === 'fields', key = isField ? 'code' : 'name', u = req.user;
   if (m === 'GET' && !id) {
-    if (!isField) return send(res, 200, db.prepare('SELECT u.*, (SELECT COUNT(*) FROM cts c WHERE c.manager = u.name) AS used FROM units u ORDER BY u.id').all());
+    if (!isField) return send(res, 200, db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM cts c WHERE c.manager = u.name AND c.org_id IS u.org_id) AS used FROM units u WHERE 1 = 1${org.only(u, 'u.org_id')} ORDER BY u.id`).all());
     const dm = dutyMap(), L = fieldLinks();
-    return send(res, 200, db.prepare('SELECT f.id, f.code, f.name, f.description, f.is_default, (SELECT COUNT(*) FROM tasks t WHERE t.field = f.code) AS used FROM fields f ORDER BY f.id').all()
+    return send(res, 200, db.prepare(`SELECT f.id, f.code, f.name, f.description, f.is_default, f.org_id, (SELECT COUNT(*) FROM tasks t WHERE t.field = f.code AND t.org_id IS f.org_id) AS used FROM fields f WHERE 1 = 1${org.only(u, 'f.org_id')} ORDER BY f.id`).all()
       .filter(f => fieldVisible(u, f, L.get(f.id) || [])).map(f => {
         const ids = (L.get(f.id) || []).filter(id => dm.has(id));
         return { ...f, is_default: !!f.is_default, duties: f.is_default ? [] : ids.map(id => dm.get(id)).sort((a, b) => a.code.localeCompare(b.code)), editable: fieldEditable(u, f, ids) && !tier.restricted(u) };
@@ -298,14 +300,14 @@ async function catalog(req, res, kind, id) {
   if (!authed(req)) return send(res, 403, { error: NO_WRITE });
   const cur = id ? db.prepare(`SELECT * FROM ${kind} WHERE id = ?`).get(id) : null;
   const curIds = isField && cur ? (fieldLinks().get(cur.id) || []) : [];
-  if (id ? !cur || (isField && !fieldVisible(u, cur, curIds)) : m !== 'POST') return send(res, 404, { error: 'Không tìm thấy mục này' });
+  if (id ? !cur || !org.ok(u, cur) || (isField && !fieldVisible(u, cur, curIds)) : m !== 'POST') return send(res, 404, { error: 'Không tìm thấy mục này' });
   // Ai cũng thêm được; chỉ admin xóa được. Danh mục nhiệm vụ: người thường chỉ sửa danh mục chỉ thuộc lĩnh vực mình phụ trách
   if (m === 'DELETE' && !(isRoot(u) || (u.role === 'admin' && (isField ? fieldEditable(u, cur, curIds) : auth.hasDuty(u, cfg.CTS_DUTY))))) return send(res, 403, { error: 'Chỉ quản trị viên mới được xóa.' });
   if (isField && m === 'PATCH' && !fieldEditable(u, cur, curIds))
     return send(res, 403, { error: cur.is_default ? 'Danh mục mặc định chỉ quản trị viên sửa được.' : 'Danh mục này dùng chung với lĩnh vực khác, chỉ quản trị viên sửa được.' });
   if (m === 'DELETE') {
     tx(() => {
-      if (isField) { db.prepare("UPDATE tasks SET field = '' WHERE field = ?").run(cur.code); db.prepare('DELETE FROM field_duties WHERE field_id = ?').run(id); } // nhiệm vụ đang dùng → "Chưa chọn"
+      if (isField) { db.prepare("UPDATE tasks SET field = '' WHERE field = ? AND org_id IS ?").run(cur.code, cur.org_id); db.prepare('DELETE FROM field_duties WHERE field_id = ?').run(id); } // nhiệm vụ đang dùng → "Chưa chọn"
       db.prepare(`DELETE FROM ${kind} WHERE id = ?`).run(id);
     });
     return send(res, 200, { deleted: id });
@@ -313,7 +315,7 @@ async function catalog(req, res, kind, id) {
   const d = await readBody(req), val = s => String(s ?? '').replace(/\s+/g, ' ').trim();
   const v = { [key]: val(key in d ? d[key] : cur && cur[key]) };
   if (!v[key]) return send(res, 400, { error: isField ? 'Mã danh mục không được để trống' : 'Tên đơn vị không được để trống' });
-  if (db.prepare(`SELECT id, ${key} FROM ${kind}`).all().some(r => r.id !== id && nkey(r[key]) === nkey(v[key])))
+  if (db.prepare(`SELECT id, ${key} FROM ${kind} WHERE org_id IS ?`).all(cur ? cur.org_id : org.mine(u)).some(r => r.id !== id && nkey(r[key]) === nkey(v[key])))   // Lần 140: mã / tên riêng theo sở
     return send(res, 409, { error: (isField ? 'Đã có danh mục trùng mã' : 'Đã có đơn vị trùng tên') + ` "${v[key]}"` });
   if (isField) {
     v.name = val('name' in d ? d.name : cur && cur.name); v.description = String('description' in d ? d.description : (cur && cur.description) ?? '').trim();
@@ -332,8 +334,8 @@ async function catalog(req, res, kind, id) {
   if (m === 'POST') {
     let nid;
     tx(() => {
-      nid = isField ? db.prepare('INSERT INTO fields (code, name, description, is_default) VALUES (@code, @name, @description, @is_default)').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default }).lastInsertRowid
-        : db.prepare('INSERT INTO units (name) VALUES (@name)').run(v).lastInsertRowid;
+      nid = isField ? db.prepare('INSERT INTO fields (code, name, description, is_default, org_id) VALUES (@code, @name, @description, @is_default, @org_id)').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default, org_id: org.mine(u) }).lastInsertRowid
+        : db.prepare('INSERT INTO units (name, org_id) VALUES (@name, @org_id)').run({ ...v, org_id: org.mine(u) }).lastInsertRowid;
       if (isField) setFieldDuties(nid, v.duty_ids || []);
     });
     if (isField) sheetWrite.syncFields(); // danh mục mới → thêm vào ô thả xuống cột E của Google Sheet (chạy nền)
@@ -341,11 +343,11 @@ async function catalog(req, res, kind, id) {
   }
   tx(() => {   // đổi mã/tên → cập nhật luôn dữ liệu đang dùng
     if (isField) {
-      if (v.code !== cur.code) db.prepare('UPDATE tasks SET field = ? WHERE field = ?').run(v.code, cur.code);
+      if (v.code !== cur.code) db.prepare('UPDATE tasks SET field = ? WHERE field = ? AND org_id IS ?').run(v.code, cur.code, cur.org_id);
       db.prepare('UPDATE fields SET code = @code, name = @name, description = @description, is_default = @is_default WHERE id = @id').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default, id });
       if (v.duty_ids) setFieldDuties(id, v.duty_ids);
     } else {
-      if (v.name !== cur.name) db.prepare('UPDATE cts SET manager = ? WHERE manager = ?').run(v.name, cur.name);
+      if (v.name !== cur.name) db.prepare('UPDATE cts SET manager = ? WHERE manager = ? AND org_id IS ?').run(v.name, cur.name, cur.org_id);
       db.prepare('UPDATE units SET name = @name WHERE id = @id').run({ ...v, id });
     }
   });
@@ -399,7 +401,7 @@ async function api(req, res, p) {
       const k = JSON.stringify(row), g = groups.get(k);
       if (g) g[11]++; else groups.set(k, [...row, 1]);
     }
-    return send(res, 200, { owners, depts: Object.fromEntries(auth.deptTree().map(d => [d.id, d.label])), rows: [...groups.values()] });
+    return send(res, 200, { owners, depts: Object.fromEntries(auth.deptTree(req.user).map(d => [d.id, d.label])), rows: [...groups.values()] });
   }
   if (m === 'GET' && p === '/api/tasks/people') return send(res, 200, taskScope(req.user).people); // cho bộ lọc phòng / cá nhân
   // Thêm nhiệm vụ trên web: ai được giao cho ai (phòng dùng Google Sheet không thêm được)
@@ -413,9 +415,9 @@ async function api(req, res, p) {
     if (!assignees(u).some(x => x.id === ownerId))
       return send(res, 403, { error: ownerId === u.id && auth.taskSource(u.departmentId) === 'sheet' ? 'Phòng của bạn nhập nhiệm vụ từ Google Sheet, không thêm nhiệm vụ trên web.' : 'Bạn không giao được nhiệm vụ cho người này.' });
     const r = cleanTask(d, u, null); if (r.error) return send(res, 400, { error: r.error });
-    const owner = auth.adb.prepare('SELECT full_name, username, department_id FROM users WHERE id = ?').get(ownerId), now = Date.now();
+    const owner = auth.adb.prepare('SELECT full_name, username, department_id, org_id FROM users WHERE id = ?').get(ownerId), now = Date.now();
     const v = { priority: '', field: '', basis: '', result: '', note: '', reject: 0, done: 0, progress: 0.6, start_date: '', deadline: '', dl_hour: 17, ...r.set, // tiến độ mặc định 60% (form web không có ô tiến độ)
-      source: 'web', owner: owner.full_name || owner.username, owner_id: ownerId, department_id: owner.department_id || null, stt: nextWebStt(ownerId),
+      source: 'web', owner: owner.full_name || owner.username, owner_id: ownerId, department_id: owner.department_id || null, org_id: owner.org_id ?? org.mine(u), stt: nextWebStt(ownerId),
       assigned_by: ownerId === u.id ? null : u.id, created_by: u.id, created_at: now, updated_at: now };
     const ks = Object.keys(v), id = db.prepare(`INSERT INTO tasks (${ks.join(',')}) VALUES (${ks.map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
     auth.audit(u, 'task_create', `#${id} ${v.task.slice(0, 80)}${v.assigned_by ? ' → giao cho ' + v.owner : ''}`, req);
@@ -444,14 +446,14 @@ async function api(req, res, p) {
     return send(res, 200, webRow(req.user, getTask(t.id)));
   }
   if (m === 'GET' && p === '/api/duties') { // lĩnh vực được chọn khi thêm danh mục nhiệm vụ: admin = tất cả, người khác = lĩnh vực mình phụ trách
-    return send(res, 200, isRoot(req.user) ? auth.adb.prepare('SELECT id, code, name FROM duties ORDER BY code').all() : req.user.duties);
+    return send(res, 200, isRoot(req.user) ? auth.adb.prepare(`SELECT id, code, name FROM duties WHERE 1 = 1${org.only(req.user)} ORDER BY code`).all() : req.user.duties);
   }
-  if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList().map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
+  if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList(req.user).map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
   if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
     if (!ctsOk(req.user)) return send(res, 403, { error: NO_CTS });
     if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });
   }
-  if (m === 'GET' && p === '/api/cts') return send(res, 200, db.prepare('SELECT * FROM cts ORDER BY id').all().map(r => maskCTS(r, req)));
+  if (m === 'GET' && p === '/api/cts') return send(res, 200, db.prepare(`SELECT * FROM cts WHERE 1 = 1${org.only(req.user)} ORDER BY id`).all().map(r => maskCTS(r, req)));
   if (m === 'POST' && p === '/api/sync/tasks') { // nút làm mới (chỉ admin): lỗi chi tiết chỉ ghi log / hiện ở Quản trị. Người khác chờ đồng bộ tự động (SYNC_MINUTES)
     if (!isAdmin(req.user)) return send(res, 403, { error: 'Chỉ quản trị viên mới yêu cầu đồng bộ ngay được. Dữ liệu vẫn tự cập nhật định kỳ.' });
     try { return send(res, 200, { tasks: await syncTasks() }); }
@@ -465,7 +467,7 @@ async function api(req, res, p) {
     let fileRows; const buf = await readRaw(req);
     try { fileRows = ctsImport.parse(buf); } catch (e) { return send(res, 400, { error: e.message }); }
     const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
-    const result = ctsImport.plan(fileRows, db.prepare('SELECT * FROM cts ORDER BY id').all(), today);
+    const result = ctsImport.plan(fileRows, db.prepare(`SELECT * FROM cts WHERE 1 = 1${org.only(req.user)} ORDER BY id`).all(), today);
     if (apply) {
       tx(() => result.ready.forEach(x => {
         const ks = Object.keys(x.set);
@@ -482,7 +484,7 @@ async function api(req, res, p) {
     if (!keyed(req)) return send(res, 403, keyErr(req));   // biên bản có mật khẩu thiết bị
     const d = await readBody(req), ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
     if (!ids.length || ids.length > 500) return send(res, 400, { error: 'Chưa chọn thiết bị nào' });
-    const got = new Map(db.prepare(`SELECT * FROM cts WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids).map(r => [r.id, r]));
+    const got = new Map(db.prepare(`SELECT * FROM cts WHERE id IN (${ids.map(() => '?').join(',')})${org.only(req.user)}`).all(...ids).map(r => [r.id, r]));
     if (got.size !== ids.length) return send(res, 404, { error: 'Có thiết bị không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.' });
     const chosen = ids.map(id => got.get(id)), now = new Date(), p2 = n => String(n).padStart(2, '0');
     const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, blank = chosen.filter(r => !r.handover);
@@ -519,8 +521,8 @@ async function api(req, res, p) {
     if ('owner_id' in d && +d.owner_id !== wt.owner_id) { // giao lại: người mới phải nằm trong phạm vi giao của mình; nhiệm vụ theo phòng của người mới
       const nid = +d.owner_id;
       if (!assignees(u).some(x => x.id === nid)) return send(res, 403, { error: 'Bạn không giao được nhiệm vụ cho người này.' });
-      const o = auth.adb.prepare('SELECT full_name, username, department_id FROM users WHERE id = ?').get(nid);
-      Object.assign(set, { owner_id: nid, owner: o.full_name || o.username, department_id: o.department_id || null, stt: nextWebStt(nid), assigned_by: nid === u.id ? null : u.id });
+      const o = auth.adb.prepare('SELECT full_name, username, department_id, org_id FROM users WHERE id = ?').get(nid);
+      Object.assign(set, { owner_id: nid, owner: o.full_name || o.username, department_id: o.department_id || null, org_id: o.org_id ?? wt.org_id, stt: nextWebStt(nid), assigned_by: nid === u.id ? null : u.id });
     }
     if (!Object.keys(set).length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
     set.updated_at = Date.now();
@@ -539,7 +541,7 @@ async function api(req, res, p) {
     if (d.field && hiddenFieldCodes(req.user, true).has(d.field)) return send(res, 400, { error: 'Danh mục nhiệm vụ không hợp lệ' });
     const set = {};
     if ('priority' in d) { if (d.priority && !cfg.PRIORITIES.includes(d.priority)) return send(res, 400, { error: 'Ưu tiên không hợp lệ' }); set.priority = d.priority || ''; }
-    if ('field' in d) { if (d.field && !db.prepare('SELECT 1 FROM fields WHERE code = ?').get(d.field)) return send(res, 400, { error: 'Lĩnh vực không hợp lệ' }); set.field = d.field || ''; }
+    if ('field' in d) { if (d.field && !db.prepare(`SELECT 1 FROM fields WHERE code = ?${org.only(req.user)}`).get(d.field)) return send(res, 400, { error: 'Lĩnh vực không hợp lệ' }); set.field = d.field || ''; }
     if ('reject' in d) set.reject = d.reject ? 1 : 0;
     const ks = Object.keys(set);
     if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
@@ -556,7 +558,7 @@ async function api(req, res, p) {
       const d = clean(await readBody(req));
       if (!d.name) return send(res, 400, { error: 'Thiếu tên chứng thư số' });
       if (d.password && !keyed(req)) return send(res, 403, keyErr(req));
-      const ins = insertCTS(d); ensureUnit(d.manager);
+      const ins = insertCTS(d, org.mine(req.user)); ensureUnit(d.manager, org.mine(req.user));
       if (d.password) auth.audit(req.user, 'cts_password', `Đặt mật khẩu cho chứng thư mới #${ins.lastInsertRowid} "${d.name}"`, req);
       return send(res, 201, maskCTS(getCTS(ins.lastInsertRowid), req));
     }
@@ -565,17 +567,17 @@ async function api(req, res, p) {
       if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
       if ('name' in d && !d.name) return send(res, 400, { error: 'Tên chứng thư số không được để trống' });
       const old = getCTS(id);
-      if (!old) return send(res, 404, { error: 'Không tìm thấy chứng thư' });
+      if (!old || !org.ok(req.user, old)) return send(res, 404, { error: 'Không tìm thấy chứng thư' });
       if ('password' in d && d.password !== old.password) {
         if (!keyed(req)) return send(res, 403, keyErr(req));
         auth.audit(req.user, 'cts_password', `Sửa mật khẩu chứng thư #${id} "${old.name}"`, req);
       }
       db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...d, id });
-      if (d.manager) ensureUnit(d.manager);
+      if (d.manager) ensureUnit(d.manager, old.org_id);
       return send(res, 200, maskCTS(getCTS(id), req));
     }
     if (m === 'DELETE' && id) {
-      return db.prepare('DELETE FROM cts WHERE id = ?').run(id).changes ? send(res, 200, { deleted: id }) : send(res, 404, { error: 'Không tìm thấy chứng thư' });
+      return db.prepare(`DELETE FROM cts WHERE id = ?${org.only(req.user)}`).run(id).changes ? send(res, 200, { deleted: id }) : send(res, 404, { error: 'Không tìm thấy chứng thư' });
     }
   }
   send(res, 404, { error: 'Không có API này' });
@@ -698,6 +700,14 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
+    if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user) });   // Lần 140: root chọn sở đang xem (0 = tất cả)
+    if (p === '/api/org/active' && req.method === 'POST') {
+      if (user.role !== 'root') return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được sở đang xem.' });
+      const d = await readBody(req), id = +d.orgId || 0;
+      if (id && !org.list().some(o => o.id === id)) return send(res, 400, { error: 'Sở không hợp lệ' });
+      auth.adb.prepare('UPDATE sessions SET active_org = ? WHERE id = ?').run(id, user.sid);
+      return send(res, 200, { ok: true, active: id });
+    }
     if (p === '/api/org/tree' && req.method === 'GET') return send(res, 200, auth.orgTreeFor(user));   // Lần 136: cây tổ chức người dùng được nhìn thấy (đường tới nút của mình + cây con nếu là quản trị viên / lãnh đạo); root: cả cây
     if (await admin.handle(req, res, p, user, { readBody, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)
@@ -732,7 +742,7 @@ setInterval(() => {
 
 (async () => {
   try { auth.ensureFirstAdmin(); } catch (e) { log('Không khởi tạo được tài khoản:', e.message); }
-  try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
+  try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); org.repair(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
   // Phiếu đề nghị: nhắc người tạo xác nhận / tự Hoàn thành — kiểm tra lúc khởi động (bù thời gian máy chủ tắt) và mỗi 30 phút
   const proposalTick = () => { try { proposals.tick(); } catch (e) { log('Lỗi nhắc phiếu đề nghị:', e.message); } };
   proposalTick(); setInterval(proposalTick, 30 * 60000);

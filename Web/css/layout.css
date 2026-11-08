@@ -1731,3 +1731,7 @@ dialog.org-pick { width: min(540px, 94vw); }
 .org-levels { display: grid; gap: 10px; margin: 6px 0 14px; } .org-levels label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--t-57606f); }
 .org-levels select { padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; font: inherit; font-size: 13px; color: var(--t-2c3e50); background: var(--b-ffffff); } .org-levels select:disabled { opacity: .55; }
 
+/* Root chọn sở đang xem (menu tài khoản, Lần 140) */
+.acc-org { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; font-size: 12px; color: var(--t-57606f); }
+.acc-org select { padding: 6px 8px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; font: inherit; font-size: 13px; color: var(--t-2c3e50); background: var(--b-ffffff); max-width: 100%; }
+

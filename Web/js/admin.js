@@ -20,7 +20,7 @@ const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu'
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
 const ROLE_RANK = { unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
 /** Tên sở (nút cấp 2 trong cây tổ chức); chưa tải cây thì tên mặc định trong cấu hình */
-const orgName = () => (((window.__orgTree || []).find(n => n.level === 2)) || {}).name || CONFIG.ORG_NAME;
+const orgName = () => (window.__user && window.__user.orgName) || (((window.__orgTree || []).find(n => n.level === 2)) || {}).name || CONFIG.ORG_NAME;
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
 
 window.PageInit = api => {
@@ -74,6 +74,8 @@ window.PageInit = api => {
   async function loadUsers() {
     [S.users, S.duties, S.departments, S.positions, S.orgTree] = await Promise.all([...['users', 'duties', 'departments', 'positions'].map(k => api.req('GET', '/api/admin/' + k)), api.req('GET', '/api/org/tree')]); window.__orgTree = S.orgTree; // Lần 137: cây 4 cấp người dùng được nhìn thấy
     S.loaded.users = true;
+    S.orgMissing = []; if (isRoot()) try { S.orgMissing = (await api.req('GET', '/api/admin/orgs/missing')).missing || []; } catch { /* phiên OTP: chưa tạo sở được */ }
+    $('orgSeed').hidden = !S.orgMissing.length; $('orgSeed').textContent = S.orgMissing.length ? ` Tạo các sở còn thiếu (${S.orgMissing.length})` : '';
     $('cUsers').textContent = S.users.length; $('cKeys').textContent = S.users.filter(u => u.hasKey && !isAdminRole(u.role)).length; $('cDuties').textContent = S.duties.length; $('cPos').textContent = S.positions.length; $('cOrg').textContent = S.departments.length;
     const sel = $('uDuty'), cur = sel.value; sel.length = 1;
     S.duties.forEach(d => sel.add(new Option(`${d.code} — ${d.name}`, d.id))); sel.value = cur;
@@ -89,11 +91,12 @@ window.PageInit = api => {
     // Nhóm theo phòng: lãnh đạo Sở (quyền lãnh đạo đơn vị, hoặc không thuộc phòng và giữ chức vụ cấp Sở) vào nhóm Sở; trong nhóm: theo thứ tự chức vụ
     const posOf = u => S.positions.find(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase());
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
+    const orgShort = id => { const n = (S.orgTree || []).find(x => x.id === id); return n ? n.short_name || n.name : ''; }, multiOrg = new Set(S.departments.map(d => d.org_id)).size > 1;   // nhiều sở cùng hiện (root xem "tất cả"): thêm tên sở sau tên phòng
     const isSo = u => u.role === 'unit_lead' || (!u.departmentId && !!(posOf(u) || {}).at_so); // Giám đốc Trung tâm thuộc phòng Trung tâm → nhóm phòng
     // Quản trị hệ thống (root) là nhóm riêng trên cùng; quản trị viên phòng là cán bộ → nằm trong nhóm phòng của mình
-    const groupOf = u => u.role === 'root' ? 'admin' : u.finOnly ? 'fin' : isSo(u) ? 'so' : u.departmentId || 'none';
-    const groups = [{ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }, { key: 'so', name: orgName(), icon: 'fa-landmark' },
-      ...S.departments.map(d => ({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0 })), { key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' }, { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
+    const groupOf = u => u.role === 'root' ? 'admin' : u.finOnly ? 'fin' : isSo(u) ? 'so' + (u.orgId || '') : u.departmentId || 'none';
+    const groups = [{ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }, ...(S.orgTree || []).filter(n => n.level === 2).map(n => ({ key: 'so' + n.id, name: n.name, icon: 'fa-landmark' })),
+      ...S.departments.map(d => ({ key: d.id, name: d.label + (multiOrg ? ' – ' + orgShort(d.org_id) : ''), icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0 })), { key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' }, { key: 'none', name: 'Chưa thuộc phòng', icon: 'fa-circle-question' }]
       .map(g => ({ ...g, users: list.filter(u => groupOf(u) === g.key)
         .sort((a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi')) }))
       .filter(g => g.users.length);
@@ -401,20 +404,40 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       if (x) { // phòng / đơn vị (cấp 3, 4): có số liệu + nguồn nhiệm vụ
         src = (x.tasks_from === 'sheet' ? '<span class="badge s-warn" title="Nhiệm vụ kéo từ Google Sheet">Google Sheet</span>' : '<span class="badge s-info" title="Nhiệm vụ nhập trên web">Nhập trên web</span>') + (x.depth && !x.task_source ? ' <small class="muted-s">(theo đơn vị)</small>' : '');
         nd = x.duties; nu = x.users;
-      } else if (n.level === 2 && isRoot()) { nd = S.duties.filter(d => d.shared).length; nu = S.users.filter(u => !u.departmentId).length; }
+      } else if (n.level === 2 && isRoot()) { // số liệu chỉ có cho sở đang xem (dữ liệu các sở khác chưa tải): người cấp sở = tài khoản không phòng của sở đó (không tính root)
+        const act = (window.__user || {}).activeOrg;
+        if (act == null || act === n.id) { nd = S.duties.filter(d => d.shared && d.org_id === n.id).length; nu = S.users.filter(u => !u.departmentId && !u.finOnly && u.orgId === n.id).length; }
+      }
       const canDel = x && n.canEdit && !(x.duties || x.users || x.children);
       const acts = [];
-      if (n.canEdit && n.level >= 3) acts.push(`<button type="button" class="icon-act" data-pact="up" title="Lên trên (trong cùng cấp)"${first ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
+      const foreign = n.level >= 3 && !x;   // phòng của sở KHÁC sở đang xem (root): chỉ xem — chọn sở đó ở menu tài khoản → "Đang xem sở" để sửa
+      if (foreign) return `<tr data-id="${n.id}" data-lv="${n.level}" class="org-lv${n.level}${last ? ' org-last' : ''}"><td><span class="org-name">${tog}<i class="fa-solid ${LV_ICON(n)}"></i> <b>${e(n.name)}</b></span></td>
+      <td>${LV_BADGE(n)}</td><td>${short}</td><td class="muted-s">—</td><td class="c">—</td><td class="c">—</td><td class="actions"><span class="muted-s" title="Chọn sở này ở menu tài khoản → Đang xem sở để sửa">—</span></td></tr>`;
+      if (n.canEdit && n.level >= 3) acts.push(`<button type="button" class="icon-act" data-pact="up\"" title="Lên trên (trong cùng cấp)"${first ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
         <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>`);
-      if (n.level === 1 && isRoot()) acts.push('<button type="button" class="icon-act" disabled title="Thêm sở mới: có ở giai đoạn 2 (sau khi dữ liệu các sở được tách riêng)"><i class="fa-solid fa-folder-plus"></i></button>');
+      if (n.level === 1 && isRoot()) acts.push('<button type="button" class="icon-act" data-pact="addorg" title="Thêm sở / cơ quan ngang sở"><i class="fa-solid fa-folder-plus"></i></button>');
+      else if (n.level === 2 && !(n.id === (window.__user || {}).activeOrg || (isRoot() === false))) { /* sở khác sở đang xem: thêm phòng ở sở đó cần chọn "Đang xem sở" */ }
       else if (n.canAdd.length) acts.push(`<button type="button" class="icon-act" data-pact="add" title="${n.level === 2 ? 'Thêm phòng / đơn vị trực thuộc sở' : 'Thêm phòng cho đơn vị này'}"><i class="fa-solid fa-folder-plus"></i></button>`);
       if (n.canEdit) acts.push(`<button type="button" class="icon-act" data-pact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>`);
-      if (n.canEdit && n.level >= 3) acts.push(`<button type="button" class="icon-act danger" data-pact="del" title="${canDel ? 'Xóa' : 'Còn lĩnh vực / tài khoản / phòng con'}"${canDel ? '' : ' disabled'}><i class="fa-solid fa-trash"></i></button>`);
+      if (n.level === 2 && isRoot() && n.canEdit) acts.push('<button type="button" class="icon-act danger" data-pact="delorg" title="Xóa sở (chỉ khi chưa có phòng, tài khoản, dữ liệu)"><i class="fa-solid fa-trash"></i></button>');
+      if (n.canEdit && n.level >= 3) acts.push(`<button type="button" class="icon-act danger" data-pact="del\"" title="${canDel ? 'Xóa' : 'Còn lĩnh vực / tài khoản / phòng con'}"${canDel ? '' : ' disabled'}><i class="fa-solid fa-trash"></i></button>`);
       return `<tr data-id="${n.id}" data-lv="${n.level}" class="org-lv${n.level}${last && n.level > 2 ? ' org-last' : ''}"><td><span class="org-name">${tog}<i class="fa-solid ${LV_ICON(n)}"></i> <b>${e(n.name)}</b>${x && x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span></td>
       <td>${LV_BADGE(n)}</td><td>${short}</td><td>${src}</td><td class="c">${nd}</td><td class="c">${nu}</td>
       <td class="actions">${acts.join('') || '<span class="muted-s" title="Ngoài quyền sửa của bạn: cấp trên hoặc quản trị hệ thống sửa">—</span>'}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="empty">Chưa có dữ liệu</td></tr>';
   }
+  /** Thêm sở / cơ quan ngang sở (root) */
+  const orgAddForm = () => openDialog(`<form><h3>Thêm sở / cơ quan ngang sở</h3><div class="form-grid">
+      <label class="wide">Tên *<input name="name" maxlength="150" required list="orgNames" placeholder="VD: Sở Y tế"><datalist id="orgNames">${(S.orgMissing || []).map(n => `<option value="${e(n)}">`).join('')}</datalist></label>
+      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: SỞ Y TẾ"></label></div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Sở mới bắt đầu rỗng (chưa phòng, tài khoản, dữ liệu), kèm bộ mẫu chức vụ dùng chung và loại phiếu đề nghị. Chọn sở này ở menu tài khoản → "Đang xem sở" rồi thêm phòng, tài khoản.</p>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm sở</button></div></form>`, async v => {
+    await api.req('POST', '/api/admin/departments', { ...v, kind: 'so', parent_id: '' }); dlg.close(); await loadUsers(); Utils.toast('Đã thêm sở');
+  });
+  $('orgSeed').addEventListener('click', async () => {
+    const n = (S.orgMissing || []).length; if (!n || !await Dlg.confirm(`Tạo ${n} sở / cơ quan ngang sở còn thiếu trong danh sách đã duyệt?\n\n${S.orgMissing.join('\n')}`)) return;
+    try { const r = await api.req('POST', '/api/admin/orgs/seed', {}); await loadUsers(); Utils.toast(`Đã tạo ${r.created.length} sở`); } catch (err) { fail(err); }
+  });
   /** Sửa tên nút tỉnh / sở (cấp 1, 2) — chỉ root */
   const nodeForm = n => openDialog(`<form><h3>Sửa ${n.level === 1 ? 'nút cấp tỉnh' : 'sở'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(n.name)}" maxlength="150" required></label>
@@ -460,6 +483,11 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     if (tg) { const id = +tg.closest('tr').dataset.id; S.orgFold.has(id) ? S.orgFold.delete(id) : S.orgFold.add(id); return renderDepartments(); }
     const b = ev.target.closest('[data-pact]'); if (!b || b.disabled) return;
     const nid = +b.closest('tr').dataset.id, n = (S.orgTree || []).find(r => r.id === nid), x = S.departments.find(r => r.id === nid);
+    if (b.dataset.pact === 'addorg') return orgAddForm();
+    if (b.dataset.pact === 'delorg') {
+      if (!await Dlg.confirm(`Xóa sở "${n.name}"?\nChỉ xóa được khi sở chưa có phòng, tài khoản hay dữ liệu nào.`)) return;
+      try { await api.req('DELETE', '/api/admin/departments/' + n.id); await loadUsers(); } catch (err) { fail(err); } return;
+    }
     if (b.dataset.pact === 'add') return depForm(null, x ? x.id : null);   // nút sở (không có trong danh sách phòng) → phòng / đơn vị thuộc sở
     if (b.dataset.pact === 'edit') return n && n.level < 3 ? nodeForm(n) : depForm(x);
     if (b.dataset.pact === 'up' || b.dataset.pact === 'down') { try { await api.req('PATCH', '/api/admin/departments/' + x.id, { move: b.dataset.pact }); await loadUsers(); } catch (err) { fail(err); } return; }

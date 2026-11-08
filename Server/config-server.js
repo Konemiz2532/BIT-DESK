@@ -75,6 +75,10 @@ module.exports = {
   TOKEN_ROOTS: ['F04BA4B459A7C9A1B971AD9B1CB833E695A80C79AEA63B174B66A70EDFE2FDB8', ...String(process.env.TOKEN_ROOTS || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean)],         // sai mã bước 2 bấy nhiêu lần trong một lượt → phải nhập lại mật khẩu (còn khóa tăng dần theo tài khoản như mật khẩu)
   REQUEST_HOURS: [4, 24, 72, 168], // các mốc thời hạn khi xin quyền xem tạm thời một lĩnh vực (giờ)
   // Chức vụ nạp lần đầu nếu bảng positions còn trống: [tên, dùng ở cấp Sở], theo thứ tự trên → dưới. Sau đó quản lý ở trang Quản trị → Chức vụ (tick phòng).
+  // Các sở / cơ quan ngang sở của tỉnh (Lần 140, người dùng duyệt 08/11/2026): [tên, tên viết tắt]. Nút "Tạo các sở còn thiếu" ở Quản trị → Cơ cấu tổ chức tạo những sở chưa có
+  ORG_SEED: [['Văn phòng UBND tỉnh', 'VP UBND TỈNH'], ['Sở Nông nghiệp và Môi trường', 'SỞ NN&MT'], ['Sở Y tế', 'SỞ Y TẾ'], ['Sở Tài chính', 'SỞ TÀI CHÍNH'], ['Sở Văn hóa, Thể thao và Du lịch', 'SỞ VH,TT&DL'],
+    ['Sở Tư pháp', 'SỞ TƯ PHÁP'], ['Sở Công Thương', 'SỞ CÔNG THƯƠNG'], ['Sở Khoa học và Công nghệ', 'SỞ KH&CN'], ['Sở Xây dựng', 'SỞ XÂY DỰNG'], ['Sở Nội vụ', 'SỞ NỘI VỤ'],
+    ['Sở Giáo dục và Đào tạo', 'SỞ GD&ĐT'], ['Sở Dân tộc và Tôn giáo', 'SỞ DT&TG'], ['Thanh tra tỉnh', 'THANH TRA TỈNH']],
   POSITION_SEED: [['Giám đốc', 1], ['Phó Giám đốc', 1], ['Chánh Văn phòng', 0], ['Chi cục trưởng', 0], ['Trưởng phòng', 0], ['Phó Chánh Văn phòng', 0],
     ['Phó Chi cục trưởng', 0], ['Phó Trưởng phòng', 0], ['Chuyên viên', 0], ['Kế toán', 0]],
   PKG_DUTIES: ['KT', 'ĐT'],   // mã lĩnh vực được dùng trang Gói thầu (Kế toán, Đấu thầu); admin và lãnh đạo (phòng / đơn vị) luôn được

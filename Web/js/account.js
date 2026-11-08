@@ -144,6 +144,15 @@ const Account = {
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
+      // Lần 140: root chọn SỞ ĐANG XEM (nhiều sở) — dữ liệu mọi trang theo sở này; "Tất cả các sở" xem gộp. Đổi xong tải lại trang
+      if (u.role === 'root') api.req('GET', '/api/org/list').then(r => {
+        if (!r.orgs || r.orgs.length < 2) return;
+        const wrap = el('label', 'acc-org'); wrap.append(el('span', '', 'Đang xem sở'));
+        const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Sở đang xem');
+        sel.innerHTML = r.orgs.map(o => `<option value="${o.id}"${o.id === r.active ? ' selected' : ''}>${Utils.esc(o.name)}</option>`).join('') + `<option value="0"${r.active === 0 ? ' selected' : ''}>— Tất cả các sở —</option>`;
+        sel.addEventListener('change', async () => { try { await api.req('POST', '/api/org/active', { orgId: +sel.value }); location.reload(); } catch (e) { alert(e.message); } });
+        wrap.append(sel); menu.insertBefore(wrap, menu.children[2] || null); // sau khối thông tin + đường kẻ
+      }).catch(() => { });
       // Thanh bên: thêm mục Quản trị cho admin
       const nav = document.querySelector('.app-sidebar nav');
       if (isAdminRole(u.role) && nav && !nav.querySelector('a[href="admin.html"]')) {

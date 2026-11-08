@@ -4,7 +4,7 @@
 // chỉ người đăng ký, chủ trì, người được mời và admin xem. Sửa / dời / hủy: người đăng ký, chủ trì, admin.
 // Thông báo 🔔: mời họp, đổi giờ / địa điểm, hủy họp (kèm người xử lý phiếu đề nghị chuẩn bị họp còn mở). Nhắc họp trong bản nhắc việc sáng (reminders.js).
 // Phiếu đề nghị loại hội nghị gắn được với cuộc họp (proposals.meeting_id) — xem proposals.js.
-const { db, tx } = require('./db'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), { adb } = auth;
+const { db, tx } = require('./db'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), org = require('./org'), { adb } = auth;
 
 db.exec(`CREATE TABLE IF NOT EXISTS meeting_rooms (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,7 +48,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const names = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
-const rooms = all => db.prepare(`SELECT * FROM meeting_rooms ${all ? '' : 'WHERE active = 1'} ORDER BY sort_order, id`).all();
+const rooms = (all, u) => db.prepare(`SELECT * FROM meeting_rooms WHERE 1 = 1${all ? '' : ' AND active = 1'}${u ? org.only(u) : ''} ORDER BY sort_order, id`).all();   // Lần 139: phòng họp riêng từng sở
 const roomName = id => (db.prepare('SELECT name FROM meeting_rooms WHERE id = ?').get(id) || {}).name || '(phòng đã xóa)';
 const placeOf = m => m.location_kind === 'room' ? roomName(m.room_id) : m.location_kind === 'online' ? 'Trực tuyến' : m.location_text;
 const peopleOf = id => db.prepare('SELECT user_id FROM meeting_people WHERE meeting_id = ?').all(id).map(r => r.user_id);
@@ -60,8 +60,9 @@ const label = m => m.private && !m.title ? `cuộc họp riêng tư ${when(m)}` 
 /** Người trong cuộc: người đăng ký, chủ trì, người được mời */
 const CHAIR_ROLES = ['unit_lead', 'dept_lead', 'sub_lead']; // được chủ trì họp: lãnh đạo Sở, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
 const insiders = m => [...new Set([m.created_by, m.chair_id, ...peopleOf(m.id)].filter(Boolean))];
-const canFull = (u, m) => u.role === 'root' || !m.private || insiders(m).includes(u.id); // xem đầy đủ
-const canEdit = (u, m) => u.role === 'root' || m.created_by === u.id || m.chair_id === u.id;
+const canFull = (u, m) => org.ok(u, m) && (u.role === 'root' || !m.private || insiders(m).includes(u.id)); // xem đầy đủ (Lần 139: chỉ cuộc họp của sở mình)
+const canEdit = (u, m) => org.ok(u, m) && (u.role === 'root' || m.created_by === u.id || m.chair_id === u.id);
+const getMu = (u, id) => { const x = getM(id); return x && org.ok(u, x) ? x : null; };   // cuộc họp theo id, KHÔNG trả cuộc họp của sở khác
 
 /** Phiếu đề nghị gắn với cuộc họp (bảng proposals có thể chưa có cột meeting_id ở lần chạy đầu) */
 const hasPropCol = () => db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id');
@@ -80,7 +81,7 @@ function view(u, m, mp = names(), full = canFull(u, m)) {
 }
 
 /** Kiểm tra, chuẩn hóa dữ liệu gửi lên; cur = cuộc họp đang sửa. Trả về { v, people } */
-function cleanMeeting(d, cur) {
+function cleanMeeting(d, cur, u) {
   const v = {}, g = k => (k in d ? d[k] : cur ? cur[k] : undefined);
   v.private = g('private') ? 1 : 0;
   v.title = clean(g('title'), 300); if (!v.title && !v.private) throw fail('Hãy ghi tên cuộc họp (họp riêng tư thì để trống được).');
@@ -90,20 +91,20 @@ function cleanMeeting(d, cur) {
   if (v.end <= v.start) throw fail('Giờ kết thúc phải sau giờ bắt đầu');
   v.chair_id = +g('chair_id') || null;
   // Lần 89: chủ trì chỉ là lãnh đạo Sở / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
-  if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0")
-    : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role IN (${CHAIR_ROLES.map(() => '?').join(',')})`)).get(v.chair_id, ...(cur && cur.chair_id === v.chair_id ? [] : CHAIR_ROLES)))
+  if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`)
+    : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role IN (${CHAIR_ROLES.map(() => '?').join(',')})${org.only(u)}`)).get(v.chair_id, ...(cur && cur.chair_id === v.chair_id ? [] : CHAIR_ROLES)))
     throw fail('Hãy chọn người chủ trì (lãnh đạo Sở hoặc lãnh đạo phòng / đơn vị)');
   v.location_kind = g('location_kind') || 'room';
   if (!['room', 'online', 'other'].includes(v.location_kind)) throw fail('Địa điểm không hợp lệ');
   v.room_id = v.location_kind === 'room' ? +g('room_id') || null : null;
   v.location_text = v.location_kind === 'other' ? clean(g('location_text'), 200) : '';
-  if (v.location_kind === 'room' && !(v.room_id && db.prepare('SELECT 1 FROM meeting_rooms WHERE id = ? AND active = 1').get(v.room_id))
+  if (v.location_kind === 'room' && !(v.room_id && db.prepare(`SELECT 1 FROM meeting_rooms WHERE id = ? AND active = 1${org.only(u)}`).get(v.room_id))
     && !(cur && cur.room_id === v.room_id)) throw fail('Hãy chọn phòng họp');
   if (v.location_kind === 'other' && !v.location_text) throw fail('Hãy ghi địa điểm');
   v.guests = clean(g('guests'), 2000); v.content = clean(g('content'), 5000);
   v.people = Math.max(0, Math.min(5000, Math.round(+g('people') || 0)));
   const people = 'people_ids' in d ? [...new Set((Array.isArray(d.people_ids) ? d.people_ids : []).map(Number).filter(Number.isInteger))]
-    .filter(id => adb.prepare("SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0").get(id)) : null; // bỏ tài khoản quản trị hệ thống (quản trị viên phòng là cán bộ: vẫn dự họp)
+    .filter(id => adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`).get(id)) : null; // bỏ tài khoản quản trị hệ thống (quản trị viên phòng là cán bộ: vẫn dự họp)
   // trùng phòng: cùng phòng, cùng ngày, khung giờ giao nhau (cuộc họp chưa hủy)
   if (v.location_kind === 'room') {
     const c = db.prepare("SELECT * FROM meetings WHERE status = 'active' AND location_kind = 'room' AND room_id = ? AND day = ? AND start < ? AND ? < end AND id <> ?")
@@ -144,12 +145,12 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root';
 
   // ===== Phòng họp (admin) =====
-  if (p === '/api/meeting-rooms' && m === 'GET') return ok(200, rooms(admin));
+  if (p === '/api/meeting-rooms' && m === 'GET') return ok(200, rooms(admin, u));
   const rm = p.match(/^\/api\/meeting-rooms(?:\/(\d+))?$/);
   if (rm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
     if (!admin) return ok(403, { error: 'Chỉ quản trị viên quản lý phòng họp.' });
     const id = rm[1] && +rm[1], cur = id && db.prepare('SELECT * FROM meeting_rooms WHERE id = ?').get(id);
-    if (id && !cur) return ok(404, { error: 'Không tìm thấy phòng họp' });
+    if (id && (!cur || !org.ok(u, cur))) return ok(404, { error: 'Không tìm thấy phòng họp' });
     if (m === 'DELETE') { // đã có cuộc họp thì chỉ ẩn
       if (db.prepare('SELECT 1 FROM meetings WHERE room_id = ?').get(id)) db.prepare('UPDATE meeting_rooms SET active = 0 WHERE id = ?').run(id);
       else db.prepare('DELETE FROM meeting_rooms WHERE id = ?').run(id);
@@ -159,8 +160,8 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     if ('name' in d || !id) { v.name = clean(d.name, 100); if (!v.name) return ok(400, { error: 'Tên phòng họp không được để trống' }); }
     if ('capacity' in d) v.capacity = Math.max(0, Math.round(+d.capacity || 0));
     if ('active' in d) v.active = d.active ? 1 : 0;
-    if (v.name && db.prepare('SELECT 1 FROM meeting_rooms WHERE lower(name) = lower(?) AND id <> ?').get(v.name, id || 0)) return ok(400, { error: 'Đã có phòng họp tên này' });
-    if (!id) v.sort_order = (db.prepare('SELECT MAX(sort_order) AS m FROM meeting_rooms').get().m || 0) + 1;
+    if (v.name && db.prepare('SELECT 1 FROM meeting_rooms WHERE lower(name) = lower(?) AND id <> ? AND org_id IS ?').get(v.name, id || 0, cur ? cur.org_id : org.mine(u))) return ok(400, { error: 'Đã có phòng họp tên này' });
+    if (!id) { v.sort_order = (db.prepare('SELECT MAX(sort_order) AS m FROM meeting_rooms').get().m || 0) + 1; v.org_id = org.mine(u); }
     const nid = id ? (db.prepare(`UPDATE meeting_rooms SET ${Object.keys(v).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...v, id }), id)
       : db.prepare(`INSERT INTO meeting_rooms (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
     auth.audit(u, 'meeting_room', `${id ? 'Sửa' : 'Thêm'} phòng họp ${v.name || cur.name}`, req);
@@ -169,24 +170,24 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
 
   // ===== Cuộc họp =====
   if (p === '/api/meetings/meta' && m === 'GET') { // phòng họp, danh sách người (chủ trì, thành phần) theo phòng
-    const deps = new Map(auth.deptTree().map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
-    const users = adb.prepare("SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0").all() // quản trị hệ thống không chủ trì / dự họp
+    const deps = new Map(auth.deptTree(u).map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
+    const users = adb.prepare(`SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`).all() // quản trị hệ thống không chủ trì / dự họp
       .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo Sở',
         order: x.department_id ? ((deps.get(x.department_id) || {}).order ?? 999) : -1 }))
       .sort((a, b) => a.order - b.order || (RANK[a.role] ?? 5) - (RANK[b.role] ?? 5) || a.name.localeCompare(b.name, 'vi'));
-    return ok(200, { rooms: rooms(false), users, admin, me: u.id });
+    return ok(200, { rooms: rooms(false, u), users, admin, me: u.id });
   }
   if (p === '/api/meetings' && m === 'GET') { // ?from=&to= (YYYY-MM-DD, gồm cả hai đầu)
     const q = new URL(req.url, 'http://x').searchParams, from = DAY_RE.test(q.get('from') || '') ? q.get('from') : '0000', to = DAY_RE.test(q.get('to') || '') ? q.get('to') : '9999';
     const mp = names();
-    return ok(200, db.prepare('SELECT * FROM meetings WHERE day >= ? AND day <= ? ORDER BY day, start').all(from, to).map(x => view(u, x, mp)));
+    return ok(200, db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ?${org.only(u)} ORDER BY day, start`).all(from, to).map(x => view(u, x, mp)));
   }
   if (p === '/api/meetings' && m === 'POST') {
     if (!auth.canWrite(u)) return ok(403, { error: 'Tài khoản của bạn chỉ có quyền xem.' });
-    const d = await readBody(req), { v, people } = cleanMeeting(d, null), now = Date.now();
+    const d = await readBody(req), { v, people } = cleanMeeting(d, null, u), now = Date.now();
     let id; tx(() => {
-      id = db.prepare(`INSERT INTO meetings (${Object.keys(v).join(',')}, created_by, created_at, updated_at) VALUES (${Object.keys(v).map(k => '@' + k).join(',')}, @created_by, @now, @now)`)
-        .run({ ...v, created_by: u.id, now }).lastInsertRowid;
+      id = db.prepare(`INSERT INTO meetings (${Object.keys(v).join(',')}, created_by, created_at, updated_at, org_id) VALUES (${Object.keys(v).map(k => '@' + k).join(',')}, @created_by, @now, @now, @org_id)`)
+        .run({ ...v, created_by: u.id, now, org_id: org.mine(u) }).lastInsertRowid;
       (people || []).forEach(x => db.prepare('INSERT INTO meeting_people (meeting_id, user_id) VALUES (?, ?)').run(id, x));
     });
     const x = getM(id);
@@ -198,7 +199,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (fm && m === 'POST') return ok(201, await attachments.upload(req, u, 'meeting', +fm[1], readRaw));
   const cm = p.match(/^\/api\/meetings\/(\d+)\/cancel$/);
   if (cm && m === 'POST') {
-    const x = getM(+cm[1]); if (!x || !canFull(u, x)) return ok(404, { error: 'Không tìm thấy cuộc họp' });
+    const x = getMu(u, +cm[1]); if (!x || !canFull(u, x)) return ok(404, { error: 'Không tìm thấy cuộc họp' });
     if (!canEdit(u, x) || x.status !== 'active') return ok(403, { error: 'Chỉ người đăng ký, người chủ trì (hoặc quản trị viên) hủy được cuộc họp đang có.' });
     const note = clean((await readBody(req)).note, 500);
     db.prepare("UPDATE meetings SET status = 'cancelled', cancel_note = ?, updated_at = ? WHERE id = ?").run(note, Date.now(), x.id);
@@ -208,15 +209,15 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   }
   const im = p.match(/^\/api\/meetings\/(\d+)$/);
   if (im && m === 'GET') {
-    const x = getM(+im[1]); if (!x) return ok(404, { error: 'Không tìm thấy cuộc họp' });
+    const x = getMu(u, +im[1]); if (!x) return ok(404, { error: 'Không tìm thấy cuộc họp' });
     const full = canFull(u, x), ST = { sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành', rejected: 'Từ chối', cancelled: 'Đã hủy' };
     return ok(200, { ...view(u, x, names(), full), ...(full ? { files: attachments.listFor('meeting', [x.id]).get(x.id) || [],
       proposals: propsOf(x.id).map(q => ({ id: q.id, status: q.status, status_name: ST[q.status] || q.status, type_name: q.type_name, title: q.title })) } : {}) });
   }
   if (im && m === 'PATCH') {
-    const x = getM(+im[1]); if (!x || !canFull(u, x)) return ok(404, { error: 'Không tìm thấy cuộc họp' });
+    const x = getMu(u, +im[1]); if (!x || !canFull(u, x)) return ok(404, { error: 'Không tìm thấy cuộc họp' });
     if (!auth.canWrite(u) || !canEdit(u, x) || x.status !== 'active') return ok(403, { error: 'Chỉ người đăng ký, người chủ trì (hoặc quản trị viên) sửa được cuộc họp đang có.' });
-    const d = await readBody(req), { v, people } = cleanMeeting(d, x), before = peopleOf(x.id);
+    const d = await readBody(req), { v, people } = cleanMeeting(d, x, u), before = peopleOf(x.id);
     tx(() => {
       db.prepare(`UPDATE meetings SET ${Object.keys(v).map(k => `${k} = @${k}`).join(', ')}, updated_at = @now WHERE id = @id`).run({ ...v, now: Date.now(), id: x.id });
       if (people) { db.prepare('DELETE FROM meeting_people WHERE meeting_id = ?').run(x.id); people.forEach(i => db.prepare('INSERT INTO meeting_people (meeting_id, user_id) VALUES (?, ?)').run(x.id, i)); }

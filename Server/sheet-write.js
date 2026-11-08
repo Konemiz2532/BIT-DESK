@@ -140,7 +140,7 @@ async function syncFields() {
   try { await syncFieldsOnce(); } finally { syncingFields = false; }
 }
 async function syncFieldsOnce() {
-  const codes = db.prepare("SELECT code FROM fields WHERE code <> '' ORDER BY id").all().map(r => r.code), sig = JSON.stringify(codes);
+  const codes = db.prepare("SELECT code FROM fields WHERE code <> '' AND org_id IS ? ORDER BY id").all(require('./org').defaultOrgId()).map(r => r.code), sig = JSON.stringify(codes);
   if ((db.prepare("SELECT value FROM meta WHERE key = 'sheet_fields'").get() || {}).value === sig) return;
   try {
     const sheets = db.prepare("SELECT DISTINCT owner FROM tasks WHERE source = 'sheet'").all().map(r => r.owner); // chỉ trang tính của người có nhiệm vụ sheet

@@ -50,8 +50,8 @@ function qrText(text) {
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) die('Email không hợp lệ');
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(name, email || name)) die('Tên đăng nhập hoặc email đã tồn tại');
     const pw = auth.genPassword(), t = now();
-    adb.prepare('INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?)')
-      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, t, t);
+    adb.prepare('INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, org_id, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?,?)')
+      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, (auth.defaultOrg() || {}).id ?? null, t, t);   // Lần 139: dòng lệnh tạo tài khoản cho sở mặc định
     console.log(`Đã tạo tài khoản ${name} (${role}).\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ; người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)`);
   } else if (cmd === 'passwd') {
     const u = find(name), pw = auth.genPassword(), t = now();

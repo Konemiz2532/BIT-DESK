@@ -37,14 +37,14 @@ const dueText = d => d.late ? (d.days > 0 ? `Quá hạn ${d.days} ngày` : `Quá
 
 /** Gom nội dung nhắc của mọi người. Trả về Map(userId → text) */
 function buildDigest(now = new Date()) {
-  const users = adb.prepare('SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND fin_only = 0').all();
+  const users = adb.prepare('SELECT id, full_name, username, role, department_id, org_id FROM users WHERE active = 1 AND fin_only = 0').all();
   const byId = new Map(users.map(u => [u.id, u])), byKey = new Map(users.filter(u => u.full_name).map(u => [sheet.nameKey(u.full_name), u]));
   const leadsOf = new Map(); // phòng → lãnh đạo trực tiếp
   for (const u of users) if (auth.DEPT_LEADS.includes(u.role) && u.department_id) (leadsOf.get(u.department_id) || leadsOf.set(u.department_id, []).get(u.department_id)).push(u);
   const box = new Map(), get = id => box.get(id) || box.set(id, { own: [], team: [], props: [], meets: [] }).get(id);
   for (const [id, list] of meetings.todayFor(isoDay(now))) if (byId.has(id)) get(id).meets.push(...list); // cuộc họp hôm nay (người đăng ký, chủ trì, được mời)
   for (const t of db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL').all()) {
-    const owner = t.source === 'web' ? byId.get(t.owner_id) : byKey.get(sheet.nameKey(t.owner)); if (!owner) continue;
+    const owner = t.source === 'web' ? byId.get(t.owner_id) : byKey.get(sheet.nameKey(t.owner)); if (!owner || (t.org_id != null && owner.org_id != null && owner.org_id !== t.org_id)) continue;   // Lần 139: người và nhiệm vụ cùng sở
     const d = dueOf(t, now); if (!d) continue;
     const item = { d, task: t.task, name: owner.full_name || owner.username };
     get(owner.id).own.push(item);

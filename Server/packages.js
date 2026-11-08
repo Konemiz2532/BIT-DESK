@@ -3,7 +3,7 @@
 // Sửa: admin hoặc người cùng phòng. Xóa: admin, lãnh đạo phòng của phòng đó hoặc người tạo.
 // Cả trang chỉ dành cho admin, lãnh đạo (phòng / đơn vị) và người phụ trách lĩnh vực trong cfg.PKG_DUTIES (Kế toán, Đấu thầu);
 // người có quyền xem tạm thời lĩnh vực đó chỉ xem.
-const auth = require('./auth'), cfg = require('./config-server'), { adb } = auth;
+const auth = require('./auth'), cfg = require('./config-server'), org = require('./org'), { adb } = auth;
 const pkgOk = u => !!u && (u.role === 'root' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.canSee(u, c)));
 const pkgWrite = u => !!u && (u.role === 'root' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.hasDuty(u, c)));
 
@@ -16,10 +16,10 @@ const MAX_MONEY = 1e15; // số nguyên an toàn (đồng)
 
 const isAdmin = u => u.role === 'root'; // quản trị hệ thống: mọi phòng (quản trị viên phòng: như lãnh đạo phòng — auth.isDeptLead)
 const seeAll = u => isAdmin(u) || u.role === 'unit_lead';
-const canView = (u, x) => seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id))));
-const canEdit = (u, x) => auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || (!!u.departmentId && x.department_id === u.departmentId));
+const canView = (u, x) => org.ok(u, x) && (seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id)))));   // Lần 139: gói thầu riêng từng sở
+const canEdit = (u, x) => org.ok(u, x) && auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || (!!u.departmentId && x.department_id === u.departmentId));
 const canDelete = (u, x) => isAdmin(u) || (canEdit(u, x) && (x.created_by === u.id || auth.isDeptLead(u)));
-const deptNames = () => new Map(auth.deptTree().map(d => [d.id, d.label]));
+const deptNames = () => new Map(auth.deptTree().map(d => [d.id, d.label]));   // tra tên theo id (mọi sở); danh sách liệt kê cho người dùng dùng auth.deptTree(u)
 
 /** Kiểm tra & chuẩn hóa dữ liệu gói thầu gửi lên (chỉ các trường có mặt). Trả về { set } hoặc { error } */
 function cleanPackage(d) {
@@ -70,11 +70,11 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
 
   // Danh sách phòng (lọc / chọn phòng khi thêm) + phạm vi của người đang xem
   if (p === '/api/packages/meta' && m === 'GET')
-    return ok(200, { departments: auth.deptTree().map(({ id, name, depth, parent_id, label }) => ({ id, name, depth, parent_id, label })), seeAll: seeAll(u), chooseDept: isAdmin(u), departmentId: u.departmentId || null, canWrite: pkgWrite(u) && auth.canWrite(u) });
+    return ok(200, { departments: auth.deptTree(u).map(({ id, name, depth, parent_id, label }) => ({ id, name, depth, parent_id, label })), seeAll: seeAll(u), chooseDept: isAdmin(u), departmentId: u.departmentId || null, canWrite: pkgWrite(u) && auth.canWrite(u) });
 
   if (p === '/api/packages' && m === 'GET') {
     const names = deptNames();
-    return ok(200, db.prepare('SELECT * FROM packages ORDER BY id DESC').all().filter(x => canView(u, x)).map(x => out(x, names)));
+    return ok(200, db.prepare(`SELECT * FROM packages WHERE 1 = 1${org.only(u)} ORDER BY id DESC`).all().filter(x => canView(u, x)).map(x => out(x, names)));
   }
 
   if (p === '/api/packages' && m === 'POST') {
@@ -86,7 +86,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
     if (isAdmin(u) && 'department_id' in d) dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
     if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
     if (!dept && !isAdmin(u)) return ok(403, { error: 'Tài khoản của bạn chưa thuộc phòng nào nên chưa thêm được gói thầu. Nhờ quản trị viên gán phòng.' });
-    const v = { ...r.set, department_id: dept, created_by: u.id, created_name: u.fullName }, ks = Object.keys(v);
+    const v = { ...r.set, department_id: dept, org_id: dept ? (auth.orgOfDept(dept) || {}).id : org.mine(u), created_by: u.id, created_name: u.fullName }, ks = Object.keys(v);
     const id = db.prepare(`INSERT INTO packages (${ks.join(', ')}) VALUES (${ks.map(k => '@' + k).join(', ')})`).run(v).lastInsertRowid;
     A('package_create', `#${id} ${v.name}`);
     return ok(201, out(get(id)));
@@ -107,7 +107,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
       if (isAdmin(u) && 'department_id' in d) {
         const dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
         if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
-        r.set.department_id = dept;
+        r.set.department_id = dept; r.set.org_id = dept ? (auth.orgOfDept(dept) || {}).id : cur.org_id;
       }
       const ks = Object.keys(r.set);
       if (!ks.length) return ok(400, { error: 'Không có trường nào để cập nhật' });
