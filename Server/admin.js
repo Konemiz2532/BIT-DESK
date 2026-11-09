@@ -24,8 +24,11 @@ function lockInfo(u) {
 const fileSize = f => { try { return fs.statSync(f).size + ['-wal', '-shm'].reduce((s, x) => s + (fs.existsSync(f + x) ? fs.statSync(f + x).size : 0), 0); } catch { return 0; } };
 
 /** Trả true nếu đã xử lý. me = admin đang đăng nhập (server.js đã kiểm tra đăng nhập + CSRF). db = CSDL dữ liệu (data.db) */
-async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks, sheetWrite, attachments, reminders }) {
+async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks, sheetWrite, attachments, reminders }) {
   if (!p.startsWith('/api/admin/')) return false;
+  // Lần 161: ở Quản trị, root XEM TOÀN BỘ thông tin (mọi sở) khi đọc — không phụ thuộc "đang xem sở nào". Thao tác ghi vẫn theo sở đang xem / sở được chọn; cấu hình sở (logo, mẫu biên bản) cần một sở cụ thể nên vẫn theo sở đang xem
+  let me = me0;
+  if (auth.isRoot(me0) && req.method === 'GET' && !p.startsWith('/api/admin/org-config')) me = { ...me0, activeOrg: null };
   if (!auth.isAdmin(me)) return send(res, 403, { error: 'Chỉ quản trị viên mới dùng được chức năng này.' }), true;
   const m = req.method, A = (action, detail) => auth.audit(me, action, detail, req);
   const ok = (code, obj) => (send(res, code, obj), true);

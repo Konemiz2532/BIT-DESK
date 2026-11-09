@@ -20,6 +20,7 @@ const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu'
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
 const ROLE_RANK = { prov_lead: 0, unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
 /** Tên sở (nút cấp 2 trong cây tổ chức); chưa tải cây thì tên mặc định trong cấu hình */
+const orgNameOf = id => ((window.__orgTree || []).find(n => n.id === id) || {}).name || orgName();   // Lần 161: tên sở theo id (root xem toàn bộ ở Quản trị)
 const orgName = () => (window.__user && window.__user.orgName) || (((window.__orgTree || []).find(n => n.level === 2)) || {}).name || CONFIG.ORG_NAME;
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
 
@@ -542,7 +543,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     const list = S.duties.filter(d => !q || fold([d.code, d.name, d.description, d.department_name, ...d.fields.map(f => f.code + ' ' + f.name), ...d.users.map(u => u.full_name + ' ' + u.username)].join(' ')).includes(q));
     $('dTable').querySelector('tbody').innerHTML = list.map(d => `<tr data-id="${d.id}">
       <td><span class="badge duty">${e(d.code)}</span></td><td><b>${e(d.name)}</b>${d.description ? `<br><small class="muted-s">${e(d.description)}</small>` : ''}</td>
-      <td>${d.shared ? `<span class="badge s-ok" title="Phòng nào cũng thấy và chọn được">${e(orgName())} · mọi phòng</span>` : e(d.department_name)}</td>
+      <td>${d.shared ? `<span class="badge s-ok" title="Phòng nào cũng thấy và chọn được">${e(orgNameOf(d.org_id))} · mọi phòng</span>` : e(d.department_name) + (soNodes().length > 1 ? ` <small class="muted-s">${e(((window.__orgTree || []).find(n => n.id === d.org_id) || {}).short_name || '')}</small>` : '')}</td>
       <td>${d.fields.map(f => `<span class="badge tone"${Utils.tone('field', f.code)} title="${e(f.name)}">${e(f.code)}</span>`).join(' ')}
         ${d.defaults.length ? `<span class="muted-s" title="Danh mục mặc định, lĩnh vực nào cũng có: ${e(d.defaults.map(f => f.code).join(', '))}">+ ${d.defaults.length} mặc định</span>` : ''}</td>
       <td>${d.users.length ? d.users.map(u => `<span class="badge s-info" title="${e(u.username)}">${e(u.full_name || u.username)}</span>`).join(' ') : '<span class="muted-s">Chưa phân cho ai</span>'}</td>
