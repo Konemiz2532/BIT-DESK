@@ -83,6 +83,7 @@
           <button type="button" data-tab="tokens" class="need-full root-only"><i class="fa-solid fa-key"></i> Token <span class="count" id="cTok"></span></button>
           <button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button>
           <button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button>
+          <button type="button" data-tab="features" class="need-full root-only"><i class="fa-solid fa-toggle-on"></i> Chức năng theo sở</button>
           <button type="button" data-tab="orgcfg" class="need-full so-admin-only"><i class="fa-solid fa-gear"></i> Cấu hình sở</button>
           <button type="button" data-tab="system" class="root-only"><i class="fa-solid fa-server"></i> Hệ thống</button>
         </nav>
@@ -186,6 +187,11 @@
           <div class="table-wrap"><table id="aTable">
             <thead><tr><th>Thời điểm</th><th>Tài khoản</th><th>Hoạt động</th><th>Chi tiết</th><th>Địa chỉ IP</th></tr></thead>
             <tbody></tbody></table></div>
+        </div>
+
+        <div class="tab-pane" data-pane="features" hidden>
+          <p class="note"><i class="fa-solid fa-circle-info"></i> Bật / tắt <b>chức năng</b> cho từng sở: chức năng bị tắt thì menu ẩn đi và máy chủ từ chối truy cập. Sở mới tạo mặc định chỉ bật <b>Phiếu đề nghị, Lịch họp</b>; các chức năng còn lại root tự bật thêm khi sở cần. <b>Nhiệm vụ</b> và <b>Tin nhắn</b> luôn có, không tắt được. Root không bị ảnh hưởng.</p>
+          <div id="featBody"></div>
         </div>
 
         <div class="tab-pane" data-pane="orgcfg" hidden>

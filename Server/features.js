@@ -1,0 +1,38 @@
+// server/features.js — bật / tắt CHỨC NĂNG theo sở (Lần 155, giai đoạn 4B). Không phải sở nào cũng cần mọi chức năng (vd Chứng thư số).
+// Chỉ root bật / tắt (Quản trị → "Chức năng theo sở"). Nhiệm vụ (bản chất hệ thống), Tin nhắn, Tài khoản, Cài đặt, Tổng quan: luôn có, không nằm trong danh sách này (root cũng không tắt được).
+// Mặc định khi chưa có dòng riêng: sở mặc định = bật hết; sở khác = chỉ bật các chức năng def:true (Nhiệm vụ, Phiếu đề nghị, Lịch họp).
+// root không bị chặn (xem mọi sở). Máy chủ chặn API (403) — menu chỉ là ẩn cho gọn.
+const { db } = require('./db');
+
+db.exec('CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature))');
+
+const FEATURES = [
+  { key: 'proposals', label: 'Phiếu đề nghị', def: true, pages: ['proposals.html'], api: ['/api/proposals'] },
+  { key: 'meetings', label: 'Lịch họp', def: true, pages: ['meetings.html'], api: ['/api/meetings'] },
+  { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },
+  { key: 'cts', label: 'Chứng thư số (thống kê, chứng thư, biên bản, đơn vị)', def: false, pages: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], api: ['/api/cts', '/api/import/cts', '/api/minutes'] }
+];
+const byKey = Object.fromEntries(FEATURES.map(f => [f.key, f]));
+
+/** Chức năng `key` có bật cho sở `orgId` không (defId = id sở mặc định) */
+function on(orgId, key, defId) {
+  const f = byKey[key]; if (!f) return true;
+  const r = orgId == null ? null : db.prepare('SELECT enabled FROM org_features WHERE org_id = ? AND feature = ?').get(orgId, key);
+  if (r) return !!r.enabled;
+  return orgId == null || orgId === defId ? true : f.def;
+}
+/** { key: true/false } cho một sở */
+function map(orgId, defId) { return Object.fromEntries(FEATURES.map(f => [f.key, on(orgId, f.key, defId)])); }
+/** Đặt bật / tắt (root) */
+function set(orgId, key, enabled) {
+  if (!byKey[key]) { const e = new Error('Chức năng không hợp lệ'); e.expose = true; e.code = 400; throw e; }
+  db.prepare('INSERT OR REPLACE INTO org_features (org_id, feature, enabled) VALUES (?, ?, ?)').run(orgId, key, enabled ? 1 : 0);
+}
+/** Đường dẫn API → khóa chức năng (null = không thuộc chức năng nào) */
+function keyOfApi(p) {
+  for (const f of FEATURES) for (const a of f.api) if (p === a || p.startsWith(a + '/')) return f.key;
+  return null;
+}
+const forget = orgId => db.prepare('DELETE FROM org_features WHERE org_id = ?').run(orgId);
+
+module.exports = { FEATURES, on, map, set, keyOfApi, forget };

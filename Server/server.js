@@ -5,7 +5,7 @@ const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 
-const org = require('./org'), orgcfg = require('./orgcfg'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
+const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -701,6 +701,10 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
+    if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho sở của người này → 403 (menu chỉ là ẩn cho gọn)
+      const fk = features.keyOfApi(p);
+      if (fk && !features.on(org.of(user), fk, org.defaultOrgId())) return send(res, 403, { error: 'Chức năng này chưa được bật cho đơn vị của bạn. Liên hệ quản trị hệ thống nếu cần dùng.', code: 'FEATURE_OFF' });
+    }
     if (p === '/api/org/logo' && req.method === 'GET') { // logo của sở đang dùng (root: sở đang xem; chưa chọn → sở mặc định); không có → 404, trang dùng logo mặc định
       const oid = org.of(user) ?? org.defaultOrgId(), l = orgcfg.logoFile(oid);
       if (!l) return send(res, 404, { error: 'Chưa có logo riêng' });

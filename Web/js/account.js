@@ -187,6 +187,18 @@ const Account = {
     }).catch(() => { this.addTaskAsked = false; fab(false); });
   },
 
+  /** Lần 155: chức năng root tắt cho sở của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
+  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'] },
+  applyFeatures(u) {
+    const f = u && u.features; if (!f) return;   // root: null = không hạn chế
+    const here = location.pathname.split('/').pop();
+    for (const [k, pages] of Object.entries(this.FEATURE_PAGES)) {
+      if (f[k] !== false) continue;
+      pages.forEach(pg => document.querySelectorAll(`a[href="${pg}"]`).forEach(a => { a.dataset.off = '1'; a.style.display = 'none'; }));
+      if (pages.includes(here)) { location.replace('index.html'); return; }
+    }
+  },
+
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   set(u) {
     this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.navGroups(u);
@@ -203,6 +215,7 @@ const Account = {
     document.body.classList.toggle('tier-otp', otp);
     const pkg = !otp && (isAdminRole(u.role) || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
     document.body.classList.toggle('duty-pkg', pkg);
+    this.applyFeatures(u);
     this.addTaskButton(u);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
     name.className = 'acc-btn-name'; name.textContent = u.fullName;

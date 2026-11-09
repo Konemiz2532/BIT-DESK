@@ -76,6 +76,6 @@ function notEmpty(id) {
   for (const t of ['tasks', 'fields', 'units', 'cts', 'packages', 'proposals', 'meeting_rooms', 'meetings']) if (n(db, `SELECT COUNT(*) AS c FROM ${t} WHERE org_id = ?`)) return 'còn dữ liệu (' + t + ')';
   return '';
 }
-function dropTemplate(id) { adb.prepare('DELETE FROM positions WHERE org_id = ?').run(id); db.prepare('DELETE FROM proposal_type_orgs WHERE org_id = ?').run(id); }
+function dropTemplate(id) { adb.prepare('DELETE FROM positions WHERE org_id = ?').run(id); db.prepare('DELETE FROM proposal_type_orgs WHERE org_id = ?').run(id); require('./features').forget(id); }
 
 module.exports = { DATA_TABLES, of, only, ok, mine, migrate, repair, defaultOrgId, list, cloneTemplate, notEmpty, dropTemplate };

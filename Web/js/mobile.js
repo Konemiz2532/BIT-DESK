@@ -21,6 +21,7 @@ const Mobile = {
   /** Trên điện thoại menu trái bị ẩn cả khối → tự xét data-duty giống layout.css (cts: admin luôn thấy; pkg: theo lớp duty-pkg do account.js gắn) */
   dutyOk(a) {
     const d = a.dataset.duty, b = document.body;
+    if (a.dataset.off) return false;   // Lần 155: chức năng bị tắt cho sở
     return !d || b.classList.contains('duty-' + d) || (d === 'cts' && b.classList.contains('is-root'));
   },
   iconOf(a) { const i = a && a.querySelector('i:not(.ext)'); return i ? i.className : 'fa-solid fa-circle'; },

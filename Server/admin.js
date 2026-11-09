@@ -140,6 +140,17 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     A('user_create', `${username} (${d.role})`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (${d.role})`);
     return ok(201, { user: row(getUser(id)), tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
   }
+  // ===== Bật / tắt chức năng theo sở (Lần 155): chỉ root =====
+  if (p === '/api/admin/org-features' && (m === 'GET' || m === 'PUT')) {
+    if (!root) return ok(403, { error: 'Chỉ quản trị hệ thống (root) bật / tắt chức năng của sở.' });
+    const feats = require('./features'), defId = org.defaultOrgId();
+    if (m === 'GET') return ok(200, { features: feats.FEATURES.map(f => ({ key: f.key, label: f.label })), orgs: org.list().map(o => ({ id: o.id, name: o.name, short: o.short_name, isDefault: o.id === defId, values: feats.map(o.id, defId) })) });
+    const d = await readBody(req), oid = +d.orgId;
+    if (!org.list().some(o => o.id === oid)) return ok(400, { error: 'Sở không hợp lệ' });
+    feats.set(oid, String(d.feature), !!d.enabled);
+    A('org_features', `Sở #${oid}: ${d.feature} → ${d.enabled ? 'bật' : 'tắt'}`);
+    return ok(200, { values: feats.map(oid, defId) });
+  }
   // ===== Cấu hình riêng từng sở (Lần 146): logo + file mẫu biên bản. Quản trị viên cấp sở / root (đang xem một sở). Cần phiên token (không có trong danh sách OTP) =====
   const oc = p.match(/^\/api\/admin\/org-config(?:\/(logo|template\/(token|mat|simpki)))?$/);
   if (oc) {
@@ -473,6 +484,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
   if (om && ['POST', 'PATCH', 'DELETE'].includes(m)) {
     const id = om[1] && +om[1], cur = id ? adb.prepare('SELECT * FROM positions WHERE id = ?').get(id) : null;
     if (id ? !cur || cur.name.toLowerCase() === auth.SYS_POSITION.toLowerCase() || (cur.org_id == null ? !(root || m === 'PATCH' || m === 'DELETE') : !org.ok(me, cur)) : m !== 'POST') return ok(404, { error: 'Không tìm thấy chức vụ' });   // org_id NULL = chức vụ dùng chung của mọi sở (chỉ root sửa)
+    if (cur && !root && cur.branch_id != null && cur.branch_id !== auth.branchOfOrg(org.mine(me))) return ok(404, { error: 'Không tìm thấy chức vụ' });   // Lần 156: chức vụ của nhánh cấp 1 khác
     const sharedPos = !!cur && cur.org_id == null;   // Lần 143: danh mục chung — root sửa tên / cấp Sở / xóa; quản trị viên sở chỉ chọn PHÒNG CỦA SỞ MÌNH dùng chức vụ này (PATCH department_ids)
     if (cur && !root && sharedPos && m !== 'PATCH') return ok(403, { error: 'Chức vụ dùng chung: chỉ quản trị hệ thống (root) xóa / đổi tên được. Bạn chọn được phòng của sở mình dùng chức vụ này (nút Sửa).' });
     if (cur && !(sharedPos && !root) && !posMine(auth.positionList(me).find(x => x.id === cur.id))) return ok(403, { error: 'Chức vụ của phòng khác / cấp Sở: chỉ quản trị hệ thống (root) sửa được.' });
@@ -515,12 +527,19 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     // Quản trị viên phòng: chức vụ chỉ thuộc các phòng trong phạm vi, không cấp Sở
     if (!root && (atSo || !(deps || (cur ? auth.positionList(me).find(x => x.id === cur.id).department_ids : [])).length || (deps || []).some(x => !inSc(x))))
       return ok(400, { error: 'Chức vụ phải thuộc ít nhất một phòng trong phạm vi quản trị của bạn, không tick "Cấp Sở".' });
+    // Lần 156: chức vụ chỉ có ở một nhánh cấp 1 (root đặt; 0 / rỗng = mọi nhánh). Người khác giữ nguyên
+    let branch = cur ? cur.branch_id : null;
+    if (root && 'branch_id' in body) {
+      const b = +body.branch_id || 0;
+      if (b && !adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 1').get(b)) return ok(400, { error: 'Nhánh tổ chức cấp 1 không hợp lệ' });
+      branch = b || null;
+    }
     let pid = id;
     adb.exec('BEGIN');
     try {
-      if (m === 'POST') pid = adb.prepare('INSERT INTO positions (name, at_so, sort_order, created_at, org_id) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?, ?)').run(name, atSo, Date.now(), porg).lastInsertRowid;
+      if (m === 'POST') pid = adb.prepare('INSERT INTO positions (name, at_so, sort_order, created_at, org_id, branch_id) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?, ?, ?)').run(name, atSo, Date.now(), porg, branch).lastInsertRowid;
       else {
-        adb.prepare('UPDATE positions SET name = ?, at_so = ?, org_id = ? WHERE id = ?').run(name, atSo, porg, id);
+        adb.prepare('UPDATE positions SET name = ?, at_so = ?, org_id = ?, branch_id = ? WHERE id = ?').run(name, atSo, porg, branch, id);
         if (name !== cur.name) { if (cur.org_id == null) adb.prepare('UPDATE users SET position = ?, updated_at = ? WHERE position = ? COLLATE NOCASE').run(name, Date.now(), cur.name); else adb.prepare('UPDATE users SET position = ?, updated_at = ? WHERE position = ? COLLATE NOCASE AND org_id IS ?').run(name, Date.now(), cur.name, cur.org_id); } // tài khoản giữ chức vụ này đổi tên theo
       }
       if (deps) {
@@ -536,7 +555,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     } catch (e) { adb.exec('ROLLBACK'); throw e; }
     const where = [atSo ? 'Cấp Sở' : '', ...(deps || []).map(d => adb.prepare('SELECT name FROM departments WHERE id = ?').get(d).name)].filter(Boolean).join(', ');
     A(m === 'POST' ? 'position_create' : 'position_update', `${cur && name !== cur.name ? cur.name + ' → ' : ''}${name} • ${where || 'dùng chung mọi nơi'}`);
-    return ok(m === 'POST' ? 201 : 200, auth.positionList(me).find(x => x.id === pid));
+    return ok(m === 'POST' ? 201 : 200, auth.positionList(me).find(x => x.id === pid) || adb.prepare('SELECT * FROM positions WHERE id = ?').get(pid));   // root đang xem sở khác nhánh: chức vụ vừa tạo không nằm trong danh sách đã lọc
   }
 
   // ===== Token VGCA (Lần 76): danh sách token được đăng nhập toàn quyền của các quản trị viên. Chỉ phiên token (tier.js không cho phiên OTP), chỉ root =====

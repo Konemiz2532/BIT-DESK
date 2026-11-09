@@ -142,6 +142,10 @@ shareCommonPositions();
 
 // Chức vụ: bản 8.16.0–8.16.2 gọi cột cấp Sở là is_leader → đổi tên, giữ nguyên giá trị
 if (colsOf('positions').includes('is_leader')) adb.exec('ALTER TABLE positions RENAME COLUMN is_leader TO at_so');
+// Lần 156: chức vụ chỉ có ở MỘT nhánh tổ chức cấp 1 (vd chỉ UBND tỉnh, không có ở Tỉnh ủy): positions.branch_id = id nút cấp 1; NULL = mọi nhánh
+if (!colsOf('positions').includes('branch_id')) adb.exec('ALTER TABLE positions ADD COLUMN branch_id INTEGER');
+/** Nhánh (nút cấp 1) của một sở */
+const branchOfOrg = orgId => orgId ? (adb.prepare('SELECT parent_id FROM departments WHERE id = ?').get(orgId) || {}).parent_id ?? null : null;
 // Lần đầu (bảng trống) nạp theo cfg.POSITION_SEED, chức vụ đang ghi ở tài khoản mà chưa có trong danh sách thì thêm vào cuối
 if (!adb.prepare('SELECT COUNT(*) AS c FROM positions').get().c) {
   const ins = adb.prepare('INSERT OR IGNORE INTO positions (name, at_so, sort_order, created_at) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM positions), ?)');
@@ -155,15 +159,18 @@ function positionList(u) {
   // Lần 139: chức vụ riêng từng sở — truyền người dùng u (không phải root) → chỉ chức vụ của sở đó
   const own = u ? (u.role === 'root' ? (u.activeOrg ?? null) : (u.org_id ?? u.orgId ?? (defaultOrg() || {}).id)) : null;   // root: theo sở đang xem (null = tất cả)
   const links = adb.prepare('SELECT position_id, department_id FROM position_departments').all();
+  const br = own ? branchOfOrg(own) : null;   // Lần 156: chỉ chức vụ của nhánh mình (hoặc chức vụ không giới hạn nhánh)
   return adb.prepare(`SELECT * FROM positions WHERE name <> ? COLLATE NOCASE${own ? ' AND (org_id = ' + +own + ' OR org_id IS NULL)' : ''} ORDER BY sort_order, id`).all(SYS_POSITION)   // Lần 142: của sở + dùng chung (org_id NULL)
+    .filter(x => !own || x.branch_id == null || x.branch_id === br)
     .map(x => ({ ...x, department_ids: links.filter(l => l.position_id === x.id).map(l => l.department_id) }));
 }
 /** Chức vụ có dùng được cho phòng depId (null = không thuộc phòng = cấp Sở) không. Không tìm thấy chức vụ → true (profileFields đã kiểm tra tên) */
 function positionFits(name, depId, orgId) {
   // Lần 140: chức vụ riêng từng sở — tra theo sở của phòng (hoặc orgId nếu không thuộc phòng); chỉ có ở sở khác thì KHÔNG dùng được
   const oid = orgId ?? (depId ? (orgOfDept(depId) || {}).id : null) ?? (defaultOrg() || {}).id ?? null;
-  const p = name && adb.prepare('SELECT id, at_so FROM positions WHERE name = ? AND (org_id IS ? OR org_id IS NULL) ORDER BY org_id IS NULL LIMIT 1').get(name, oid);   // chức vụ riêng của sở trước, rồi dùng chung
+  const p = name && adb.prepare('SELECT id, at_so, branch_id FROM positions WHERE name = ? AND (org_id IS ? OR org_id IS NULL) ORDER BY org_id IS NULL LIMIT 1').get(name, oid);   // chức vụ riêng của sở trước, rồi dùng chung
   if (!p) return !(name && adb.prepare('SELECT 1 FROM positions WHERE name = ?').get(name));
+  if (p.branch_id != null && oid && p.branch_id !== branchOfOrg(oid)) return false;   // Lần 156: chức vụ chỉ có ở nhánh cấp 1 khác
   const deps = adb.prepare('SELECT department_id FROM position_departments WHERE position_id = ?').all(p.id).map(r => r.department_id);
   if (!deps.length && !p.at_so) return true; // dùng chung
   return depId == null ? !!p.at_so : deps.includes(depId);
@@ -433,7 +440,7 @@ function orgTreeFor(u) {
 const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_from || 'web' : 'web';
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
-const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
+const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), features: u.role === 'root' ? null : require('./features').map((orgOfUser(u) || {}).id, (defaultOrg() || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret, finOnly: !!u.fin_only, orgId: u.role === 'root' ? null : u.org_id ?? null });
@@ -936,6 +943,6 @@ function cleanup() {
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
-module.exports = { isSoAdmin, tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
+module.exports = { branchOfOrg, isSoAdmin, tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
   genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, tempHours, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource,
   isDept, repairOrgIds, dropUnique, ancestorsOf, defaultOrg, orgOfDept, orgOfUser, nodeOf, visibleNodes, canEditNode, childKinds, canAddUnder, orgTreeFor };
