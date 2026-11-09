@@ -1417,6 +1417,7 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
 body.tier-otp .need-full,
 body.tier-otp #btnImport,
 body.tier-otp #uTable .row-actions,
+body.tier-otp #uFlat .row-actions,
 body.tier-otp :is([data-dact], [data-oact]),
 body.tier-otp [data-pact]:not([data-pact="add"]) { display: none !important; }
 .tier-badge { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
@@ -1744,3 +1745,22 @@ dialog.org-pick { width: min(540px, 94vw); }
 #uTable tr.grp-row.grp-in.grp-sub td { padding-left: 52px; }
 @media (max-width: 860px) { #uTable tr.grp-row.grp-in td { padding-left: 22px !important; } #uTable tr.grp-row.grp-in.grp-sub td { padding-left: 36px !important; } }
 
+/* Lần 157: danh sách tài khoản kiểu VGCA — nút chuyển kiểu, bảng phẳng có sắp xếp, phân trang */
+.seg { display: inline-flex; border: 1px solid var(--l-a9c0e8); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.seg button { border: 0; background: transparent; padding: 7px 12px; font-size: 13px; cursor: pointer; color: var(--t-2c3e50); white-space: nowrap; }
+.seg button.on { background: var(--b-c9daf5); color: var(--t-1d4ed8); font-weight: 700; }
+.u-flat th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; } .u-flat th[data-sort]:hover { color: var(--t-1d4ed8); }
+.u-flat th .srt { margin-left: 4px; font-size: 11px; opacity: .8; }
+.u-flat td.path { font-size: 13px; min-width: 200px; }
+.u-flat td.nowrap { white-space: nowrap; }
+@media (min-width: 761px) { .u-flat .row-actions { flex-wrap: nowrap; } .u-flat td:nth-child(5) { min-width: 130px; } .u-flat td { vertical-align: middle; } }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 10px 4px; font-size: 13px; color: var(--t-57606f); }
+.pager select { width: auto; padding: 4px 6px; } .pager .pg { display: flex; align-items: center; gap: 2px; }
+.pager button { border: 0; background: transparent; cursor: pointer; padding: 6px 9px; border-radius: 6px; color: var(--t-1d4ed8); }
+.pager button:disabled { color: var(--t-57606f); opacity: .4; cursor: default; } .pager button:not(:disabled):hover { background: var(--b-dce7f7); }
+@media (max-width: 760px) { #uOrgBox { flex: 1 1 100%; max-width: none; } .seg { flex: 1 1 100%; } .seg button { flex: 1; } }
+
+/* Lần 158: ô lọc tổ chức — đường tổ chức dạng chip, bấm mở hộp "Chọn đơn vị" (Cấp 1 → 4, tìm nhanh) */
+.org-filter { display: flex; align-items: center; gap: 4px; flex: 1 1 280px; min-width: 220px; max-width: 420px; } .org-filter[hidden] { display: none; }
+.org-filter-btn { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; padding: 4px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 8px; background: var(--b-ffffff); color: var(--t-2c3e50); cursor: pointer; font: inherit; font-size: 13px; text-align: left; min-width: 0; }
+.org-filter-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }

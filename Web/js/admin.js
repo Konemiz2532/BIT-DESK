@@ -117,12 +117,27 @@ window.PageInit = api => {
     const os = $('oDept'), oc = os.value;
     os.innerHTML = '<option value="">Tất cả nơi</option><option value="shared">Dùng chung mọi nơi</option><option value="so">Cấp Sở</option>' + Utils.deptOptions(S.departments);
     os.value = [...os.options].some(o => o.value === oc) ? oc : '';
+    fillOrgFilter();
     renderUsers(); renderDuties(); renderDepartments(); renderPositions(); renderKeys(); Utils.showError('');
   }
+  const actCell = u => !u.manageable ? '<span class="muted-s" title="Ngoài phạm vi quản trị của bạn (quản trị hệ thống / quản trị viên khác / chính bạn — sửa ở Thông tin tài khoản)">—</span>' : `<div class="row-actions">
+        <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
+        <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
+        ${isRoot() && u.finStatus ? `<button type="button" class="icon-act${u.finStatus === 'active' ? ' on' : ''}" data-act="fin" title="${{ active: 'Đang được dùng Quản lý chi tiêu — bấm để thu hồi', pending: 'Đang chờ duyệt — bấm để duyệt Quản lý chi tiêu' }[u.finStatus] || 'Cấp quyền dùng Quản lý chi tiêu ngay'}"><i class="fa-solid fa-wallet"></i></button>` : ''}
+        ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang sở khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
+        <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
+        ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
+        <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
+        <button type="button" class="icon-act danger" data-act="del" title="Xóa tài khoản"${u.id === meId() || u.role === 'root' ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>
+      </div>`;
   function renderUsers() {
     const q = fold($('uSearch').value.trim()), r = $('uRole').value, st = $('uState').value, du = +$('uDuty').value;
     const list = S.users.filter(u => (!q || fold([u.username, u.fullName, u.email, u.phone, u.position, u.department, u.departmentName, ...u.duties.map(d => d.code + ' ' + d.name)].join(' ')).includes(q))
       && (!r || u.role === r) && (!st || String(+u.active) === st) && (!du || u.duties.some(d => d.id === du)));
+    const flat = S.uView === 'flat';
+    $('uGroupWrap').style.display = flat ? 'none' : ''; $('uFlatWrap').hidden = !flat; $('uOrgBox').hidden = !flat;
+    document.querySelectorAll('#uView button').forEach(b => b.classList.toggle('on', b.dataset.v === (flat ? 'flat' : 'group')));
+    if (flat) return renderFlat(list);
     // Nhóm theo phòng: lãnh đạo Sở (quyền lãnh đạo đơn vị, hoặc không thuộc phòng và giữ chức vụ cấp Sở) vào nhóm Sở; trong nhóm: theo thứ tự chức vụ
     const posOf = u => S.positions.find(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase());
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
@@ -151,23 +166,106 @@ window.PageInit = api => {
       <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở sở này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>')}
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
-      <td>${!u.manageable ? '<span class="muted-s" title="Ngoài phạm vi quản trị của bạn (quản trị hệ thống / quản trị viên khác / chính bạn — sửa ở Thông tin tài khoản)">—</span>' : `<div class="row-actions">
-        <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
-        <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
-        ${isRoot() && u.finStatus ? `<button type="button" class="icon-act${u.finStatus === 'active' ? ' on' : ''}" data-act="fin" title="${{ active: 'Đang được dùng Quản lý chi tiêu — bấm để thu hồi', pending: 'Đang chờ duyệt — bấm để duyệt Quản lý chi tiêu' }[u.finStatus] || 'Cấp quyền dùng Quản lý chi tiêu ngay'}"><i class="fa-solid fa-wallet"></i></button>` : ''}
-        ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang sở khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
-        <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
-        ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
-        <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
-        <button type="button" class="icon-act danger" data-act="del" title="Xóa tài khoản"${u.id === meId() || u.role === 'root' ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>
-      </div>`}</td></tr>`;
+      <td>${actCell(u)}</td></tr>`;
     const grp = g => `<tr class="grp-row${open(g.key) ? ' open' : ''}${g.sub ? ' grp-sub' : ''}${g.inOrg && withOrg ? ' grp-in' : ''}" data-grp="${g.key}"><td colspan="9">
         <i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid ${g.icon}"></i> ${e(g.name)} <span class="grp-n">${g.users.length}</span></td></tr>` + (open(g.key) ? g.users.map(userRow).join('') : '');
     const orgHead = b => `<tr class="grp-row grp-org${open('org' + b.org.id) ? ' open' : ''}" data-grp="org${b.org.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-landmark"></i> ${e(b.org.name)} <span class="grp-n">${b.total}</span></td></tr>`;
     $('uTable').querySelector('tbody').innerHTML = [...head.map(grp), ...blocks.map(b => withOrg ? orgHead(b) + (open('org' + b.org.id) ? b.subs.map(grp).join('') : '') : b.subs.map(grp).join('')), ...tail.map(grp)].join('')
       || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
   }
-  ['uSearch', 'uRole', 'uState', 'uDuty'].forEach(id => $(id).addEventListener('input', renderUsers));
+  // ===== Lần 157: danh sách tài khoản kiểu VGCA (một dòng một tài khoản, sắp xếp, phân trang, lọc tổ chức) — nút chuyển với kiểu gom nhóm =====
+  try { S.uView = localStorage.getItem('admin:uView') === 'flat' ? 'flat' : 'group'; S.uSize = +localStorage.getItem('admin:uSize') || 20; } catch { S.uView = 'group'; S.uSize = 20; }
+  S.uSort = { k: 'name', d: 1 }; S.uPage = 1;
+  const orgById = id => (S.orgTree || []).find(n => n.id === id);
+  /** Đường tổ chức đầy đủ: Sở › Phòng (sở viết tắt nếu có, nơi người đó thuộc viết đủ tên) */
+  const orgPath = u => {
+    if (u.role === 'root') return 'Quản trị hệ thống';
+    if (u.finOnly) return 'Chỉ dùng QLCT';
+    const chain = []; let n = orgById(u.departmentId || u.orgId);
+    while (n && n.level >= 2) { chain.unshift(n); n = n.parent_id ? orgById(n.parent_id) : null; }
+    if (!chain.length) return u.departmentName || '';
+    return chain.map((x, i) => i < chain.length - 1 ? (x.short_name || x.name) : x.name).join(' › ');
+  };
+  /** Lần 158: ô lọc tổ chức kiểu VGCA — hiện đường tổ chức đang lọc dạng chip; bấm mở hộp cây (mũi tên gập / mở, tìm nhanh); giá trị ghi vào <input id="uOrg"> */
+  function fillOrgFilter() {
+    const box = $('uOrgBox'), path = box.querySelector('[data-path]'), clear = box.querySelector('[data-clear]'), id = +$('uOrg').value;
+    if (id && !orgById(id)) $('uOrg').value = '';   // nút không còn trong cây thấy được
+    if (!+$('uOrg').value) { path.innerHTML = '<span class="muted-s">Tất cả tổ chức</span>'; clear.hidden = true; return; }
+    const chain = []; for (let n = orgById(id), g = 0; n && g < 8; n = orgById(n.parent_id), g++) chain.unshift(n);
+    path.innerHTML = chain.map((n, i) => `<span class="org-chip${i === chain.length - 1 ? ' last' : ''}" title="${e(n.name)}">${e(n.short_name || n.name)}</span>`).join('<i class="fa-solid fa-chevron-right org-sep"></i>');
+    clear.hidden = false;
+  }
+  function setOrgFilter(id) { $('uOrg').value = id ? String(id) : ''; fillOrgFilter(); S.uPage = 1; renderUsers(); }
+  /** Hộp "Chọn đơn vị" giống form tài khoản: các ô Cấp 1 → 4 (mỗi ô chỉ liệt kê con của ô trên) + ô tìm nhanh. Chọn nút nào lọc nút đó và cấp dưới */
+  function openOrgTree() {
+    const nodes = S.orgTree || [], pick = [0, 0, 0, 0], sel = +$('uOrg').value, by = new Map(nodes.map(n => [n.id, n]));
+    const chain = id => { const out = []; for (let n = by.get(id), g = 0; n && g < 8; n = by.get(n.parent_id), g++) out.unshift(n); return out; };
+    const kidsOf = pid => nodes.filter(n => n.parent_id === pid);
+    const opts = l => l === 1 ? nodes.filter(n => n.level === 1) : pick[l - 2] ? kidsOf(pick[l - 2]) : [];
+    const dlg2 = document.createElement('dialog'); dlg2.className = 'org-pick';
+    dlg2.innerHTML = `<button type="button" class="dialog-x" data-x aria-label="Đóng">&times;</button><h3>Chọn đơn vị</h3>
+      <label class="org-find"><i class="fa-solid fa-magnifying-glass"></i><input type="search" data-find placeholder="Tìm nhanh phòng / đơn vị…" autocomplete="off"></label><div class="org-found" data-found hidden></div>
+      <div class="org-levels">${[1, 2, 3, 4].map(l => `<label>Cấp ${l}<select data-lv="${l}"></select></label>`).join('')}</div>
+      <div class="form-actions"><button type="button" class="btn ghost" data-all>Bỏ lọc</button><button type="button" class="btn ghost" data-x>Hủy</button><button type="button" class="btn" data-ok>Chọn đơn vị này</button></div>`;
+    document.body.appendChild(dlg2);
+    const sels = [...dlg2.querySelectorAll('[data-lv]')];
+    const fill = () => sels.forEach((s, i) => {
+      const o = opts(i + 1);
+      s.innerHTML = `<option value="">${o.length ? '— Chọn —' : '—'}</option>` + o.map(n => `<option value="${n.id}"${pick[i] === n.id ? ' selected' : ''}>${e(n.name)}${n.kind === 'donvi' ? ' (đơn vị)' : ''}</option>`).join('');
+      s.disabled = !o.length;
+    });
+    chain(sel).forEach(n => { pick[n.level - 1] = n.id; }); fill();
+    sels.forEach((s, i) => s.addEventListener('change', () => { pick[i] = +s.value || 0; for (let k = i + 1; k < 4; k++) pick[k] = 0; fill(); }));
+    const done = id => { setOrgFilter(id || 0); dlg2.close(); };
+    dlg2.querySelector('[data-ok]').addEventListener('click', () => done(pick.filter(Boolean).at(-1)));
+    dlg2.querySelector('[data-all]').addEventListener('click', () => done(0));
+    dlg2.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => dlg2.close()));
+    dlg2.addEventListener('close', () => setTimeout(() => dlg2.remove(), 400));
+    const fnd = dlg2.querySelector('[data-find]'), out = dlg2.querySelector('[data-found]');
+    fnd.addEventListener('input', () => {
+      const q = fold(fnd.value.trim()); if (!q) { out.hidden = true; return; }
+      const hit = nodes.filter(n => n.level >= 2 && fold(n.name + ' ' + (n.short_name || '')).includes(q)).slice(0, 8);
+      out.innerHTML = hit.length ? hit.map(n => `<button type="button" data-hit="${n.id}">${chain(n.id).slice(1).map(x => e(x.short_name || x.name)).join(' › ')}</button>`).join('') : '<span class="muted-s">Không có đơn vị phù hợp</span>'; out.hidden = false;
+    });
+    out.addEventListener('click', ev => { const b = ev.target.closest('[data-hit]'); if (b) done(+b.dataset.hit); });
+    dlg2.showModal(); fnd.focus();
+  }
+  $('uOrgBox').querySelector('[data-open]').addEventListener('click', openOrgTree);
+  $('uOrgBox').querySelector('[data-clear]').addEventListener('click', () => setOrgFilter(0));
+  const descendants = id => { const out = new Set([id]); let grew = true; while (grew) { grew = false; (S.orgTree || []).forEach(n => { if (!out.has(n.id) && out.has(n.parent_id)) { out.add(n.id); grew = true; } }); } return out; };
+  function renderFlat(list0) {
+    const orgSel = +$('uOrg').value, set = orgSel ? descendants(orgSel) : null;
+    const posRank = u => { const i = S.positions.findIndex(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase()); return i >= 0 ? i : S.positions.length; };
+    const list = list0.filter(u => !set || set.has(u.departmentId || u.orgId));
+    const { k, d } = S.uSort, vi = (a, b) => String(a).localeCompare(String(b), 'vi');
+    const cmp = { name: (a, b) => vi(a.fullName, b.fullName), org: (a, b) => vi(orgPath(a), orgPath(b)) || vi(a.fullName, b.fullName), position: (a, b) => posRank(a) - posRank(b) || vi(a.fullName, b.fullName),
+      role: (a, b) => (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || vi(a.fullName, b.fullName), last: (a, b) => (a.lastLoginAt || 0) - (b.lastLoginAt || 0) }[k];
+    list.sort((a, b) => d * cmp(a, b));
+    const total = list.length, size = S.uSize, pages = Math.max(1, Math.ceil(total / size)); S.uPage = Math.min(Math.max(1, S.uPage), pages);
+    const from = (S.uPage - 1) * size, rows = list.slice(from, from + size);
+    document.querySelectorAll('#uFlat th[data-sort]').forEach(th => { th.querySelector('.srt')?.remove(); if (th.dataset.sort === k) th.insertAdjacentHTML('beforeend', `<i class="fa-solid ${d > 0 ? 'fa-arrow-up' : 'fa-arrow-down'} srt"></i>`); });
+    const status = u => u.active ? (exp(u) ? '<span class="badge s-bad">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>')
+      : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở sở này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>');
+    $('uFlat').querySelector('tbody').innerHTML = rows.map((u, i) => `<tr data-id="${u.id}"><td class="c muted-s">${from + i + 1}</td><td>${userCell(u)}</td>
+      <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
+      <td class="path">${e(orgPath(u)) || '<span class="badge s-warn">Chưa thuộc phòng</span>'}</td><td>${e(u.position) || ''}</td>
+      <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role, u)}</td><td class="nowrap">${status(u)}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa</small>` : ''}${u.lastLoginAt ? `<br><small class="muted-s" title="Đăng nhập gần nhất">${Fmt.time(u.lastLoginAt)}</small>` : ''}</td>
+      <td>${actCell(u)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Không có tài khoản phù hợp</td></tr>';
+    const btn = (to, ic, t, off) => `<button type="button" data-pg="${to}" title="${t}"${off ? ' disabled' : ''}><i class="fa-solid ${ic}"></i></button>`;
+    $('uPager').innerHTML = `<label>Số dòng mỗi trang: <select id="uSize">${[10, 20, 50, 100].map(n => `<option${n === size ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      <span>${total ? `(${from + 1}-${from + rows.length})/${total}` : '(0)'}</span>
+      <span class="pg">${btn(1, 'fa-angles-left', 'Trang đầu', S.uPage === 1)}${btn(S.uPage - 1, 'fa-angle-left', 'Trang trước', S.uPage === 1)}<b style="margin:0 8px">${S.uPage} / ${pages}</b>${btn(S.uPage + 1, 'fa-angle-right', 'Trang sau', S.uPage === pages)}${btn(pages, 'fa-angles-right', 'Trang cuối', S.uPage === pages)}</span>`;
+  }
+  ['uSearch', 'uRole', 'uState', 'uDuty', 'uOrg'].forEach(id => $(id).addEventListener('input', () => { S.uPage = 1; renderUsers(); }));
+  $('uView').addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (!b) return; S.uView = b.dataset.v; S.uPage = 1; try { localStorage.setItem('admin:uView', S.uView); } catch { /* bỏ qua */ } renderUsers(); });
+  $('uFlat').addEventListener('click', ev => {
+    const th = ev.target.closest('th[data-sort]');
+    if (th) { const k = th.dataset.sort; S.uSort = { k, d: S.uSort.k === k ? -S.uSort.d : (k === 'last' ? -1 : 1) }; return renderUsers(); }
+    const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+    userAct(b.dataset.act, S.users.find(u => u.id === +b.closest('tr').dataset.id)).catch(fail);
+  });
+  $('uPager').addEventListener('click', ev => { const b = ev.target.closest('button[data-pg]'); if (!b || b.disabled) return; S.uPage = +b.dataset.pg; renderUsers(); });
+  $('uPager').addEventListener('change', ev => { if (ev.target.id !== 'uSize') return; S.uSize = +ev.target.value; S.uPage = 1; try { localStorage.setItem('admin:uSize', S.uSize); } catch { /* bỏ qua */ } renderUsers(); });
 
   const openDialog = (html, onSubmit) => {
     dlg.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>${html}`;

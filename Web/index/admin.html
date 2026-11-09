@@ -91,6 +91,8 @@
         <div class="tab-pane" data-pane="users">
           <div class="toolbar">
             <input id="uSearch" type="search" placeholder="Tìm theo tên, tên đăng nhập, email, đơn vị..." aria-label="Tìm tài khoản" />
+            <span class="org-filter" id="uOrgBox" hidden><input type="hidden" id="uOrg" value=""><button type="button" class="org-filter-btn" data-open title="Chọn tổ chức theo cây"><span class="org-filter-path" data-path></span><i class="fa-solid fa-magnifying-glass"></i></button><button type="button" class="icon-act" data-clear title="Bỏ lọc tổ chức" hidden><i class="fa-solid fa-xmark"></i></button></span>
+            <span class="seg" id="uView" role="group" aria-label="Kiểu hiển thị"><button type="button" data-v="group" title="Gom theo sở / phòng, bấm để gập mở"><i class="fa-solid fa-layer-group"></i> Theo nhóm</button><button type="button" data-v="flat" title="Một dòng một tài khoản, sắp xếp và phân trang"><i class="fa-solid fa-list"></i> Danh sách</button></span>
             <select id="uRole" aria-label="Lọc quyền"><option value="">Tất cả quyền</option><option value="root">Quản trị hệ thống</option><option value="admin">Quản trị viên</option><option value="unit_lead">Lãnh đạo Sở</option><option value="dept_lead">Lãnh đạo phòng / đơn vị</option><option value="sub_lead">Lãnh đạo phòng sự nghiệp</option><option value="specialist">Chuyên viên</option></select>
             <select id="uDuty" aria-label="Lọc lĩnh vực"><option value="">Tất cả lĩnh vực</option></select>
             <select id="uState" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="1">Đang hoạt động</option><option value="0">Vô hiệu hóa</option></select>
@@ -98,9 +100,15 @@
             <button type="button" id="uExport" class="btn ghost need-full" title="Xuất Excel các tài khoản chưa đăng nhập lần nào, kèm mật khẩu tạm mới (hiệu lực 10 giờ)"><i class="fa-solid fa-file-excel"></i> Xuất Excel</button>
             <button type="button" id="uAdd" class="btn need-full"><i class="fa-solid fa-user-plus"></i> Thêm tài khoản</button>
           </div>
-          <div class="table-wrap"><table id="uTable">
+          <div class="table-wrap" id="uGroupWrap"><table id="uTable">
             <thead><tr><th>Tài khoản</th><th>Liên hệ</th><th>Chức vụ / phòng</th><th>Quyền</th><th>Lĩnh vực phụ trách</th><th>Trạng thái</th><th>Đăng nhập gần nhất</th><th class="c">Phiên</th><th>Thao tác</th></tr></thead>
             <tbody></tbody></table></div>
+          <div id="uFlatWrap" hidden>
+            <div class="table-wrap"><table id="uFlat" class="u-flat">
+              <thead><tr><th class="c">#</th><th data-sort="name">Họ tên / tài khoản</th><th>Email / điện thoại</th><th data-sort="org">Tổ chức</th><th data-sort="position">Chức vụ</th><th data-sort="role">Quyền</th><th data-sort="last" title="Sắp xếp theo lần đăng nhập gần nhất">Trạng thái</th><th>Thao tác</th></tr></thead>
+              <tbody></tbody></table></div>
+            <div class="pager" id="uPager"></div>
+          </div>
         </div>
 
         <div class="tab-pane" data-pane="duties" hidden>
