@@ -18,7 +18,7 @@ const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu'
   password: 'Đúng mật khẩu, chờ bước 2', login_otp: 'Đăng nhập (mật khẩu + OTP)', login_token: 'Đăng nhập (mật khẩu + token)', token: 'Ký token đúng', bad_token: 'Ký token sai', otp: 'Đúng mã OTP', backup: 'Dùng mã dự phòng', bad_otp: 'Sai mã OTP',
   no_2fa: 'Admin chưa đăng ký 2 lớp' };
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
-const ROLE_RANK = { unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
+const ROLE_RANK = { prov_lead: 0, unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
 /** Tên sở (nút cấp 2 trong cây tổ chức); chưa tải cây thì tên mặc định trong cấu hình */
 const orgName = () => (window.__user && window.__user.orgName) || (((window.__orgTree || []).find(n => n.level === 2)) || {}).name || CONFIG.ORG_NAME;
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
@@ -106,7 +106,7 @@ window.PageInit = api => {
     S.orgDepts = S.departments; if (isRoot()) try { S.orgDepts = await api.req('GET', '/api/admin/departments?all=1'); } catch { /* phiên OTP */ }   // trang Cơ cấu tổ chức của root: phòng của mọi sở
     try { // khối sở trong bảng tài khoản: mở sẵn lần đầu thấy sở đó, sau đó nhớ lựa chọn của người dùng
       const seen = new Set(JSON.parse(localStorage.getItem('admin:orgSeen') || '[]'));
-      (S.orgTree || []).filter(n => n.level === 2).forEach(n => { if (!seen.has(n.id)) { seen.add(n.id); S.openGroups.add('org' + n.id); } });
+      (S.orgTree || []).filter(n => n.level === 1 || n.level === 2).forEach(n => { if (!seen.has(n.id)) { seen.add(n.id); S.openGroups.add((n.level === 1 ? 'br' : 'org') + n.id); } });   // Lần 160: thêm tầng cơ quan cấp 1
       localStorage.setItem('admin:orgSeen', JSON.stringify([...seen])); localStorage.setItem('admin:openGroups', JSON.stringify([...S.openGroups]));
     } catch { /* bỏ qua */ }
     S.orgMissing = []; if (isRoot()) try { S.orgMissing = (await api.req('GET', '/api/admin/orgs/missing')).missing || []; } catch { /* phiên OTP: chưa tạo sở được */ }
@@ -142,11 +142,11 @@ window.PageInit = api => {
     const posOf = u => S.positions.find(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase());
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
     // Lần 141: gom theo SỞ → phòng. Nhiều sở: mỗi sở một khối có dòng tiêu đề (bấm để gấp / mở), trong khối: người cấp sở, rồi từng phòng / đơn vị của sở đó; một sở: như trước
-    const orgNodes = (S.orgTree || []).filter(n => n.level === 2), depAll = isRoot() ? (S.orgDepts || S.departments) : S.departments, firstOrg = (orgNodes[0] || {}).id, withOrg = orgNodes.length > 1;
+    const orgNodes = (S.orgTree || []).filter(n => n.level === 2), depAll = isRoot() ? (S.orgDepts || S.departments) : S.departments, firstOrg = (orgNodes[0] || {}).id, withOrg = orgNodes.length > 1, branches = (S.orgTree || []).filter(n => n.level === 1), withBranch = branches.length > 1;   // Lần 160: nhiều cơ quan cấp 1 (UBND tỉnh, Khối Doanh nghiệp…) → thêm tầng trên cùng
     const isSo = u => u.role === 'unit_lead' || (!u.departmentId && !!(posOf(u) || {}).at_so); // Giám đốc Trung tâm thuộc phòng Trung tâm → nhóm phòng
     const uOrg = u => u.orgId || firstOrg;
     // Quản trị hệ thống (root) là nhóm riêng trên cùng; quản trị viên phòng là cán bộ → nằm trong nhóm phòng của mình
-    const groupOf = u => u.role === 'root' ? 'admin' : u.finOnly ? 'fin' : isSo(u) ? 'so' + uOrg(u) : u.departmentId || 'none' + uOrg(u);
+    const groupOf = u => u.role === 'root' ? 'admin' : u.role === 'prov_lead' ? 'prov' : u.finOnly ? 'fin' : isSo(u) ? 'so' + uOrg(u) : u.departmentId || 'none' + uOrg(u);
     const sortU = (a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi');
     const mk = g => ({ ...g, users: list.filter(u => groupOf(u) === g.key).sort(sortU) });
     const blocks = orgNodes.map(n => {
@@ -155,7 +155,7 @@ window.PageInit = api => {
         mk({ key: 'none' + n.id, name: 'Chưa thuộc phòng', icon: 'fa-circle-question', inOrg: true })].filter(g => g.users.length);
       return { org: n, subs, total: subs.reduce((t, g) => t + g.users.length, 0) };
     }).filter(b => b.total);
-    const head = [mk({ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' })].filter(g => g.users.length), tail = [mk({ key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' })].filter(g => g.users.length);
+    const head = [mk({ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }), mk({ key: 'prov', name: 'Lãnh đạo cấp tỉnh', icon: 'fa-flag' })].filter(g => g.users.length), tail = [mk({ key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' })].filter(g => g.users.length);
     // Nhóm thu gọn mặc định (nhớ nhóm đang mở); đang tìm / lọc thì mở hết để thấy kết quả
     const filtering = !!(q || r || st || du), open = key => filtering || S.openGroups.has(String(key));
     const userRow = u => `<tr data-id="${u.id}">
@@ -167,10 +167,16 @@ window.PageInit = api => {
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
       <td>${actCell(u)}</td></tr>`;
-    const grp = g => `<tr class="grp-row${open(g.key) ? ' open' : ''}${g.sub ? ' grp-sub' : ''}${g.inOrg && withOrg ? ' grp-in' : ''}" data-grp="${g.key}"><td colspan="9">
+    const grp = g => `<tr class="grp-row${open(g.key) ? ' open' : ''}${g.sub ? ' grp-sub' : ''}${g.inOrg && withOrg ? ' grp-in' : ''}${g.inOrg && withBranch ? ' grp-deep' : ''}" data-grp="${g.key}"><td colspan="9">
         <i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid ${g.icon}"></i> ${e(g.name)} <span class="grp-n">${g.users.length}</span></td></tr>` + (open(g.key) ? g.users.map(userRow).join('') : '');
-    const orgHead = b => `<tr class="grp-row grp-org${open('org' + b.org.id) ? ' open' : ''}" data-grp="org${b.org.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-landmark"></i> ${e(b.org.name)} <span class="grp-n">${b.total}</span></td></tr>`;
-    $('uTable').querySelector('tbody').innerHTML = [...head.map(grp), ...blocks.map(b => withOrg ? orgHead(b) + (open('org' + b.org.id) ? b.subs.map(grp).join('') : '') : b.subs.map(grp).join('')), ...tail.map(grp)].join('')
+    const orgHead = b => `<tr class="grp-row grp-org${withBranch ? ' grp-under' : ''}${open('org' + b.org.id) ? ' open' : ''}" data-grp="org${b.org.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-landmark"></i> ${e(b.org.name)} <span class="grp-n">${b.total}</span></td></tr>`;
+    const blockHtml = b => withOrg ? orgHead(b) + (open('org' + b.org.id) ? b.subs.map(grp).join('') : '') : b.subs.map(grp).join('');
+    const branchHtml = br => {   // Lần 160: tầng cơ quan cấp 1 (bấm để gập / mở) chứa các sở của nó
+      const bl = blocks.filter(b => b.org.parent_id === br.id); if (!bl.length) return '';
+      const n = bl.reduce((t, b) => t + b.total, 0), o = open('br' + br.id);
+      return `<tr class="grp-row grp-branch${o ? ' open' : ''}" data-grp="br${br.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-flag"></i> ${e(br.name)} <span class="grp-n">${n}</span></td></tr>` + (o ? bl.map(blockHtml).join('') : '');
+    };
+    $('uTable').querySelector('tbody').innerHTML = [...head.map(grp), ...(withBranch ? branches.map(branchHtml) : blocks.map(blockHtml)), ...tail.map(grp)].join('')
       || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
   }
   // ===== Lần 157: danh sách tài khoản kiểu VGCA (một dòng một tài khoản, sắp xếp, phân trang, lọc tổ chức) — nút chuyển với kiểu gom nhóm =====
@@ -180,6 +186,7 @@ window.PageInit = api => {
   /** Đường tổ chức đầy đủ: Sở › Phòng (sở viết tắt nếu có, nơi người đó thuộc viết đủ tên) */
   const orgPath = u => {
     if (u.role === 'root') return 'Quản trị hệ thống';
+    if (u.role === 'prov_lead') { const b = orgById(u.branchId); return (b ? (b.short_name || b.name) : '') + ' (cấp tỉnh)'; }
     if (u.finOnly) return 'Chỉ dùng QLCT';
     const chain = []; let n = orgById(u.departmentId || u.orgId);
     while (n && n.level >= 2) { chain.unshift(n); n = n.parent_id ? orgById(n.parent_id) : null; }
@@ -236,7 +243,7 @@ window.PageInit = api => {
   function renderFlat(list0) {
     const orgSel = +$('uOrg').value, set = orgSel ? descendants(orgSel) : null;
     const posRank = u => { const i = S.positions.findIndex(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase()); return i >= 0 ? i : S.positions.length; };
-    const list = list0.filter(u => !set || set.has(u.departmentId || u.orgId));
+    const list = list0.filter(u => !set || set.has(u.departmentId || (u.role === 'prov_lead' ? u.branchId : u.orgId)));
     const { k, d } = S.uSort, vi = (a, b) => String(a).localeCompare(String(b), 'vi');
     const cmp = { name: (a, b) => vi(a.fullName, b.fullName), org: (a, b) => vi(orgPath(a), orgPath(b)) || vi(a.fullName, b.fullName), position: (a, b) => posRank(a) - posRank(b) || vi(a.fullName, b.fullName),
       role: (a, b) => (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || vi(a.fullName, b.fullName), last: (a, b) => (a.lastLoginAt || 0) - (b.lastLoginAt || 0) }[k];
@@ -295,7 +302,7 @@ window.PageInit = api => {
     const role = f && f.querySelector('select[name="role"]'), so = dep && dep.querySelector('[data-so]');
     if (so && role) {
       const syncSo = () => {
-        const ok = role.value === 'unit_lead' || (role.value === 'admin' && isRoot());   // Lần 149: quản trị viên cấp sở (chỉ root bổ nhiệm) cũng thuộc cấp Sở
+        const ok = isRoot() || role.value === 'unit_lead';   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào); người khác: chỉ Lãnh đạo Sở   // Lần 149: quản trị viên cấp sở (chỉ root bổ nhiệm) cũng thuộc cấp Sở
         so.disabled = !ok; so.textContent = ok ? (role.value === 'admin' ? '— Cấp Sở (quản trị viên cấp sở) —' : '— Cấp Sở (không thuộc phòng) —') : '— Chọn phòng / đơn vị (chỉ Lãnh đạo Sở và quản trị viên cấp sở thuộc cấp Sở) —'; dep.dataset.need = ok ? '' : '1';
       };
       role.addEventListener('change', syncSo); syncSo();
@@ -350,11 +357,12 @@ window.PageInit = api => {
     const soNode = () => { const oi = f.querySelector('[name="org_id"]'), act = (window.__user || {}).activeOrg; return (oi && oi.value && by.get(+oi.value)) || (isRoot() && act && by.get(act)) || nodes.find(n => n.level === 2); };   // Lần 151: hiện đúng sở đã chọn / đang xem, không luôn là sở đầu tiên
     const chip = (n, last) => `<span class="org-chip${last ? ' last' : ''}" title="${e(n.name)}">${e(n.short_name || n.name)}</span>`;
     const show = () => {
-      const v = sel.value ? chain(+sel.value) : soOK() && !sel.dataset.need && soNode() ? chain(soNode().id) : [];
-      pathEl.innerHTML = v.length ? v.map((n, i) => chip(n, i === v.length - 1)).join('<i class="fa-solid fa-chevron-right org-sep"></i>') + (!sel.value ? ' <small class="muted-s">(cấp Sở — không thuộc phòng)</small>' : '')
+      const brI = f.querySelector('[name="branch_id"]'), br = brI && brI.value ? +brI.value : 0;   // Lần 159: lãnh đạo cấp tỉnh gắn nút cấp 1
+      const v = br ? chain(br) : sel.value ? chain(+sel.value) : soOK() && !sel.dataset.need && soNode() ? chain(soNode().id) : [];
+      pathEl.innerHTML = v.length ? v.map((n, i) => chip(n, i === v.length - 1)).join('<i class="fa-solid fa-chevron-right org-sep"></i>') + (br ? ' <small class="muted-s">(cấp tỉnh — xem các sở thuộc cơ quan này)</small>' : !sel.value ? ' <small class="muted-s">(cấp Sở — không thuộc phòng)</small>' : '')
         : '<span class="org-none">Chưa chọn — bấm "Chọn"</span>';
     };
-    show(); if (role) role.addEventListener('change', show);
+    show(); if (role) role.addEventListener('change', () => { const b = f.querySelector('[name="branch_id"]'); if (b && b.value && role.value !== 'prov_lead') b.value = ''; show(); });
     box.querySelector('[data-orgpick]').addEventListener('click', () => {
       const ok = okIds(), so = soOK(), pick = [0, 0, 0, 0];
       const dlg2 = document.createElement('dialog'); dlg2.className = 'org-pick';
@@ -372,9 +380,19 @@ window.PageInit = api => {
         s.innerHTML = `<option value="">${o.length ? '— Chọn —' : '—'}</option>` + o.map(n => `<option value="${n.id}"${pick[i] === n.id ? ' selected' : ''}${n.level >= 3 && !ok.has(n.id) && !(kidsOf(n.id).some(k => ok.has(k.id))) ? ' disabled' : ''}>${e(n.name)}${n.kind === 'donvi' ? ' (đơn vị)' : ''}</option>`).join('');
         s.disabled = !o.length;
       });
-      const oi0 = f.querySelector('[name="org_id"]'), start = sel.value ? chain(+sel.value) : oi0 && oi0.value ? chain(+oi0.value) : []; start.forEach(n => { pick[n.level - 1] = n.id; }); auto(); fill();
+      const oi0 = f.querySelector('[name="org_id"]'), br0 = f.querySelector('[name="branch_id"]'), start = br0 && br0.value ? chain(+br0.value) : sel.value ? chain(+sel.value) : oi0 && oi0.value ? chain(+oi0.value) : []; start.forEach(n => { pick[n.level - 1] = n.id; }); auto(); fill();
       sels.forEach((s, i) => s.addEventListener('change', () => { pick[i] = +s.value || 0; for (let k = i + 1; k < 4; k++) pick[k] = 0; auto(); fill(); }));
-      const done = id => { const n = by.get(id); if (!n) return; if (n.level >= 3) { if (!ok.has(n.id)) { Dlg.alert('Bạn không chọn được đơn vị này.'); return; } sel.value = String(n.id); } else if (so) { sel.value = ''; const oi = f.querySelector('[name="org_id"]'); if (oi) oi.value = n.level === 2 && isRoot() ? String(n.id) : ''; } else { Dlg.alert('Hãy chọn phòng / đơn vị (cấp 3 trở xuống).'); return; } sel.dispatchEvent(new Event('change', { bubbles: true })); show(); dlg2.close(); };
+      const done = id => {
+        const n = by.get(id); if (!n) return; const br = f.querySelector('[name="branch_id"]'), oi = f.querySelector('[name="org_id"]');
+        if (role && role.value === 'prov_lead' && n.level !== 1) { Dlg.alert('Lãnh đạo cấp tỉnh chỉ gắn với cơ quan cấp 1 (vd UBND tỉnh): hãy chọn Cấp 1 rồi bấm "Chọn đơn vị này".'); return; }
+        if (n.level === 1) {   // Lần 159: chỉ root; cơ quan cấp 1 → lãnh đạo cấp tỉnh
+          if (!isRoot()) { Dlg.alert('Hãy chọn phòng / đơn vị (cấp 3 trở xuống).'); return; }
+          if (role && role.value !== 'prov_lead') { role.value = 'prov_lead'; role.dispatchEvent(new Event('change', { bubbles: true })); }
+          sel.value = ''; if (oi) oi.value = ''; if (br) br.value = String(n.id);
+        } else if (n.level >= 3) { if (!ok.has(n.id)) { Dlg.alert('Bạn không chọn được đơn vị này.'); return; } sel.value = String(n.id); if (br) br.value = ''; }
+        else if (so) { sel.value = ''; if (br) br.value = ''; if (oi) oi.value = n.level === 2 && isRoot() ? String(n.id) : ''; }
+        else { Dlg.alert('Hãy chọn phòng / đơn vị (cấp 3 trở xuống).'); return; }
+        sel.dispatchEvent(new Event('change', { bubbles: true })); show(); dlg2.close(); };
       dlg2.querySelector('[data-ok]').addEventListener('click', () => done(pick.filter(Boolean).at(-1)));
       dlg2.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => dlg2.close()));
       dlg2.addEventListener('close', () => setTimeout(() => dlg2.remove(), 400));
@@ -402,7 +420,7 @@ window.PageInit = api => {
     const orgField = u && u.role === 'root' ? `<label class="wide">Thuộc đơn vị<select disabled><option>${e(orgName())} (cấp Sở)</option></select></label>`
       : `<div class="wide org-field" data-orgfield><div class="org-lbl">Thuộc đơn vị <b>*</b></div><div class="org-sel"><div class="org-path" data-orgpath></div>
           <button type="button" class="btn ghost org-btn" data-orgpick><i class="fa-solid fa-sitemap"></i> Chọn</button></div>
-          <input type="hidden" name="org_id" value=""><select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
+          <input type="hidden" name="org_id" value=""><input type="hidden" name="branch_id" value="${u && u.branchId ? u.branchId : ''}"><select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
       ${finBox}${orgField}
       <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
@@ -413,7 +431,7 @@ window.PageInit = api => {
       <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Sở)</small></legend>${duties}</fieldset></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> ${u ? 'Đổi quyền có hiệu lực ngay.' : 'Mật khẩu tạm tự sinh, hiện một lần sau khi tạo. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.'}
         Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp; chọn "Cấp Sở" = quản trị viên cấp sở (chỉ root bổ nhiệm, mỗi sở một người, quản trị cả sở); quản trị viên cấp trên bổ nhiệm cho phòng / đơn vị cấp dưới • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
-        • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình.
+        • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình • Lãnh đạo cấp tỉnh (chỉ root tạo): chọn cơ quan cấp 1 ở ô "Thuộc đơn vị"; chỉ xem nhiệm vụ, họp, đấu thầu của các sở thuộc cơ quan đó, mặc định mở Văn phòng.
         Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Quản trị hệ thống (root) chỉ có một, không tạo thêm được.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${u ? 'Lưu' : 'Tạo tài khoản'}</button></div></form>`;
   };

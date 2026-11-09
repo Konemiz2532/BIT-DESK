@@ -32,13 +32,15 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
   // Phạm vi: root = toàn Sở; quản trị viên phòng = phòng / đơn vị mình + phòng con (myDep = phòng của chính họ)
   const root = auth.isRoot(me), myDep = me.departmentId || null, inSc = dep => auth.inScope(me, dep);
   /** Thấy tài khoản này ở trang Quản trị: root thấy hết; quản trị viên phòng thấy người trong phạm vi (kể cả quản trị viên phòng con) và chính mình */
-  const sees = u => root ? (u.role === 'root' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
+  const sees = u => root ? (u.role === 'root' || u.role === 'prov_lead' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 159: lãnh đạo cấp tỉnh do root cấp, chỉ root thấy / quản   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
   /** Được sửa / khóa / xóa / cấp key cho tài khoản này: root — mọi người; quản trị viên phòng — người trong phạm vi, trừ root và quản trị viên */
   // Lần 145: quản trị viên cấp trên quản cả quản trị viên của nút CẤP DƯỚI (bổ nhiệm / hạ quyền); không quản người ngang cấp hoặc chính mình
-  const manages = u => root ? (u.role === 'root' || org.ok(me, u)) : u.role !== 'root' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
+  const manages = u => root ? (u.role === 'root' || u.role === 'prov_lead' || org.ok(me, u)) : u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
     && (!auth.ADMINS.includes(u.role) || (u.role === 'admin' && u.department_id != null && u.department_id !== myDep));
   const NOT_MINE = { error: 'Tài khoản này không thuộc phạm vi quản trị của bạn.' };
   /** Kiểm tra quyền sẽ đặt cho tài khoản (role, phòng dep, id tài khoản đang sửa). Trả lỗi hoặc '' */
+  /** Sở mặc định để lãnh đạo cấp tỉnh xem khi vừa đăng nhập: sở thuộc nhánh có tên "Văn phòng…" (nếu có), không thì sở đầu tiên của nhánh */
+  const viewOrgOf = br => (adb.prepare("SELECT id FROM departments WHERE level = 2 AND parent_id = ? ORDER BY (name LIKE '%Văn phòng%') DESC, sort_order, id").get(br) || {}).id ?? null;
   const soPick = d => { const v = root && d && +d.org_id; return v && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(v) ? v : org.mine(me); };   // root chọn sở ngay ở ô "Thuộc đơn vị" (cấp Sở); không chọn → sở đang xem
   const roleRule = (role, dep, id = 0, so0 = null) => {
     if (!auth.ROLES.includes(role)) return 'Quyền không hợp lệ';
@@ -58,7 +60,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     return '';
   };
   /** Không thuộc phòng (cấp Sở) chỉ dành cho Lãnh đạo Sở (root luôn ở cấp Sở). Trả lỗi hoặc '' */
-  const soRule = (role, dep) => dep == null && !['unit_lead', 'root', 'admin'].includes(role)
+  const soRule = (role, dep) => dep == null && !root && !['unit_lead', 'root', 'admin'].includes(role)   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào)
     ? 'Chỉ Lãnh đạo Sở mới thuộc cấp Sở (không thuộc phòng). Hãy chọn phòng / đơn vị ở ô "Thuộc phòng".' : '';
   /** Phòng gán cho tài khoản: quản trị viên phòng chỉ chọn được phòng trong phạm vi (không để trống) */
   const depRule = dep => root || inSc(dep) ? '' : 'Bạn chỉ chọn được phòng / đơn vị thuộc phạm vi quản trị của mình.';
@@ -125,17 +127,28 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
     if (deptOf(d) === false) return ok(400, { error: 'Phòng không hợp lệ' });
+    // Lần 159: lãnh đạo cấp tỉnh (chỉ root tạo) gắn với một nút CẤP 1 (vd UBND tỉnh), không thuộc sở / phòng nào; sở mặc định để xem = sở "Văn phòng…" của nhánh
+    const prov = d.role === 'prov_lead'; let branch = null;
+    if (prov || d.branch_id) {
+      if (!root) return ok(403, ROOT_ONLY);
+      if (!prov) return ok(400, { error: 'Chỉ quyền "Lãnh đạo cấp tỉnh" mới gắn với cơ quan cấp 1.' });
+      branch = +d.branch_id;
+      if (!branch || !adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 1').get(branch)) return ok(400, { error: 'Lãnh đạo cấp tỉnh phải gắn với một cơ quan cấp 1 (vd UBND tỉnh): hãy bấm "Chọn" ở ô "Thuộc đơn vị" rồi chọn cơ quan cấp 1.' });
+      if (deptOf(d) != null) return ok(400, { error: 'Lãnh đạo cấp tỉnh không thuộc phòng nào.' });
+      if (!viewOrgOf(branch)) return ok(400, { error: 'Cơ quan cấp 1 này chưa có sở nào để xem.' });
+    }
     const rr = roleRule(d.role, deptOf(d), 0, soPick(d)) || soRule(d.role, deptOf(d)) || depRule(deptOf(d)); if (rr) return ok(400, { error: rr });
     const r = auth.profileFields({ fullName: d.fullName || username, ...['email', 'phone', 'position', 'department'].reduce((o, k) => (k in d ? { ...o, [k]: d[k] } : o), {}) });
     if (r.error) return ok(400, { error: r.error });
     const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
     const pw = auth.genPassword(), t = Date.now(), s = { phone: '', position: '', department: '', email: null, ...r.set };
-    if (!auth.positionFits(s.position, dep, dep != null ? undefined : soPick(d))) return ok(400, { error: posMismatch(s.position, dep) });
+    if (!auth.positionFits(s.position, dep, dep != null ? undefined : prov ? viewOrgOf(branch) : soPick(d))) return ok(400, { error: posMismatch(s.position, dep) });
     if (roleMismatch(d.role, dep)) return ok(400, { error: roleMismatch(d.role, dep) });
-    const uorg = dep != null ? (auth.orgOfDept(dep) || {}).id : soPick(d);   // Lần 139: sở của tài khoản = sở của phòng đã chọn (cấp sở: sở của người tạo)
+    const uorg = dep != null ? (auth.orgOfDept(dep) || {}).id : prov ? viewOrgOf(branch) : soPick(d);   // Lần 139: sở của tài khoản = sở của phòng đã chọn (cấp sở: sở của người tạo)
     const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, temp_password_at, org_id, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, uorg, t, t).lastInsertRowid;
     if (dep != null) adb.prepare('UPDATE users SET department_id = ? WHERE id = ?').run(dep, id);
+    if (prov) adb.prepare('UPDATE users SET branch_id = ? WHERE id = ?').run(branch, id);
     if ('duties' in d) auth.setDuties(id, dutyPick(id, d.duties));
     A('user_create', `${username} (${d.role})`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (${d.role})`);
     return ok(201, { user: row(getUser(id)), tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
@@ -196,6 +209,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
       const set = r.set, changes = [];
       if ('department_id' in d) {
         const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
+        if (dep != null && u.role === 'prov_lead') return ok(400, { error: 'Lãnh đạo cấp tỉnh không thuộc phòng nào.' });
         if (dep !== (u.department_id || null) && u.role === 'root') return ok(400, { error: 'Quản trị hệ thống (root) thuộc cấp Sở, không gán vào phòng.' });
         if (dep !== (u.department_id || null) && depRule(dep)) return ok(400, { error: depRule(dep) });
         // Lần 139: chuyển sang đơn vị của SỞ KHÁC không làm bằng sửa tài khoản — tài khoản cũ vô hiệu hóa, tạo tài khoản mới ở sở kia (giữ nguyên lịch sử dữ liệu)
@@ -215,6 +229,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
       if ('role' in d && d.role !== u.role) {
         if (u.id === me.id) return ok(400, { error: 'Không thể tự đổi quyền của chính mình' });
         if (u.role === 'root') return ok(400, { error: 'Không đổi được quyền của quản trị hệ thống (root).' });
+        if (d.role === 'prov_lead' || u.role === 'prov_lead') return ok(400, { error: 'Không đổi quyền từ / sang "Lãnh đạo cấp tỉnh" bằng sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới.' });
         const rr = roleRule(d.role, 'department_id' in set ? set.department_id : u.department_id || null, u.id); if (rr) return ok(400, { error: rr });
         set.role = d.role; changes.push(`quyền ${u.role} → ${d.role}`);
       } else if (u.role === 'admin' && 'department_id' in set) { // quản trị viên chuyển phòng: phòng mới chưa có quản trị viên, không để trống

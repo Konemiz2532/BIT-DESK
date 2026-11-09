@@ -1764,3 +1764,13 @@ dialog.org-pick { width: min(540px, 94vw); }
 .org-filter { display: flex; align-items: center; gap: 4px; flex: 1 1 280px; min-width: 220px; max-width: 420px; } .org-filter[hidden] { display: none; }
 .org-filter-btn { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; padding: 4px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 8px; background: var(--b-ffffff); color: var(--t-2c3e50); cursor: pointer; font: inherit; font-size: 13px; text-align: left; min-width: 0; }
 .org-filter-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+
+/* Lần 159: lãnh đạo cấp tỉnh chỉ xem — ẩn các nút thêm (máy chủ chặn thật mọi thao tác ghi) */
+body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #btnNotice) { display: none !important; }   /* + Tin nhắn / thông báo: lãnh đạo cấp tỉnh không dùng */
+
+/* Lần 160: tầng cơ quan cấp 1 trong danh sách tài khoản kiểu gom nhóm (UBND tỉnh / Khối Doanh nghiệp…) */
+#uTable tr.grp-row.grp-branch td { background: var(--b-c9daf5); font-size: 16px; letter-spacing: .3px; text-transform: uppercase; padding: 15px 14px; border-top-width: 14px; box-shadow: inset 8px 0 0 var(--l-1d4ed8); color: var(--t-0f2a55); }
+#uTable tr.grp-row.grp-org.grp-under td { background: var(--b-dce7f7); padding-left: 30px; border-top-width: 6px; box-shadow: inset 6px 0 0 var(--l-2563eb); }
+#uTable tr.grp-row.grp-in.grp-deep td { padding-left: 48px; }
+#uTable tr.grp-row.grp-in.grp-deep.grp-sub td { padding-left: 70px; }
+@media (max-width: 860px) { #uTable tr.grp-row.grp-under td { padding-left: 22px !important; } #uTable tr.grp-row.grp-in.grp-deep td { padding-left: 34px !important; } #uTable tr.grp-row.grp-in.grp-deep.grp-sub td { padding-left: 48px !important; } }

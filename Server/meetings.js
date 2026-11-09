@@ -142,7 +142,7 @@ function todayFor(day) {
 
 async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (!p.startsWith('/api/meetings') && !p.startsWith('/api/meeting-rooms')) return false;
-  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root';
+  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root' || auth.isSoAdmin(u);   // Lần 159: quản trị viên cấp sở quản lý phòng họp của sở mình (org.ok trong từng thao tác)
 
   // ===== Phòng họp (admin) =====
   if (p === '/api/meeting-rooms' && m === 'GET') return ok(200, rooms(admin, u));

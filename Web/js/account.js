@@ -1,7 +1,7 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
 // Thứ tự = thứ tự trong ô chọn quyền. root = quản trị hệ thống (một, toàn quyền); admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, chỉ trong phòng mình — Lần 80);
 // unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
-const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', unit_lead: 'Lãnh đạo Sở', dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
+const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', prov_lead: 'Lãnh đạo cấp tỉnh', unit_lead: 'Lãnh đạo Sở', dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
 const LEAD_ROLES = ['unit_lead', 'dept_lead', 'sub_lead'];
 /** Có trang Quản trị + đăng nhập 2 lớp: root hoặc quản trị viên phòng */
 const isAdminRole = r => r === 'root' || r === 'admin';
@@ -146,11 +146,11 @@ const Account = {
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
       // Lần 140: root chọn SỞ ĐANG XEM (nhiều sở) — dữ liệu mọi trang theo sở này; "Tất cả các sở" xem gộp. Đổi xong tải lại trang
-      if (u.role === 'root') api.req('GET', '/api/org/list').then(r => {
+      if (u.role === 'root' || u.role === 'prov_lead') api.req('GET', '/api/org/list').then(r => {   // Lần 159: lãnh đạo cấp tỉnh chọn sở trong nhánh của mình (không có "tất cả")
         if (!r.orgs || r.orgs.length < 2) return;
         const wrap = el('label', 'acc-org'); wrap.append(el('span', '', 'Đang xem sở'));
         const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Sở đang xem');
-        sel.innerHTML = r.orgs.map(o => `<option value="${o.id}"${o.id === r.active ? ' selected' : ''}>${Utils.esc(o.name)}</option>`).join('') + `<option value="0"${r.active === 0 ? ' selected' : ''}>— Tất cả các sở —</option>`;
+        sel.innerHTML = r.orgs.map(o => `<option value="${o.id}"${o.id === r.active ? ' selected' : ''}>${Utils.esc(o.name)}</option>`).join('') + (r.noAll ? '' : `<option value="0"${r.active === 0 ? ' selected' : ''}>— Tất cả các sở —</option>`);
         sel.addEventListener('change', async () => { try { await api.req('POST', '/api/org/active', { orgId: +sel.value }); location.reload(); } catch (e) { alert(e.message); } });
         wrap.append(sel); menu.insertBefore(wrap, menu.children[2] || null); // sau khối thông tin + đường kẻ
       }).catch(() => { });
@@ -162,7 +162,7 @@ const Account = {
         nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);
       }
       SessionGuard.start(api, u.session);
-      if (typeof MiniChat !== 'undefined') MiniChat.start(u);
+      if (typeof MiniChat !== 'undefined' && u.role !== 'prov_lead') MiniChat.start(u);   // lãnh đạo cấp tỉnh không dùng Tin nhắn
       window.dispatchEvent(new CustomEvent('account-ready', { detail: u }));
     });
   },
@@ -175,6 +175,7 @@ const Account = {
     if (!host || CONFIG.DEMO || this.addTaskAsked) return;
     this.addTaskAsked = true;
     const fab = can => { if (typeof Mobile !== 'undefined') Mobile.fab(can); };
+    if (u.role === 'prov_lead') return fab(false);   // Lần 159: lãnh đạo cấp tỉnh chỉ xem
     if (document.getElementById('taskAdd')) return fab(null);   // trang Nhiệm vụ: có nút Thêm riêng, quyền thêm xét lúc bấm nút cộng (nút Thêm đang hiện hay ẩn)
     (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
       const can = !!(m && m.canCreate);
@@ -185,6 +186,17 @@ const Account = {
       }
       fab(can);
     }).catch(() => { this.addTaskAsked = false; fab(false); });
+  },
+
+  /** Lần 159: lãnh đạo cấp tỉnh CHỈ XEM nhiệm vụ / họp / đấu thầu → ẩn các mục menu khác (máy chủ chặn thật: PROV_READONLY) và đưa về Tổng quan nếu mở trang khác */
+  PROV_PAGES: ['index.html', 'tasks.html', 'soon.html', 'meetings.html', 'packages.html', 'profile.html', 'settings.html', 'change-password.html', 'login.html'],
+  applyProv(u) {
+    const prov = !!u && u.role === 'prov_lead'; document.body.classList.toggle('is-prov', prov);
+    if (!prov) return;
+    document.querySelectorAll('.app-sidebar a[href]').forEach(a => { const h = a.getAttribute('href'); if (/^[\w-]+\.html$/.test(h) && !this.PROV_PAGES.includes(h)) { a.dataset.off = '1'; a.style.display = 'none'; } });
+    document.querySelectorAll('.sidebar-cta, #btnImport').forEach(b => { b.style.display = 'none'; });
+    const here = location.pathname.split('/').pop();
+    if (/\.html$/.test(here) && !this.PROV_PAGES.includes(here) && !/chitieu|fin/i.test(here)) location.replace('index.html');
   },
 
   /** Lần 155: chức năng root tắt cho sở của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
@@ -213,9 +225,9 @@ const Account = {
     // Quản trị viên đăng nhập bằng mã OTP: quyền hạn chế (server chặn thật — tier.js), lớp tier-otp ẩn các nút bị cấm (layout.css), Đấu thầu ẩn hẳn
     const otp = Account.limited(u);
     document.body.classList.toggle('tier-otp', otp);
-    const pkg = !otp && (isAdminRole(u.role) || LEAD_ROLES.includes(u.role) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
+    const pkg = !otp && (isAdminRole(u.role) || LEAD_ROLES.includes(u.role) || u.role === 'prov_lead' || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
     document.body.classList.toggle('duty-pkg', pkg);
-    this.applyFeatures(u);
+    this.applyFeatures(u); this.applyProv(u);
     this.addTaskButton(u);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
     name.className = 'acc-btn-name'; name.textContent = u.fullName;
@@ -361,7 +373,7 @@ const Inbox = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Lỗi máy chủ (${r.status})`);
     return r.json();
   },
-  async check() { try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
+  async check() { if ((window.__user || {}).role === 'prov_lead') return; try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
   show(d) {
     if (this.last && d.notice > this.last.notice) Account.refresh();
     this.last = d;

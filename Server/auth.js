@@ -15,6 +15,7 @@ for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['use
   ['sessions', 'unlock_until', 'INTEGER NOT NULL DEFAULT 0'], ['duties', 'department_id', 'INTEGER'], ['sessions', 'active_org', 'INTEGER'],   // active_org (Lần 140): sở root đang xem — NULL = sở mặc định, 0 = tất cả
   // Lần 135: tài khoản CHỈ dùng Quản lý chi tiêu (1 = bị chặn khỏi mọi trang / API của QLCV; chỉ root tạo, bỏ cờ này là cấp quyền QLCV trên chính tài khoản đó)
   ['users', 'fin_only', 'INTEGER NOT NULL DEFAULT 0'],
+  ['users', 'branch_id', 'INTEGER'],   // Lần 159: nhánh tổ chức cấp 1 của lãnh đạo cấp tỉnh (prov_lead); NULL với mọi người khác
   // Xác thực 2 lớp (Lần 71): khóa TOTP đã mã hóa, mã dự phòng, hạng phiên. Phiên admin cũ (chưa có hạng) bị sessionUser bỏ → phải đăng nhập lại qua bước 2
   ['users', 'totp_secret', 'TEXT'], ['users', 'totp_at', 'INTEGER'], ['users', 'totp_last', 'INTEGER'], ['users', 'totp_backup', 'TEXT'],
   ['sessions', 'tier', "TEXT NOT NULL DEFAULT 'pw'"], ['audit_log', 'tier', 'TEXT'],
@@ -180,7 +181,7 @@ function positionFits(name, depId, orgId) {
 // quyền như root nhưng chỉ trong phòng / đơn vị mình kể cả phòng con; không có Hệ thống, Token), lãnh đạo Sở (unit_lead), lãnh đạo phòng / đơn vị (dept_lead),
 // lãnh đạo phòng sự nghiệp (sub_lead: phòng của đơn vị trực thuộc), chuyên viên. Ngoài root / admin, mọi quyền đều được sửa (không quản trị); khác nhau ở phạm vi xem.
 // Lần 80: quyền admin cũ (toàn quyền) đổi tên thành root; không ai (kể cả root) tạo thêm root — chỉ CSDL mới tự tạo một root (ensureFirstAdmin)
-const ROLES = ['root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead'];
+const ROLES = ['root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead', 'prov_lead'];   // prov_lead (Lần 159): lãnh đạo cấp tỉnh (nút cấp 1) — chỉ xem nhiệm vụ / họp / đấu thầu của các sở thuộc nhánh mình
 const ADMINS = ['root', 'admin']; // có trang Quản trị + bắt buộc xác thực 2 lớp
 const isRoot = u => !!u && u.role === 'root';
 const isAdmin = u => !!u && ADMINS.includes(u.role);
@@ -440,7 +441,7 @@ function orgTreeFor(u) {
 const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_from || 'web' : 'web';
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
-const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), features: u.role === 'root' ? null : require('./features').map((orgOfUser(u) || {}).id, (defaultOrg() || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
+const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), branchId: u.branch_id ?? null, features: u.role === 'root' ? null : require('./features').map((orgOfUser(u) || {}).id, (defaultOrg() || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret, finOnly: !!u.fin_only, orgId: u.role === 'root' ? null : u.org_id ?? null });
@@ -462,7 +463,14 @@ function viewDutiesOf(row, own) {
 /** Người dùng của yêu cầu hiện tại (hoặc null nếu chưa đăng nhập / phiên hết hạn / tài khoản bị khóa). Tự gia hạn phiên khi đang dùng. */
 /** Người dùng của yêu cầu + (root) sở đang xem: activeOrg = id sở | null (tất cả các sở); chưa chọn → sở mặc định. orgName của root = tên sở đang xem */
 function sessionUser(req, res) {
-  const u = sessionUserBase(req, res); if (!u || u.role !== 'root') return u;
+  const u = sessionUserBase(req, res); if (!u) return u;
+  if (u.role === 'prov_lead') {   // Lần 159: lãnh đạo cấp tỉnh chọn SỞ ĐANG XEM trong các sở thuộc nhánh của mình (không có "tất cả"); chưa chọn → sở mặc định của tài khoản (Văn phòng UBND tỉnh)
+    const r = adb.prepare('SELECT active_org FROM sessions WHERE id = ?').get(u.sid), a = r ? r.active_org : null;
+    const okA = a && u.branchId && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2 AND parent_id = ?').get(a, u.branchId);
+    const act = okA ? a : (u.orgId ?? null), node = act ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(act) : null;
+    return { ...u, activeOrg: act, orgName: node ? node.name : '', orgLogo: require('./orgcfg').logoV(act) };
+  }
+  if (u.role !== 'root') return u;
   const r = adb.prepare('SELECT active_org FROM sessions WHERE id = ?').get(u.sid), a = r ? r.active_org : null, def = (defaultOrg() || {}).id ?? null;
   const act = a === 0 ? null : (a && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(a) ? a : def), node = act ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(act) : null;
   return { ...u, activeOrg: act, orgName: node ? node.name : 'Tất cả các sở', orgLogo: require('./orgcfg').logoV(act ?? (defaultOrg() || {}).id) };

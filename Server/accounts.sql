@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   email                TEXT UNIQUE COLLATE NOCASE,            -- có thể để trống (NULL); đăng nhập được bằng tên đăng nhập hoặc email
   full_name            TEXT NOT NULL DEFAULT '',
   password_hash        TEXT NOT NULL,
-  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead')),
+  role                 TEXT NOT NULL DEFAULT 'specialist' CHECK (role IN ('root', 'admin', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead', 'prov_lead')),
   active               INTEGER NOT NULL DEFAULT 1,            -- 0 = vô hiệu hóa (không đăng nhập được, phiên đang mở mất hiệu lực)
   must_change_password INTEGER NOT NULL DEFAULT 0,            -- 1 = bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp
   password_changed_at  INTEGER,

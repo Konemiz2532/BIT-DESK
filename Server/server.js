@@ -112,7 +112,7 @@ function syncOwner(owner, rows) {
   return seen.size;
 }
 // ===== Phạm vi xem / quyền với nhiệm vụ =====
-const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead' || auth.isSoAdmin(u);   // Lần 154: + quản trị viên cấp sở (toàn sở của họ; org.ok vẫn giới hạn đúng sở) // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
+const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead' || auth.isSoAdmin(u) || u.role === 'prov_lead';   // Lần 154: + quản trị viên cấp sở (toàn sở của họ; org.ok vẫn giới hạn đúng sở) // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
 const leadSub = u => auth.isDeptLead(u) && u.departmentId ? auth.deptSubtree(u.departmentId) : []; // lãnh đạo phòng (đơn vị trực thuộc: cả phòng con)
 /** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo Sở, admin) */
 const webVisible = (u, t) => org.ok(u, t) && (seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id));
@@ -701,6 +701,12 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
+    if (user.role === 'prov_lead') {   // Lần 159: lãnh đạo cấp tỉnh CHỈ XEM (nhiệm vụ, họp, đấu thầu) — mặc định từ chối; chỉ cho đổi sở đang xem + chức năng cá nhân (QLCT, thông báo)
+      const hit = l => l.some(a => p === a || p.startsWith(a.endsWith('/') ? a : a + '/'));
+      if (p === '/api/chat/unread' && req.method === 'GET') return send(res, 200, { total: 0, notice: 0, approval: 0 });   // chuông thông báo của trang vẫn gọi: trả 0 (lãnh đạo cấp tỉnh không dùng Tin nhắn)
+      if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'GET' && hit(['/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
+        return send(res, 403, { error: 'Tài khoản lãnh đạo cấp tỉnh chỉ được xem nhiệm vụ, lịch họp và gói thầu.', code: 'PROV_READONLY' });
+    }
     if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho sở của người này → 403 (menu chỉ là ẩn cho gọn)
       const fk = features.keyOfApi(p);
       if (fk && !features.on(org.of(user), fk, org.defaultOrgId())) return send(res, 403, { error: 'Chức năng này chưa được bật cho đơn vị của bạn. Liên hệ quản trị hệ thống nếu cần dùng.', code: 'FEATURE_OFF' });
@@ -710,10 +716,12 @@ http.createServer(async (req, res) => {
       if (!l) return send(res, 404, { error: 'Chưa có logo riêng' });
       res.writeHead(200, { 'Content-Type': l.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(l.file));
     }
-    if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user) });   // Lần 140: root chọn sở đang xem (0 = tất cả)
+    const provOrgs = () => user.role === 'prov_lead' ? auth.adb.prepare('SELECT id FROM departments WHERE level = 2 AND parent_id = ?').all(user.branchId || 0).map(r => r.id) : [];   // Lần 159: các sở thuộc nhánh của lãnh đạo cấp tỉnh
+    if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : user.role === 'prov_lead' ? org.list().filter(o => provOrgs().includes(o.id)) : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user), noAll: user.role !== 'root' });   // Lần 140: root chọn sở đang xem (0 = tất cả)
     if (p === '/api/org/active' && req.method === 'POST') {
-      if (user.role !== 'root') return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được sở đang xem.' });
+      if (user.role !== 'root' && user.role !== 'prov_lead') return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được sở đang xem.' });
       const d = await readBody(req), id = +d.orgId || 0;
+      if (user.role === 'prov_lead' && !provOrgs().includes(id)) return send(res, 400, { error: 'Chỉ chọn được sở thuộc nhánh của bạn.' });
       if (id && !org.list().some(o => o.id === id)) return send(res, 400, { error: 'Sở không hợp lệ' });
       auth.adb.prepare('UPDATE sessions SET active_org = ? WHERE id = ?').run(id, user.sid);
       return send(res, 200, { ok: true, active: id });
