@@ -487,4 +487,5 @@ function transferOwner(from, to) {
   } catch (e) { fdb.exec('ROLLBACK'); throw e; }
   return { ok: true };
 }
-module.exports = { handle, allowed, stateFor, setAccess, transferOwner, FILE, COLORS, ICONS };
+const accessStatus = uid => (accessOf(uid) || {}).status || 'none';
+module.exports = { handle, allowed, stateFor, setAccess, transferOwner, hasData, accessStatus, FILE, COLORS, ICONS };

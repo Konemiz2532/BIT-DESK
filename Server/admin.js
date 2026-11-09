@@ -32,21 +32,22 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
   // Phạm vi: root = toàn Sở; quản trị viên phòng = phòng / đơn vị mình + phòng con (myDep = phòng của chính họ)
   const root = auth.isRoot(me), myDep = me.departmentId || null, inSc = dep => auth.inScope(me, dep);
   /** Thấy tài khoản này ở trang Quản trị: root thấy hết; quản trị viên phòng thấy người trong phạm vi (kể cả quản trị viên phòng con) và chính mình */
-  const sees = u => root ? (u.role === 'root' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && org.ok(me, u) && inSc(u.department_id)));   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
+  const sees = u => root ? (u.role === 'root' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
   /** Được sửa / khóa / xóa / cấp key cho tài khoản này: root — mọi người; quản trị viên phòng — người trong phạm vi, trừ root và quản trị viên */
   // Lần 145: quản trị viên cấp trên quản cả quản trị viên của nút CẤP DƯỚI (bổ nhiệm / hạ quyền); không quản người ngang cấp hoặc chính mình
-  const manages = u => root ? (u.role === 'root' || org.ok(me, u)) : u.role !== 'root' && org.ok(me, u) && inSc(u.department_id)
+  const manages = u => root ? (u.role === 'root' || org.ok(me, u)) : u.role !== 'root' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
     && (!auth.ADMINS.includes(u.role) || (u.role === 'admin' && u.department_id != null && u.department_id !== myDep));
   const NOT_MINE = { error: 'Tài khoản này không thuộc phạm vi quản trị của bạn.' };
   /** Kiểm tra quyền sẽ đặt cho tài khoản (role, phòng dep, id tài khoản đang sửa). Trả lỗi hoặc '' */
-  const roleRule = (role, dep, id = 0) => {
+  const soPick = d => { const v = root && d && +d.org_id; return v && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(v) ? v : org.mine(me); };   // root chọn sở ngay ở ô "Thuộc đơn vị" (cấp Sở); không chọn → sở đang xem
+  const roleRule = (role, dep, id = 0, so0 = null) => {
     if (!auth.ROLES.includes(role)) return 'Quyền không hợp lệ';
     if (role === 'root') return 'Không tạo thêm được quản trị hệ thống (root): hệ thống chỉ có một root.';
     if (!root && !SCOPED_ROLES.includes(role) && !(role === 'unit_lead' && auth.isSoAdmin(me))) return 'Bạn chỉ cấp được quyền Chuyên viên / Lãnh đạo phòng cho người trong phòng mình.';
     if (role === 'admin') {
       if (dep == null) { // quản trị viên CẤP SỞ: chỉ root bổ nhiệm, mỗi sở một người
         if (!root) return 'Chỉ quản trị hệ thống (root) bổ nhiệm quản trị viên cấp sở.';
-        const so = org.mine(me); if (so == null) return 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi bổ nhiệm quản trị viên cấp sở.';
+        const so = so0 ?? org.mine(me); if (so == null) return 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi bổ nhiệm quản trị viên cấp sở.';
         const y = adb.prepare("SELECT username FROM users WHERE role = 'admin' AND department_id IS NULL AND org_id = ? AND id <> ?").get(so, id);
         return y ? `Sở này đã có quản trị viên cấp sở (${y.username}). Mỗi sở chỉ một quản trị viên cấp sở — hạ quyền người đó trước.` : '';
       }
@@ -81,7 +82,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     const want = (Array.isArray(ids) ? ids : []).map(Number).filter(x => mine.has(x));
     return [...auth.dutiesOf(userId).map(x => x.id).filter(x => !mine.has(x)), ...want];
   };
-  if (p === '/api/admin/users' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM users ORDER BY id').all().filter(sees).map(u => ({ ...row(u), manageable: manages(u) }))); // root tự sửa mình được; quản trị viên phòng sửa mình ở Thông tin tài khoản
+  if (p === '/api/admin/users' && m === 'GET') return ok(200, adb.prepare('SELECT * FROM users ORDER BY id').all().filter(sees).map(u => ({ ...row(u), manageable: manages(u), ...(root && !u.fin_only && u.role !== 'root' ? { finStatus: require('./finance').accessStatus(u.id) } : {}) })));   // finStatus: chỉ root, để cấp / thu hồi QLCT nhanh // root tự sửa mình được; quản trị viên phòng sửa mình ở Thông tin tài khoản
   // Xuất Excel tài khoản chưa đăng nhập lần nào (Lần 91): STT | Phòng | Tên | username | mật khẩu. Mỗi tài khoản được cấp NGAY mật khẩu tạm mới,
   // hiệu lực EXPORT_HOURS giờ (mật khẩu cũ mất tác dụng). Chỉ tài khoản đang hoạt động trong phạm vi quản trị; không gồm root / chính mình.
   // Phiên OTP không gọi được (không có trong tier.js ALLOW) — cấp mật khẩu hàng loạt cần token. Nhật ký chỉ ghi tên đăng nhập, không ghi mật khẩu.
@@ -124,14 +125,14 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
     if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
     if (deptOf(d) === false) return ok(400, { error: 'Phòng không hợp lệ' });
-    const rr = roleRule(d.role, deptOf(d)) || soRule(d.role, deptOf(d)) || depRule(deptOf(d)); if (rr) return ok(400, { error: rr });
+    const rr = roleRule(d.role, deptOf(d), 0, soPick(d)) || soRule(d.role, deptOf(d)) || depRule(deptOf(d)); if (rr) return ok(400, { error: rr });
     const r = auth.profileFields({ fullName: d.fullName || username, ...['email', 'phone', 'position', 'department'].reduce((o, k) => (k in d ? { ...o, [k]: d[k] } : o), {}) });
     if (r.error) return ok(400, { error: r.error });
     const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
     const pw = auth.genPassword(), t = Date.now(), s = { phone: '', position: '', department: '', email: null, ...r.set };
-    if (!auth.positionFits(s.position, dep, dep != null ? undefined : org.mine(me))) return ok(400, { error: posMismatch(s.position, dep) });
+    if (!auth.positionFits(s.position, dep, dep != null ? undefined : soPick(d))) return ok(400, { error: posMismatch(s.position, dep) });
     if (roleMismatch(d.role, dep)) return ok(400, { error: roleMismatch(d.role, dep) });
-    const uorg = dep != null ? (auth.orgOfDept(dep) || {}).id : org.mine(me);   // Lần 139: sở của tài khoản = sở của phòng đã chọn (cấp sở: sở của người tạo)
+    const uorg = dep != null ? (auth.orgOfDept(dep) || {}).id : soPick(d);   // Lần 139: sở của tài khoản = sở của phòng đã chọn (cấp sở: sở của người tạo)
     const id = adb.prepare(`INSERT INTO users (username, email, full_name, phone, position, department, password_hash, role, must_change_password, temp_password_at, org_id, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(username, s.email, s.full_name, s.phone, s.position, s.department, await auth.hashPassword(pw), d.role, t, uorg, t, t).lastInsertRowid;
     if (dep != null) adb.prepare('UPDATE users SET department_id = ? WHERE id = ?').run(dep, id);
@@ -160,7 +161,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
   if (p === '/api/admin/transfers' && m === 'GET') { // tài khoản được chuyển ĐẾN sở của tôi (chưa gán xong dữ liệu QLCT)
     const mine = org.of(me), fin = require('./finance'), here = adb.prepare('SELECT * FROM users WHERE transfer_to_org IS NOT NULL ORDER BY transferred_at DESC').all().filter(x => mine == null ? root : x.transfer_to_org === mine);
     return ok(200, { incoming: here.map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username, fromOrg: ((adb.prepare('SELECT name FROM departments WHERE id = ?').get(x.org_id) || {}).name) || '', toOrg: x.transfer_to_org, at: x.transferred_at, by: x.transferred_by, finMoved: !!x.fin_moved_to, hasFin: fin.hasData ? fin.hasData(x.id) : false })),
-      candidates: adb.prepare("SELECT id, username, full_name, org_id FROM users WHERE active = 1 AND role <> 'root' AND transfer_to_org IS NULL ORDER BY full_name").all().filter(x => (mine == null ? root : x.org_id === mine) && sees(x)).map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username })) });
+      candidates: adb.prepare("SELECT * FROM users WHERE active = 1 AND role <> 'root' AND transfer_to_org IS NULL ORDER BY full_name").all().filter(x => (mine == null ? root : x.org_id === mine) && sees(x)).map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username })) });
   }
   if (p === '/api/admin/transfers/fin' && m === 'POST') { // gán lại chủ sở hữu dữ liệu QLCT: tài khoản cũ (đã chuyển đến sở này) → tài khoản mới của sở này
     const d = await readBody(req), from = getUser(+d.fromId), to = getUser(+d.toId);
@@ -187,7 +188,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
         if (dep !== (u.department_id || null) && u.role === 'root') return ok(400, { error: 'Quản trị hệ thống (root) thuộc cấp Sở, không gán vào phòng.' });
         if (dep !== (u.department_id || null) && depRule(dep)) return ok(400, { error: depRule(dep) });
         // Lần 139: chuyển sang đơn vị của SỞ KHÁC không làm bằng sửa tài khoản — tài khoản cũ vô hiệu hóa, tạo tài khoản mới ở sở kia (giữ nguyên lịch sử dữ liệu)
-        if (dep != null && dep !== (u.department_id || null) && (auth.orgOfDept(dep) || {}).id !== (u.org_id ?? org.defaultOrgId()))
+        if (dep != null && dep !== (u.department_id || null) && !(u.fin_only && 'finOnly' in d && !d.finOnly) && (auth.orgOfDept(dep) || {}).id !== (u.org_id ?? org.defaultOrgId()))   // Lần 152: tài khoản chỉ-QLCT chưa thuộc sở nào thật — cấp quyền QLCV thì chọn sở / phòng tùy ý
           return ok(400, { error: 'Không chuyển được sang đơn vị của sở khác bằng cách sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới ở sở đó.' });
         if (dep !== (u.department_id || null)) { set.department_id = dep; changes.push(`phòng: ${dep ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(dep).name : '(không)'}`); }
       }
@@ -219,6 +220,7 @@ async function handle(req, res, p, me, { readBody, readRaw, send, db, syncTasks,
         set.active = d.active ? 1 : 0; changes.push(d.active ? 'kích hoạt' : 'vô hiệu hóa');
       }
       auth.updateUser(u.id, set);
+      if (u.fin_only && set.fin_only === 0) { const no = 'department_id' in set && set.department_id != null ? (auth.orgOfDept(set.department_id) || {}).id : soPick(d); if (no && no !== u.org_id) adb.prepare('UPDATE users SET org_id = ? WHERE id = ?').run(no, u.id); }   // sở của tài khoản theo nơi được cấp QLCV
       if (set.active === 1 && u.transfer_to_org) adb.prepare('UPDATE users SET transfer_to_org = NULL WHERE id = ?').run(u.id);   // kích hoạt lại = hủy chuyển công tác
       if ('duties' in d) {
         const before = auth.dutiesOf(u.id).map(x => x.code).join(',');

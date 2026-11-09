@@ -112,7 +112,7 @@ function syncOwner(owner, rows) {
   return seen.size;
 }
 // ===== Phạm vi xem / quyền với nhiệm vụ =====
-const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead'; // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
+const seesAllTasks = u => isRoot(u) || u.role === 'unit_lead' || auth.isSoAdmin(u);   // Lần 154: + quản trị viên cấp sở (toàn sở của họ; org.ok vẫn giới hạn đúng sở) // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
 const leadSub = u => auth.isDeptLead(u) && u.departmentId ? auth.deptSubtree(u.departmentId) : []; // lãnh đạo phòng (đơn vị trực thuộc: cả phòng con)
 /** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo Sở, admin) */
 const webVisible = (u, t) => org.ok(u, t) && (seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id));

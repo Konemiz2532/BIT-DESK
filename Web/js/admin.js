@@ -143,6 +143,7 @@ window.PageInit = api => {
       <td>${!u.manageable ? '<span class="muted-s" title="Ngoài phạm vi quản trị của bạn (quản trị hệ thống / quản trị viên khác / chính bạn — sửa ở Thông tin tài khoản)">—</span>' : `<div class="row-actions">
         <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
         <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
+        ${isRoot() && u.finStatus ? `<button type="button" class="icon-act${u.finStatus === 'active' ? ' on' : ''}" data-act="fin" title="${{ active: 'Đang được dùng Quản lý chi tiêu — bấm để thu hồi', pending: 'Đang chờ duyệt — bấm để duyệt Quản lý chi tiêu' }[u.finStatus] || 'Cấp quyền dùng Quản lý chi tiêu ngay'}"><i class="fa-solid fa-wallet"></i></button>` : ''}
         ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang sở khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
         ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
@@ -185,8 +186,8 @@ window.PageInit = api => {
     const role = f && f.querySelector('select[name="role"]'), so = dep && dep.querySelector('[data-so]');
     if (so && role) {
       const syncSo = () => {
-        const ok = role.value === 'unit_lead';
-        so.disabled = !ok; so.textContent = ok ? '— Cấp Sở (không thuộc phòng) —' : '— Chọn phòng / đơn vị (chỉ Lãnh đạo Sở thuộc cấp Sở) —'; dep.dataset.need = ok ? '' : '1';
+        const ok = role.value === 'unit_lead' || (role.value === 'admin' && isRoot());   // Lần 149: quản trị viên cấp sở (chỉ root bổ nhiệm) cũng thuộc cấp Sở
+        so.disabled = !ok; so.textContent = ok ? (role.value === 'admin' ? '— Cấp Sở (quản trị viên cấp sở) —' : '— Cấp Sở (không thuộc phòng) —') : '— Chọn phòng / đơn vị (chỉ Lãnh đạo Sở và quản trị viên cấp sở thuộc cấp Sở) —'; dep.dataset.need = ok ? '' : '1';
       };
       role.addEventListener('change', syncSo); syncSo();
     }
@@ -237,7 +238,7 @@ window.PageInit = api => {
     const okIds = () => new Set([...sel.options].filter(o => o.value && !o.disabled).map(o => +o.value));
     const soOK = () => { const o = sel.querySelector('option[data-so]'); return !!o && !o.disabled; };
     const chain = id => { const out = []; for (let n = by.get(id), g = 0; n && g < 8; n = by.get(n.parent_id), g++) out.unshift(n); return out; };
-    const soNode = () => nodes.find(n => n.level === 2);
+    const soNode = () => { const oi = f.querySelector('[name="org_id"]'), act = (window.__user || {}).activeOrg; return (oi && oi.value && by.get(+oi.value)) || (isRoot() && act && by.get(act)) || nodes.find(n => n.level === 2); };   // Lần 151: hiện đúng sở đã chọn / đang xem, không luôn là sở đầu tiên
     const chip = (n, last) => `<span class="org-chip${last ? ' last' : ''}" title="${e(n.name)}">${e(n.short_name || n.name)}</span>`;
     const show = () => {
       const v = sel.value ? chain(+sel.value) : soOK() && !sel.dataset.need && soNode() ? chain(soNode().id) : [];
@@ -262,9 +263,9 @@ window.PageInit = api => {
         s.innerHTML = `<option value="">${o.length ? '— Chọn —' : '—'}</option>` + o.map(n => `<option value="${n.id}"${pick[i] === n.id ? ' selected' : ''}${n.level >= 3 && !ok.has(n.id) && !(kidsOf(n.id).some(k => ok.has(k.id))) ? ' disabled' : ''}>${e(n.name)}${n.kind === 'donvi' ? ' (đơn vị)' : ''}</option>`).join('');
         s.disabled = !o.length;
       });
-      const start = sel.value ? chain(+sel.value) : []; start.forEach(n => { pick[n.level - 1] = n.id; }); auto(); fill();
+      const oi0 = f.querySelector('[name="org_id"]'), start = sel.value ? chain(+sel.value) : oi0 && oi0.value ? chain(+oi0.value) : []; start.forEach(n => { pick[n.level - 1] = n.id; }); auto(); fill();
       sels.forEach((s, i) => s.addEventListener('change', () => { pick[i] = +s.value || 0; for (let k = i + 1; k < 4; k++) pick[k] = 0; auto(); fill(); }));
-      const done = id => { const n = by.get(id); if (!n) return; if (n.level >= 3) { if (!ok.has(n.id)) { Dlg.alert('Bạn không chọn được đơn vị này.'); return; } sel.value = String(n.id); } else if (so) sel.value = ''; else { Dlg.alert('Hãy chọn phòng / đơn vị (cấp 3 trở xuống).'); return; } sel.dispatchEvent(new Event('change', { bubbles: true })); show(); dlg2.close(); };
+      const done = id => { const n = by.get(id); if (!n) return; if (n.level >= 3) { if (!ok.has(n.id)) { Dlg.alert('Bạn không chọn được đơn vị này.'); return; } sel.value = String(n.id); } else if (so) { sel.value = ''; const oi = f.querySelector('[name="org_id"]'); if (oi) oi.value = n.level === 2 && isRoot() ? String(n.id) : ''; } else { Dlg.alert('Hãy chọn phòng / đơn vị (cấp 3 trở xuống).'); return; } sel.dispatchEvent(new Event('change', { bubbles: true })); show(); dlg2.close(); };
       dlg2.querySelector('[data-ok]').addEventListener('click', () => done(pick.filter(Boolean).at(-1)));
       dlg2.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => dlg2.close()));
       dlg2.addEventListener('close', () => setTimeout(() => dlg2.remove(), 400));
@@ -292,7 +293,7 @@ window.PageInit = api => {
     const orgField = u && u.role === 'root' ? `<label class="wide">Thuộc đơn vị<select disabled><option>${e(orgName())} (cấp Sở)</option></select></label>`
       : `<div class="wide org-field" data-orgfield><div class="org-lbl">Thuộc đơn vị <b>*</b></div><div class="org-sel"><div class="org-path" data-orgpath></div>
           <button type="button" class="btn ghost org-btn" data-orgpick><i class="fa-solid fa-sitemap"></i> Chọn</button></div>
-          <select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
+          <input type="hidden" name="org_id" value=""><select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
       ${finBox}${orgField}
       <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
@@ -364,6 +365,12 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       const r = await api.req('POST', base + '/reset-password');
       await loadUsers();
       return showSecret('Đã cấp lại mật khẩu', `Mật khẩu tạm mới của <b>${e(u.username)}</b>:`, r.tempPassword, `Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
+    }
+    if (act === 'fin') { // Lần 153: root cấp / duyệt / thu hồi Quản lý chi tiêu ngay ở danh sách tài khoản (không chờ người dùng gửi yêu cầu)
+      const how = u.finStatus === 'active' ? 'revoke' : u.finStatus === 'pending' ? 'approve' : 'grant';
+      if (how === 'revoke' && !await Dlg.confirm(`Thu hồi quyền dùng Quản lý chi tiêu của "${u.username}"? Dữ liệu của họ vẫn được giữ nguyên (không ai xem được).`)) return;
+      try { await api.req('POST', `/api/fin/access/${u.id}/${how}`); await loadUsers(); Utils.toast(how === 'revoke' ? 'Đã thu hồi Quản lý chi tiêu' : 'Đã cấp Quản lý chi tiêu cho ' + u.username); } catch (err) { fail(err); }
+      return;
     }
     if (act === 'transfer') {
       let orgs; try { orgs = (await api.req('GET', '/api/admin/orgs/names')).filter(o => o.id !== u.orgId); } catch (err) { return fail(err); }
