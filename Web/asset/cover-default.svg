@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 280" width="2400" height="280" preserveAspectRatio="xMidYMid slice" xmlns:c2pa="http://c2pa.org/manifest">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070D22"/>
+      <stop offset="0.5" stop-color="#122251"/>
+      <stop offset="1" stop-color="#0A1330"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.55" r="0.5">
+      <stop offset="0" stop-color="#D97757" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#D97757" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#D97757" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4F7CFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#4F7CFF" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#7FA2FF" opacity="0.18"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" x2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="0.35" stop-color="#fff" stop-opacity="1"/>
+      <stop offset="0.65" stop-color="#fff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.55"/>
+    </linearGradient>
+
+    <!-- one side of circuitry (right); mirrored for the left -->
+    <g id="side" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1400 140 H1560 L1600 100 H1900 L1940 60 H2400" opacity="0.5"/>
+      <path d="M1380 200 H1700 L1740 240 H2100 L2140 200 H2400" opacity="0.45"/>
+      <path d="M1450 250 H1550 L1580 220 H1800" opacity="0.35"/>
+      <path d="M1500 40 H1700 L1730 70 H2000" opacity="0.35"/>
+      <path d="M2000 150 H2250 L2280 120 H2400" opacity="0.3"/>
+      <g fill="#0A1330" stroke="#7FA2FF" opacity="0.8">
+        <circle cx="1900" cy="100" r="6"/><circle cx="1940" cy="60" r="6"/>
+        <circle cx="2100" cy="240" r="6"/><circle cx="1800" cy="220" r="6"/>
+        <circle cx="2000" cy="70" r="6"/><circle cx="1560" cy="140" r="6"/>
+      </g>
+      <g stroke="#7FA2FF" opacity="0.55">
+        <rect x="1780" y="118" width="64" height="44" rx="8"/>
+        <path d="M1796 118 v-10 M1812 118 v-10 M1828 118 v-10 M1796 162 v10 M1812 162 v10 M1828 162 v10"/>
+        <rect x="2160" y="90" width="48" height="34" rx="7"/>
+      </g>
+      <g fill="#D97757" stroke="none" opacity="0.9">
+        <circle cx="2250" cy="150" r="5"/><circle cx="1700" cy="200" r="4"/>
+      </g>
+      <g stroke="none" fill="#9DB8FF" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" opacity="0.4">
+        <text x="1620" y="82">01101001</text>
+        <text x="1960" y="205">&lt;/&gt;</text>
+        <text x="2240" y="50">{ }</text>
+        <text x="2060" y="262">10010110</text>
+        <text x="1450" y="124">0x4249</text>
+      </g>
+    </g>
+  </defs>
+
+  <!-- background -->
+  <rect width="2400" height="280" fill="url(#bg)"/>
+  <rect width="2400" height="280" fill="url(#dots)"/>
+  <ellipse cx="500" cy="140" rx="520" ry="220" fill="url(#blue)"/>
+  <ellipse cx="1900" cy="140" rx="520" ry="220" fill="url(#blue)"/>
+
+  <!-- circuitry -->
+  <g opacity="1">
+    <use href="#side"/>
+    <use href="#side" transform="translate(2400 0) scale(-1 1)"/>
+  </g>
+
+  <!-- central glow -->
+  <ellipse cx="1200" cy="150" rx="460" ry="190" fill="url(#glow)"/>
+
+  <!-- platform -->
+  <ellipse cx="1200" cy="246" rx="150" ry="16" fill="#4F7CFF" opacity="0.25"/>
+  <ellipse cx="1200" cy="246" rx="105" ry="10" fill="none" stroke="#7FA2FF" stroke-width="2.5" opacity="0.7"/>
+  <ellipse cx="1200" cy="246" rx="55" ry="5" fill="#D97757" opacity="0.6"/>
+
+  <!-- floating tech icons around mascot -->
+  <g fill="none" stroke="#9DB8FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.75">
+    <path d="M1020 90 l-22 20 l22 20 M1060 90 l22 20 l-22 20"/>
+    <path d="M1360 100 l-14 -14 M1360 100 l14 14 M1360 100 l14 -14 M1360 100 l-14 14" opacity="0"/>
+    <rect x="1352" y="84" width="46" height="32" rx="6"/>
+    <path d="M1362 100 h26 M1375 92 v16"/>
+    <path d="M1030 200 a22 22 0 0 1 44 0 M1040 200 a12 12 0 0 1 24 0"/>
+    <circle cx="1052" cy="204" r="3" fill="#9DB8FF"/>
+  </g>
+  <g fill="#D97757">
+    <path d="M1330 190 L1335 202 L1347 207 L1335 212 L1330 224 L1325 212 L1313 207 L1325 202 Z" opacity="0.9"/>
+    <circle cx="1090" cy="60" r="4" opacity="0.8"/>
+    <circle cx="1310" cy="48" r="3" opacity="0.6"/>
+  </g>
+
+  <!-- BIT mascot (Chào hỏi pose), scaled -->
+  <g transform="translate(1068 -4) scale(1.2)">
+    <ellipse cx="110" cy="190" rx="48" ry="6" fill="#000" opacity="0.25"/>
+    <path d="M110 24 L116 42 L134 48 L116 54 L110 72 L104 54 L86 48 L104 42 Z" fill="#FFB89C"/>
+    <path d="M70 160 Q40 150 26 108" stroke="#D97757" stroke-width="18" stroke-linecap="round" fill="none"/>
+    <rect x="52" y="78" width="116" height="108" rx="40" fill="#D97757"/>
+    <rect x="68" y="150" width="30" height="40" rx="14" fill="#BD5D3A"/>
+    <rect x="122" y="150" width="30" height="40" rx="14" fill="#BD5D3A"/>
+    <circle cx="92" cy="122" r="7" fill="#FAF9F5"/>
+    <circle cx="128" cy="122" r="7" fill="#FAF9F5"/>
+    <path d="M94 142 Q110 154 126 142" stroke="#FAF9F5" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <!-- chest chip -->
+    <rect x="98" y="158" width="24" height="14" rx="4" fill="none" stroke="#FAF9F5" stroke-width="3" opacity="0.8"/>
+  </g>
+
+  <!-- bottom edge soft fade for readability of overlay UI -->
+  <rect y="200" width="2400" height="80" fill="#070D22" opacity="0.18"/>
+</svg>

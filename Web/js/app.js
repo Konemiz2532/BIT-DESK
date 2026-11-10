@@ -85,6 +85,23 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('account-ready', () => { if ($('ctsTable')) cts.renderPwHead(); if (catalog) catalog.render(); }); // biết quyền / lĩnh vực → vẽ lại phần phụ thuộc
   if (window.PageInit) window.PageInit(api); // trang riêng: Thông tin tài khoản, Quản trị
 
+  // Lần 174: đo chiều cao chân trang → biến --ft; hộp chat nhỏ (.chat-dock) đặt đáy đúng mép trên chân trang
+  const footEl = document.querySelector('.app-footer');
+  if (footEl) { const setFt = () => document.documentElement.style.setProperty('--ft', footEl.offsetHeight + 'px'); setFt(); window.addEventListener('resize', setFt); }
+
+  // Nút Sáng / Tối trên thanh đầu trang (Lần 164): giữa nút Thông báo và avatar; bấm = đổi qua lại, lưu như công tắc ở Cài đặt
+  const themeHost = document.querySelector('.app-header .header-right'), accBtn = document.getElementById('btnAccount');
+  if (themeHost && accBtn && window.Theme) {
+    const tb = document.createElement('button');
+    tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon';
+    // Huy hiệu BIT (Lần 169): viên thuốc, núm tròn cam có tia sáng trượt sang phải khi tối (xem .bit-tg trong layout.css)
+    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span>';
+    const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
+    tb.addEventListener('click', () => Theme.set(Theme.isDark() ? 'light' : 'dark'));
+    window.addEventListener('themechange', paint); paint();
+    themeHost.insertBefore(tb, accBtn);
+  }
+
   // Điện thoại: menu là thanh biểu tượng dưới đáy, cuộn ngang khi nhiều mục → đưa mục đang mở vào giữa
   const nav = document.querySelector('.app-sidebar nav');
   const centerActive = () => { const a = nav && nav.querySelector('a.active'); if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2; };

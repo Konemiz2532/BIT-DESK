@@ -1,0 +1,54 @@
+/* css/fin-skin.css — Quản lý chi tiêu theo giao diện mới của QLCV (Lần 170): khung nền kem, thanh bên nổi, thanh trên thẻ trắng mờ, thẻ bo 20px, mảng màu mờ phía sau.
+   Giữ màu nhấn xanh ngọc của QLCT. Nạp SAU fin.css; chỉ đổi hình khối (máy tính ≥ 861px) + biến nền, không đổi logic. */
+:root{--sk-page:#E8F0F0;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-ink:#14161A;--sk-mut:#6B7385;--sk-line:#E1E8EA;--sk-acct:#E3F4F1;--sk-blob1:#8FD4CB;--sk-blob2:#B7C9F0;--sk-blobo:.6;--sk-shadow:0 6px 24px #123a3a1a}
+html[data-theme="dark"]{--sk-page:#162226;--sk-card:#1f3138d9;--sk-solid:#22363d;--sk-ink:#e8f1f1;--sk-mut:#a3b8bb;--sk-line:#345058;--sk-acct:#24454a;--sk-blob1:#1f6a62;--sk-blob2:#2a3f7a;--sk-blobo:.5;--sk-shadow:0 6px 24px #06121680}
+
+body.fin{background:var(--sk-page);color:var(--sk-ink)}
+body.fin::before,body.fin::after{content:"";position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}
+body.fin::before{right:-120px;top:-140px;width:760px;height:540px;background:var(--sk-blob1)}
+body.fin::after{left:260px;bottom:-200px;width:760px;height:480px;background:var(--sk-blob2)}
+.fx-app{position:relative;z-index:1}
+
+@media (min-width:861px){
+  /* Thanh bên: thẻ nổi sáng, mục đang chọn có vạch xanh ngọc */
+  .fx-side{margin:16px 0 16px 16px;height:calc(100vh - 32px);top:0;border-radius:24px;padding:20px 0 14px;background:var(--sk-card);backdrop-filter:blur(10px);box-shadow:var(--sk-shadow);color:var(--sk-ink)}
+  .fx-brand{margin:0 16px 12px;padding:0 4px 18px;border-bottom:1px solid var(--sk-line)}
+  .fx-brand b{color:var(--sk-ink)}
+  .fx-nav a{color:var(--sk-mut);border-radius:0;border-left:3px solid transparent;padding:0 20px;min-height:44px;text-transform:uppercase;font-size:12.5px;letter-spacing:.04em}
+  .fx-nav a:hover{background:none;color:var(--sk-ink)}
+  .fx-nav a.on{background:linear-gradient(90deg,var(--sk-acct),transparent);color:var(--pri);border-left-color:var(--pri);font-weight:700}
+  .fx-side-foot{padding:0 14px}
+  .fx-back,.fx-me{background:var(--sk-acct);color:var(--sk-ink)}
+  .fx-back:hover{background:var(--sk-acct);filter:brightness(.97);color:var(--sk-ink)}
+  .fx-me small{color:var(--sk-mut)}
+  /* Thanh trên: thẻ nổi */
+  .fx-top{top:16px;height:68px;margin:16px 16px 0;padding:0 22px;border:0;border-radius:20px;background:var(--sk-card);backdrop-filter:blur(10px);box-shadow:var(--sk-shadow)}
+  .fx-body{padding:18px 16px 28px}
+}
+
+/* Thẻ, khung, nút, ô nhập */
+.fx-card,.fx-panel,.fx-sidepanel,.fx-acc{background:var(--sk-card);backdrop-filter:blur(10px);border:0;border-radius:20px;box-shadow:var(--sk-shadow)}
+.fx-search,.fx-sel,.fx-in,.fx-amt{border-color:var(--sk-line);background:var(--sk-solid);color:var(--sk-ink)}
+.fx-btn,.fx-ibtn{border-color:var(--sk-line);background:var(--sk-solid);color:var(--sk-ink);box-shadow:var(--sk-shadow)}
+.fx-btn.pri{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:none}
+.fx-btn.dark{background:var(--sk-ink);border-color:var(--sk-ink);color:var(--sk-solid)}
+.fx-tabs button{border-color:var(--sk-line);background:var(--sk-solid)}
+.fx-tabs button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+dialog.fx-dlg{border-radius:24px;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 20px 60px #0004}
+dialog.fx-dlg::backdrop{background:#0b1a1c66;backdrop-filter:blur(3px)}
+.fx-dlg-h{background:var(--sk-solid)}
+.fx-top h1{color:var(--sk-ink)}.fx-top small{color:var(--sk-mut)}
+html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{color:#04302b}
+
+/* Lần 171: giới hạn khung như QLCV (máy tính ≥ 861px) — trang không cuộn, chỉ vùng nội dung cuộn; thanh bên đứng yên; chân trang hiện số phiên bản */
+.fx-footer{display:none}
+@media (min-width:861px){
+  html,body.fin{height:100%;overflow:hidden}
+  .fx-app{height:100vh;min-height:0}
+  .fx-side{position:relative;top:auto;flex-shrink:0}
+  .fx-main{display:flex;flex-direction:column;height:100vh;min-width:0}
+  .fx-top{position:relative;top:auto;flex:none}
+  .fx-body{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 10px;scrollbar-width:thin}
+  .fx-footer{display:block;flex:none;padding:6px 22px 12px;text-align:right;font:12px ui-monospace,Consolas,monospace;color:var(--sk-mut)}
+  .fx-footer i{margin-right:4px}
+}

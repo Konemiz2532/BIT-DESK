@@ -98,6 +98,10 @@ if (!colsOf('users').includes('department_id')) {
 // Lần 139 (v10.1.0, giai đoạn 2A): cô lập theo SỞ — cột org_id (id nút sở = departments.level 2) cho phòng / đơn vị, tài khoản, lĩnh vực (duties), chức vụ.
 // Root không thuộc sở nào (org_id NULL = mọi sở). Bảng của data.db có org_id riêng (org.js). Điền dòng chưa có sở mỗi lần khởi động (rẻ: chỉ dòng NULL).
 for (const t of ['departments', 'users', 'duties', 'positions']) if (!colsOf(t).includes('org_id')) adb.exec(`ALTER TABLE ${t} ADD COLUMN org_id INTEGER`);
+// Lần 166 (QLTS, bước 1): mã viết tắt của sở dùng trong MÃ TÀI SẢN (vd skhcn → skhcn-1011-0001): chữ thường không dấu, duy nhất giữa các sở; trống = sở chưa dùng được QLTS. Sở KH&CN được đặt sẵn 'skhcn' MỘT lần (khi chưa sở nào có mã)
+if (!colsOf('departments').includes('asset_code')) adb.exec("ALTER TABLE departments ADD COLUMN asset_code TEXT NOT NULL DEFAULT ''");
+adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_dept_asset_code ON departments(asset_code) WHERE asset_code <> ''");
+adb.prepare("UPDATE departments SET asset_code = 'skhcn' WHERE level = 2 AND short_name = 'SỞ KH&CN' AND NOT EXISTS (SELECT 1 FROM departments WHERE asset_code <> '')").run();
 /** Điền org_id cho dòng chưa có sở (dữ liệu cũ; hạt giống nạp lúc khởi động; dòng chèn bằng đường khác): theo phòng / tổ tiên, không có thì sở mặc định. Gọi lúc khởi động (và sau các hàm nạp hạt giống) */
 function repairOrgIds() {
   const so = (adb.prepare('SELECT id FROM departments WHERE level = 2 ORDER BY sort_order, id').get() || {}).id;
@@ -434,7 +438,7 @@ function canAddUnder(u, parentId, kind) {
 }
 /** Cây hiển thị cho người dùng u: [{ id, parent_id, level, name, short_name, kind, canAdd: [loại con thêm được], canEdit }] */
 function orgTreeFor(u) {
-  return visibleNodes(u).map(n => ({ id: n.id, parent_id: n.parent_id, level: n.level, name: n.name, short_name: n.short_name, kind: n.kind,
+  return visibleNodes(u).map(n => ({ id: n.id, parent_id: n.parent_id, level: n.level, name: n.name, short_name: n.short_name, kind: n.kind, asset_code: n.level === 2 ? n.asset_code || '' : '',
     canAdd: childKinds(n).filter(k => canAddUnder(u, n.id, k)), canEdit: canEditNode(u, n.id) }));
 }
 /** Nguồn nhiệm vụ của một phòng: 'sheet' | 'web'. Không thuộc phòng (cấp Sở) → web */

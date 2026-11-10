@@ -49,6 +49,7 @@ class ChatPage {
   // ===== Danh sách cuộc trò chuyện =====
   icon(c, size = 40) {
     if (c.kind === 'direct' && c.other) return Account.avatar(c.other, size).outerHTML;
+    if (c.kind === 'notice') return `<span class="avatar chat-ic notice" style="width:${size}px;height:${size}px"><img src="asset/logo-bit.svg" alt="BIT" width="${size}" height="${size}"></span>`;   // Lần 168: kênh Thông báo hệ thống = linh vật BIT
     const ic = { notice: 'fa-bell', approval: 'fa-clipboard-check', group: 'fa-user-group' }[c.kind] || 'fa-comment';
     return `<span class="avatar chat-ic ${c.kind}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .42)}px"><i class="fa-solid ${ic}"></i></span>`;
   }
@@ -95,6 +96,7 @@ class ChatPage {
         <button type="button" class="icon-act chat-back" title="Quay lại danh sách" aria-label="Quay lại"><i class="fa-solid fa-arrow-left"></i></button>
         ${this.icon(c, 40)}<div class="ch-title"><b>${e(c.title)}${MiniChat.bot(c)}${c.kind === 'group' ? ' <button type="button" class="ch-gear" data-info title="Thành viên, đổi tên nhóm" aria-label="Cài đặt nhóm"><i class="fa-solid fa-gear"></i></button>' : ''}</b><small>${e(sub)}</small></div></div>
       <div id="chatPin"></div><div class="chat-msgs" id="chatMsgs"></div>
+      ${c.kind === 'notice' ? '<div class="bit" id="bitWrap" title="BIT — bấm để chào"></div>' : ''}
       ${c.sys ? '' : '<div class="reply-bar" id="replyBar" hidden></div>'}
       ${c.sys ? `<div class="chat-sysnote"><i class="fa-solid fa-circle-info"></i> Kênh thông báo của hệ thống, không trả lời được.</div>`
         : `<form class="chat-compose" id="chatForm"><textarea id="chatInput" rows="1" maxlength="4000" placeholder="Trả lời…" title="Enter để gửi, Shift+Enter xuống dòng. Dán ảnh (Ctrl+V) hoặc kéo thả file vào khung chat để gửi" aria-label="Tin nhắn"></textarea>
@@ -104,6 +106,9 @@ class ChatPage {
           <span class="cc-up" id="chatUp"></span>${MiniChat.sendBtn('chat-send')}</div>
         <input type="file" id="chatFile" multiple hidden></form>`}`;
     this.drawMsgs(toBottom);
+    if (this.bit) { this.bit.destroy(); this.bit = null; }
+    main.classList.toggle('has-bit', c.kind === 'notice');
+    if (c.kind === 'notice' && typeof Bit !== 'undefined') this.bit = Bit.mount(this.$('bitWrap'));   // Lần 168: vừa mở → từ nghỉ ngơi chuyển sang chào hỏi, 10 giây sau nghỉ lại
     const inp = this.$('chatInput');
     if (inp && !Utils.isMobile()) inp.focus();
   }
@@ -128,7 +133,7 @@ class ChatPage {
       const mine = m.userId === this.me.id, sys = !m.userId, who = sys ? null : this.people.get(m.userId) || { fullName: 'Người dùng', username: '' };
       const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3, media = m.kind === 'file' && m.file && m.file.image && !m.recalled && !m.reply;
       html += `<div class="chat-row${mine ? ' mine' : ''}${sys ? ' sys' : ''}${cont ? ' cont' : ''}" data-mid="${m.id}">
-        ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? '<span class="avatar chat-ic notice" style="width:30px;height:30px;font-size:13px"><i class="fa-solid fa-bell"></i></span>' : Account.avatar(who, 30).outerHTML}</span>`}
+        ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? (this.cur.kind === 'notice' ? this.icon(this.cur, 30) : '<span class="avatar chat-ic notice" style="width:30px;height:30px;font-size:13px"><i class="fa-solid fa-bell"></i></span>') : Account.avatar(who, 30).outerHTML}</span>`}
         <div class="msg-wrap">${sys && !cont ? `<b class="chat-who sys-who">${e(this.cur.title)}${MiniChat.bot(this.cur)}</b>` : ''}<div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}${media ? ' media' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : /^meetings/.test(m.link) ? 'Mở cuộc họp' : /^settings/.test(m.link) ? 'Mở Cài đặt' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
         ${sys ? '' : ChatMsg.tools(m)}</div>`;
       prev = m;
@@ -167,6 +172,7 @@ class ChatPage {
       this.msgs.push(...r.messages.filter(m => !this.msgs.some(x => x.id === m.id)));
       if (r.messages.some(m => m.kind === 'event') && c.kind === 'group') return this.open(c.id); // thành viên / tên nhóm đổi
       this.drawMsgs(); this.markRead();
+      if (this.bit && c.kind === 'notice') this.bit.react(r.messages[r.messages.length - 1].body);   // thông báo mới → BIT đổi dáng theo nội dung, 10 giây sau nghỉ lại
     } catch { /* thử lại lần sau */ }
   }
   async send(text) {

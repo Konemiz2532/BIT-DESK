@@ -29,6 +29,7 @@ const MiniChat = {
   },
   icon(c, size) {
     if (c.kind === 'direct' && c.other) return Account.avatar(c.other, size).outerHTML;
+    if (c.kind === 'notice') return `<span class="avatar chat-ic notice" style="width:${size}px;height:${size}px"><img src="asset/logo-bit.svg" alt="BIT" width="${size}" height="${size}"></span>`;   // Lần 168: linh vật BIT
     const ic = { notice: 'fa-bell', approval: 'fa-clipboard-check', group: 'fa-user-group' }[c.kind] || 'fa-comment';
     return `<span class="avatar chat-ic ${c.kind}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .42)}px"><i class="fa-solid ${ic}"></i></span>`;
   },

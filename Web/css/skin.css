@@ -1,0 +1,117 @@
+/* css/skin.css — giao diện mới (Lần 162–163): khung bo tròn, thanh bên nổi, thẻ trắng mờ, nhãn pastel. Giữ TÔNG XANH TỐI của QLCV (màu chủ đạo #1a3a6b như cũ).
+   Chỉ là lớp hình khối + biến --sk-*; KHÔNG đổi biến màu của theme.css. Nạp SAU layout.css. */
+:root{--sk-page:#E9EEF8;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-zebra:#F5F8FD;--sk-ink:#1e293b;--sk-mut:#64748b;--sk-line:#E1E8F4;--sk-acc:#1a3a6b;--sk-accd:#1a3a6b;--sk-acct:#E3EAF7;--sk-blob1:#8FB0F0;--sk-blob2:#BBAEF0;--sk-blobo:.7;--sk-shadow:0 6px 24px #1a2b4a1a}
+html[data-theme="dark"]{--sk-page:#1c2740;--sk-card:#2a3858d9;--sk-solid:#2c3a5c;--sk-zebra:#31416a;--sk-ink:#eef2fb;--sk-mut:#a9b6d0;--sk-line:#3f5079;--sk-acc:#4a78e0;--sk-accd:#a9c6ff;--sk-acct:#38497a;--sk-blob1:#3a64b8;--sk-blob2:#5a4ab4;--sk-blobo:.55;--sk-shadow:0 6px 24px #0a122a80;
+  /* nâng các mặt phẳng tối của theme.css cho khớp, để chi tiết không bị chìm */
+  --b-ffffff:#2c3a5c;--b-f4f6fa:#1c2740;--b-f4f7fc:#1c2740;--b-eef1f6:#26335a;--b-f3f5f9:#31416a;--b-f9fbff:#2f3f68;--l-e5e7eb:#3f5079;--l-eef1f6:#3a4a72;--l-dfe4ea:#46587f}
+
+body{background:var(--sk-page);color:var(--sk-ink)}
+body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}
+body::before{right:-120px;top:-140px;width:760px;height:540px;background:var(--sk-blob1)}
+body::after{left:260px;bottom:-200px;width:760px;height:480px;background:var(--sk-blob2)}
+.app-sidebar,.app-main-wrap{position:relative;z-index:1}
+.app-main-wrap{background:transparent}
+
+/* Thanh bên: thẻ nổi, mục đang chọn có vạch xanh bên trái */
+.app-sidebar{background:var(--sk-card);backdrop-filter:blur(10px);color:var(--sk-mut);box-shadow:var(--sk-shadow)}
+.app-sidebar .brand{border-bottom-color:var(--sk-line)}
+.app-sidebar .brand h1{color:var(--sk-ink)}.app-sidebar .brand span{color:var(--sk-mut)}
+.app-sidebar nav a,.sidebar-btn,.app-sidebar nav .nav-group-btn{color:var(--sk-mut);text-transform:uppercase;font-size:12px;letter-spacing:.04em;background:none;border-left:3px solid transparent}
+.app-sidebar nav a:hover,.sidebar-btn:hover,.app-sidebar nav .nav-group-btn:hover{color:var(--sk-ink);background:none}
+.app-sidebar nav a.active{color:var(--sk-accd);background:linear-gradient(90deg,var(--sk-acct),transparent);border-left-color:var(--sk-acc);font-weight:600}
+.nav-group.has-active>.nav-group-btn{color:var(--sk-accd);font-weight:600}
+.nav-sub{border-left-color:var(--sk-line)}
+.sidebar-sep{color:var(--sk-mut);opacity:.8}
+.sidebar-footer{border-top-color:var(--sk-line);color:var(--sk-mut)}
+.sidebar-cta,.sidebar-cta.import{border:1px solid var(--sk-acc);color:var(--sk-accd);background:var(--sk-acct);border-radius:12px}
+.sidebar-cta:hover,.sidebar-cta.import:hover{background:var(--sk-acct);filter:brightness(.97)}
+
+@media (min-width:861px){
+  .app-sidebar{width:236px;margin:16px 0 16px 16px;height:calc(100vh - 32px);top:0;border-radius:24px;padding:16px 0}
+  .app-sidebar .brand{margin:0 16px 10px;padding:6px 4px 16px}
+  .app-sidebar nav{gap:2px}
+  .app-sidebar nav a,.sidebar-btn,.app-sidebar nav .nav-group-btn{padding:0 20px;min-height:44px;border-radius:0;gap:12px}
+  .nav-sub{margin:2px 0 2px 28px}
+  .sidebar-sep{margin:14px 0 2px;padding:0 23px}
+  .sidebar-bottom{padding:0 14px}
+  .sidebar-footer{margin:0 14px;padding:12px 0 0}
+  .app-main-wrap main{padding:16px}
+}
+
+/* Thanh đầu trang: thẻ trắng mờ, nút tròn trắng */
+.topbar{background:transparent}
+.app-header{background:var(--sk-card);backdrop-filter:blur(10px);color:var(--sk-ink);border-radius:20px;box-shadow:var(--sk-shadow)}
+.app-header .title,.app-header .title *{color:var(--sk-ink)}
+.app-header .updated{color:var(--sk-mut)}
+.app-header button,.app-header .hdr-icon,.app-sidebar .hdr-icon{background:var(--sk-solid);color:var(--sk-ink);border:0;box-shadow:var(--sk-shadow)}
+.app-header button:hover,.hdr-icon:hover,.hdr-icon.active{background:var(--sk-acct);color:var(--sk-accd)}
+.hdr-badge{box-shadow:0 0 0 2px var(--sk-solid)}
+.app-header .account-btn{background:var(--sk-solid);color:var(--sk-ink)}
+.account-menu,.notice-menu{border-radius:18px;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 18px 50px #0003}
+.app-footer{background:transparent;border-top:0;color:var(--sk-mut)}
+
+/* Thẻ nội dung */
+.table-wrap,.kpi-card,.chart-box,.stat,.panel{background:var(--sk-card);backdrop-filter:blur(10px);border-radius:20px;box-shadow:var(--sk-shadow)}
+.table-wrap{background:var(--sk-solid);padding:6px 10px}
+.kpi-card{padding:16px 18px}.kpi-label{color:var(--sk-mut);text-transform:uppercase;font-size:10.5px;font-weight:600;letter-spacing:.05em}
+.kpi-card.success .kpi-value{color:var(--t-15803d)}.kpi-card.warning .kpi-value{color:var(--t-b9770e)}.kpi-card.danger .kpi-value{color:var(--t-c0392b)}.kpi-card.highlight .kpi-value{color:var(--sk-accd)}
+.page h2{color:var(--sk-ink);font-weight:600}
+.chart-box h3{color:var(--sk-ink)}
+
+/* Bảng: tiêu đề chữ hoa nhỏ, hàng xen kẽ rất nhạt */
+table{background:transparent}
+th{background:transparent;color:var(--sk-mut);text-transform:uppercase;font-size:11px;letter-spacing:.05em;border-bottom:1px solid var(--sk-line)}
+td{border-bottom-color:var(--sk-line)}
+th.stk-l1,th.stk-l2,th.stk-r{background:var(--sk-solid)}
+.table-wrap tbody tr:nth-child(even) td{background:var(--sk-zebra)}
+.table-wrap tbody tr:hover td{background:var(--sk-acct)}
+.table-wrap tbody tr.total-row td{background:var(--sk-acct)}
+
+/* Nút, ô nhập, thẻ chọn */
+.btn{border-radius:12px;min-height:38px;padding:8px 16px;font-weight:500}
+.btn.ghost{background:var(--sk-solid);color:var(--sk-ink);box-shadow:var(--sk-shadow)}
+.btn.ghost:hover{background:var(--sk-acct)}
+.tab{border-radius:12px;border:0;background:var(--sk-solid);color:var(--sk-mut);box-shadow:var(--sk-shadow)}
+.tab.active{background:var(--sk-acc);color:#fff}
+.toolbar input,.toolbar select,dialog input:not([type=checkbox]):not([type=radio]),dialog select,dialog textarea{border-radius:12px;border:1px solid var(--sk-line);background:var(--sk-solid);color:var(--sk-ink)}
+.toolbar input,.toolbar select{min-height:40px}
+.pager button{border-radius:8px;background:var(--sk-solid);border-color:var(--sk-line);color:var(--sk-ink)}
+.pager button.active{background:var(--sk-acc);border-color:var(--sk-acc);color:#fff}
+.cell-select{border-radius:8px}
+.badge{border-radius:8px}
+
+/* Hộp thoại */
+dialog{border-radius:24px;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 20px 60px #0004}
+dialog::backdrop{background:#0f172a66;backdrop-filter:blur(3px)}
+dialog h3,.dlg-head h3{color:var(--sk-ink)}
+dialog.td-dlg,dialog.imp-dlg{border-radius:24px}
+.imp-drop{background:var(--sk-acct)}
+.imp-drop .cloud,.dlg-ico{background:var(--sk-solid)}
+.btn-choose{border-radius:12px}
+
+/* Cài đặt */
+.set-nav-item.on{background:var(--sk-acct);color:var(--sk-accd)}.set-nav-item.on>i:first-child{color:var(--sk-accd)}
+.set-nav h2,.set-h,.set-sub{color:var(--sk-ink)}
+
+/* Điện thoại: tiêu đề trang ở thanh trên (trước là chữ trắng trên nền xanh đậm) */
+.app-sidebar .brand .m-title.m-only{color:var(--sk-ink)}
+
+/* Lần 167: bo tròn bảng + khung cắt cuối trang; thẻ biểu đồ đặc để đường cắt biểu đồ tròn trùng màu nền */
+.app-main-wrap main{border-radius:20px}
+.chart-box{background:var(--sk-solid)}
+.table-wrap table{border-collapse:separate;border-spacing:0}
+.table-wrap td{border-bottom:0}
+.table-wrap tbody tr td:first-child{border-radius:10px 0 0 10px}
+.table-wrap tbody tr td:last-child{border-radius:0 10px 10px 0}
+.table-wrap thead th:first-child{border-radius:10px 0 0 0}.table-wrap thead th:last-child{border-radius:0 10px 0 0}
+
+/* Lần 170: hộp chat nhỏ nổi cách đáy / mép phải, bo tròn đủ 4 góc, cùng kiểu thẻ (trước dính sát đáy, đè lên chân trang) */
+.chat-dock{right:34px;bottom:var(--ft,38px);gap:14px}   /* đáy hộp chạm đúng mép trên chân trang: --ft = chiều cao chân trang, app.js đo */
+.cbox{border-radius:20px 20px 0 0;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 10px 36px #0a14304d}
+.cbox-head{border-bottom-color:var(--sk-line)}
+.cbox.news .cbox-head{background:var(--sk-acct)}
+.cbox-bub{background:var(--sk-zebra)}
+.cbox-form{border-top-color:var(--sk-line)}
+.cbox-form textarea{background:var(--sk-zebra);color:var(--sk-ink)}
+/* Lần 178: điện thoại — thanh trên / thanh dưới là nền ĐẶC (không bán trong suốt + không làm mờ nền): bản kính mờ làm nửa trên thanh trên (vùng tai thỏ) bị mờ / lệch màu khi đổi Sáng-Tối trên iPhone (cùng họ lỗi Lần 42) */
+@media (max-width:860px){.app-sidebar{position:sticky;top:0;z-index:40;background:var(--sk-solid);-webkit-backdrop-filter:none;backdrop-filter:none}html.m-app,html.m-app body{background:var(--sk-solid)}}   /* Lần 180: skin đặt .app-sidebar{position:relative;z-index:1} đè sticky/z-index:40 của điện thoại → menu tài khoản / thông báo nằm DƯỚI nội dung (app cài: nội dung nền đặc che hẳn → không mở được); khôi phục sticky + z-index 40; nền vùng đồng hồ của app cài = màu thanh trên */

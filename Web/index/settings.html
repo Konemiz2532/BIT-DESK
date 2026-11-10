@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cài đặt</title>
-  <link rel="icon" type="image/png" href="asset/logo-qg.png" />
+  <link rel="icon" type="image/svg+xml" href="asset/favicon-bit.svg" />
+  <link rel="icon" type="image/png" sizes="64x64" href="asset/favicon-bit.png" />
   <link rel="manifest" href="asset/manifest.json" />
   <link rel="apple-touch-icon" href="asset/app-180.png" />
   <meta name="theme-color" content="#0f172a" />
@@ -16,6 +17,7 @@
   <link rel="stylesheet" href="css/theme.css" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/skin.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body data-page="settings">
@@ -82,6 +84,7 @@
             <a class="set-nav-item" href="#notify" data-nav="notify"><i class="fa-solid fa-bell"></i><span>Cài đặt thông báo</span><i class="fa-solid fa-chevron-right set-go"></i></a>
             <a class="set-nav-item" href="#appearance" data-nav="appearance"><i class="fa-solid fa-circle-half-stroke"></i><span>Giao diện</span><i class="fa-solid fa-chevron-right set-go"></i></a>
             <a class="set-nav-item" href="#personal" data-nav="personal"><i class="fa-solid fa-user-lock"></i><span>Cá nhân hóa</span><i class="fa-solid fa-chevron-right set-go"></i></a>
+            <a class="set-nav-item" href="#about" data-nav="about"><i class="fa-solid fa-circle-info"></i><span>Giới thiệu (About)</span><i class="fa-solid fa-chevron-right set-go"></i></a>
           </nav>
           <div class="panel set-pane">
             <section data-view="security" data-nav="security" hidden>
@@ -132,6 +135,32 @@
             <section data-view="personal" data-nav="personal" hidden>
               <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Cá nhân hóa</h3>
               <div id="finBox"><div class="muted-s">Đang tải…</div></div>
+            </section>
+            <!-- Giới thiệu (Lần 175): thông tin hệ thống, phiên bản, giấy phép mã nguồn mở. Số phiên bản / tác giả do app.js điền (.app-version, .author) -->
+            <section data-view="about" data-nav="about" hidden>
+              <h3 class="set-h"><a href="#" class="set-back" aria-label="Quay lại"><i class="fa-solid fa-chevron-left"></i></a> Giới thiệu</h3>
+              <div class="about-hero">
+                <img src="asset/logo-bit.svg" alt="BIT" width="64" height="64">
+                <div><b>Project-91</b><span>Hệ thống quản lý đa chức năng</span><small>Một tài khoản, một hệ thống, một tên miền — nhiều chức năng.</small></div>
+              </div>
+              <div class="set-sub">Thông tin hệ thống</div>
+              <div class="set-list about-list">
+                <div class="set-row"><i class="fa-solid fa-tag set-ic"></i><span class="set-txt"><b>Phiên bản</b><small><strong class="app-version"></strong></small></span></div>
+                <div class="set-row"><i class="fa-solid fa-layer-group set-ic"></i><span class="set-txt"><b>Các chức năng</b><small>QLCV — Quản lý công việc (nhiệm vụ, gói thầu, phiếu đề nghị, lịch họp, tin nhắn) · QLCT — Quản lý chi tiêu cá nhân · QLTS — Quản lý tài sản (đang phát triển)</small></span></div>
+                <div class="set-row"><i class="fa-solid fa-code set-ic"></i><span class="set-txt"><b>Tác giả</b><small><span class="author"></span></small></span></div>
+              </div>
+              <div class="set-sub">Mã nguồn mở và bản quyền</div>
+              <div class="set-list about-list">
+                <div class="set-row"><i class="fa-solid fa-code-branch set-ic"></i><span class="set-txt"><b>Phần mềm mã nguồn mở</b><small>Toàn bộ mã nguồn của hệ thống được công khai theo giấy phép GNU Affero General Public License v3.0 (AGPL-3.0).</small></span></div>
+                <div class="set-row"><i class="fa-regular fa-copyright set-ic"></i><span class="set-txt"><b>Bản quyền</b><small>© 2026 <span class="author"></span>. Mọi quyền được bảo lưu theo giấy phép nêu trên.</small></span></div>
+                <div class="set-row"><i class="fa-solid fa-scale-balanced set-ic"></i><span class="set-txt"><b>Bạn được phép</b><small>Sử dụng, sao chép, sửa đổi và phân phối lại phần mềm. Nếu sửa đổi hoặc chạy bản sửa đổi cho người khác dùng qua mạng, bạn phải công khai toàn bộ mã nguồn của bản đó theo cùng giấy phép AGPL-3.0 và giữ nguyên thông tin bản quyền.</small></span></div>
+                <a class="set-row" href="https://github.com/Konemiz2532/QLCV" target="_blank" rel="noopener"><i class="fa-brands fa-github set-ic"></i><span class="set-txt"><b>Mã nguồn</b><small>github.com/Konemiz2532/QLCV</small></span><i class="fa-solid fa-arrow-up-right-from-square set-go"></i></a>
+                <a class="set-row" href="https://github.com/Konemiz2532/QLCV/blob/main/LICENSE" target="_blank" rel="noopener"><i class="fa-solid fa-file-contract set-ic"></i><span class="set-txt"><b>Toàn văn giấy phép AGPL-3.0</b><small>Xem file LICENSE trong kho mã nguồn</small></span><i class="fa-solid fa-arrow-up-right-from-square set-go"></i></a>
+              </div>
+              <div class="set-sub">Thành phần của bên thứ ba</div>
+              <div class="set-list about-list">
+                <div class="set-row"><i class="fa-solid fa-puzzle-piece set-ic"></i><span class="set-txt"><b>Thư viện giao diện</b><small>Font Awesome (biểu tượng) và Chart.js (biểu đồ) — mỗi thư viện thuộc bản quyền và giấy phép riêng của tác giả của nó.</small></span></div>
+              </div>
             </section>
           </div>
         </div>

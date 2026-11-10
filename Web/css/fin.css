@@ -19,7 +19,7 @@ button { cursor: pointer; }
 .fx-app { display: flex; min-height: 100vh; }
 .fx-side { position: sticky; top: 0; width: 240px; height: 100vh; flex-shrink: 0; display: flex; flex-direction: column; padding: 26px 18px 18px; background: linear-gradient(180deg, var(--side1), var(--side2)); color: var(--t-ffffff); }
 .fx-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; margin-bottom: 18px; border-bottom: 1px solid rgba(255,255,255,.14); } /* gạch ngang tách logo với menu (Lần 94) */
-.fx-logo { width: 34px; height: 34px; border-radius: 10px; display: block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.fx-logo { width: 34px; height: 34px; border-radius: 10px; display: block; flex-shrink: 0; }
 .fx-brand b { font-size: 15.5px; font-weight: 800; letter-spacing: -.2px; }
 .fx-nav { display: flex; flex-direction: column; gap: 4px; }
 .fx-nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; color: var(--t-c9d4e6); font-weight: 600; font-size: 14px; }

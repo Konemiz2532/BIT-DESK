@@ -1774,3 +1774,54 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 #uTable tr.grp-row.grp-in.grp-deep td { padding-left: 48px; }
 #uTable tr.grp-row.grp-in.grp-deep.grp-sub td { padding-left: 70px; }
 @media (max-width: 860px) { #uTable tr.grp-row.grp-under td { padding-left: 22px !important; } #uTable tr.grp-row.grp-in.grp-deep td { padding-left: 34px !important; } #uTable tr.grp-row.grp-in.grp-deep.grp-sub td { padding-left: 48px !important; } }
+
+/* ===== BIT — linh vật trong kênh "BIT - Thông báo hệ thống" (Lần 168) ===== */
+.chat-ic.notice { background: none; border-radius: 0; overflow: visible; } .chat-ic.notice img { width: 100%; height: 100%; display: block; }
+.nm-item .chat-ic.notice { width: 34px; height: 34px; }
+.chat-main.has-bit .chat-msgs { padding-bottom: 104px; }
+.bit { position: absolute; right: 16px; bottom: 66px; width: 100px; height: 110px; z-index: 3; cursor: pointer; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .12)); -webkit-tap-highlight-color: transparent; }
+.bit svg { width: 100%; height: 100%; display: block; overflow: visible; transform-origin: 50% 90%; }
+.bit[data-pose="rest"] svg { animation: bit-breathe 4.2s ease-in-out infinite; }
+.bit[data-pose="greet"] svg, .bit[data-pose="think"] svg, .bit[data-pose="work"] svg { animation: bit-pop .6s cubic-bezier(.34, 1.56, .64, 1); }
+.bit[data-pose="celebrate"] svg { animation: bit-hop .62s ease-in-out infinite; }
+.bit[data-pose="greet"] .bit-arm { transform-origin: 70px 160px; animation: bit-wave .7s ease-in-out .55s infinite; }
+.bit[data-pose="work"] .bit-armL { animation: bit-tap .5s ease-in-out infinite; } .bit[data-pose="work"] .bit-armR { animation: bit-tap .5s ease-in-out .25s infinite; }
+.bit[data-pose="celebrate"] .bit-armL { transform-origin: 70px 110px; animation: bit-cheerL .62s ease-in-out infinite; } .bit[data-pose="celebrate"] .bit-armR { transform-origin: 150px 110px; animation: bit-cheerR .62s ease-in-out infinite; }
+.bit .bit-z { font-family: inherit; animation: bit-z 3s ease-in-out infinite; } .bit .bit-z2 { animation-delay: 1s; }
+.bit .bit-dot { animation: bit-dot 1.2s ease-in-out infinite; } .bit .bit-dot.d2 { animation-delay: .2s; } .bit .bit-dot.d3 { animation-delay: .4s; }
+.bit .bit-c { animation: bit-tw .9s ease-in-out infinite alternate; } .bit .bit-c.c2 { animation-delay: .2s; } .bit .bit-c.c3 { animation-delay: .4s; } .bit .bit-c.c4 { animation-delay: .6s; }
+@keyframes bit-breathe { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.035) translateY(-1px) } }
+@keyframes bit-pop { 0% { transform: translateY(10px) scale(.82) rotate(-7deg) } 55% { transform: translateY(-8px) scale(1.07) rotate(3deg) } 100% { transform: none } }
+@keyframes bit-hop { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-9px) } }
+@keyframes bit-wave { 0%, 100% { transform: rotate(0) } 50% { transform: rotate(-22deg) } }
+@keyframes bit-tap { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(5px) } }
+@keyframes bit-cheerL { 0%, 100% { transform: rotate(0) } 50% { transform: rotate(-14deg) } } @keyframes bit-cheerR { 0%, 100% { transform: rotate(0) } 50% { transform: rotate(14deg) } }
+@keyframes bit-z { 0%, 100% { transform: translateY(0); opacity: .9 } 50% { transform: translateY(-6px); opacity: .35 } }
+@keyframes bit-dot { 0%, 100% { opacity: .25 } 50% { opacity: 1 } }
+@keyframes bit-tw { from { transform: scale(.6); opacity: .5 } to { transform: scale(1.15); opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .bit svg, .bit * { animation: none !important; } }
+@media (max-width: 860px) { .bit { width: 78px; height: 86px; bottom: 60px; right: 8px; } .chat-main.has-bit .chat-msgs { padding-bottom: 84px; } }
+
+/* ===== Nút Sáng / Tối = huy hiệu BIT (Lần 169): viên thuốc + núm tròn cam có tia sáng; trượt + xoay khi đổi ===== */
+#btnTheme.hdr-icon { width: 58px; height: 36px; border-radius: 999px; background: none; box-shadow: none; border: 0; }
+.bit-tg { position: relative; display: block; width: 50px; height: 28px; border-radius: 14px; background: #f0eee6; box-shadow: inset 0 0 0 1.5px #e0dcce; transition: background .35s, box-shadow .35s; }
+.bit-knob { position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #d97757; display: grid; place-items: center; box-shadow: 0 2px 5px rgba(189, 93, 58, .45); transition: transform .5s cubic-bezier(.34, 1.56, .64, 1); }
+.bit-knob svg { width: 15px; height: 15px; transition: transform .7s cubic-bezier(.34, 1.3, .64, 1); }
+.bit-bar { position: absolute; right: 7px; top: 10px; width: 14px; height: 8px; border-radius: 4px; background: #c9c4b8; transition: background .35s, right .35s, left .35s; }
+#btnTheme[data-mode="dark"] .bit-tg { background: #141413; box-shadow: inset 0 0 0 1.5px #3a3733; }
+#btnTheme[data-mode="dark"] .bit-knob { transform: translateX(22px); }
+#btnTheme[data-mode="dark"] .bit-knob svg { transform: rotate(360deg); }
+#btnTheme[data-mode="dark"] .bit-bar { right: auto; left: 7px; background: #6b6a66; }
+#btnTheme:hover .bit-knob svg { animation: bit-twk .9s ease-in-out infinite; }
+#btnTheme:active .bit-knob { transform: scale(.9); } #btnTheme[data-mode="dark"]:active .bit-knob { transform: translateX(22px) scale(.9); }
+@keyframes bit-twk { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.3) rotate(25deg) } }
+@media (prefers-reduced-motion: reduce) { .bit-tg, .bit-knob, .bit-knob svg, .bit-bar { transition: none !important; animation: none !important; } }
+
+/* ===== Cài đặt → Giới thiệu (Lần 175) ===== */
+.about-hero { display: flex; align-items: center; gap: 16px; padding: 14px 4px 18px; border-bottom: 1px solid var(--l-f1f5f9); }
+.about-hero img { flex-shrink: 0; filter: drop-shadow(0 4px 8px rgba(189, 93, 58, .25)); }
+.about-hero b { display: block; font-size: 22px; font-weight: 700; color: var(--t-0f172a); }
+.about-hero span { display: block; font-size: 15px; font-weight: 600; color: var(--t-475569); margin-top: 2px; }
+.about-hero small { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--t-64748b); }
+.about-list .set-row { cursor: default; } .about-list a.set-row { cursor: pointer; }
+.about-list .set-txt small { font-size: 13px; }

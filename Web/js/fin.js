@@ -647,12 +647,12 @@
     $('fxSub').textContent = D.accounts.length ? `${D.accounts.length} tài khoản` : ''; // Lần 105: bỏ câu "chỉ mình bạn xem được"
     try {
       if (!S.keepScroll) view.innerHTML = skel(v); // Lần 113: khung chờ trong lúc lấy dữ liệu (nếu có sẵn trong bộ nhớ đệm thì thay ngay, không kịp hiện)
-      const y = window.scrollY, anim = !S.keepScroll && !REDUCE; view.innerHTML = await V[v]();
+      const y = window.scrollY, y2 = view.scrollTop, anim = !S.keepScroll && !REDUCE; view.innerHTML = await V[v]();   // y2: máy tính từ Lần 171 chỉ vùng nội dung cuộn (không phải cả trang)
       enhanceSelects(view);
       view.classList.remove('fx-enter'); if (anim) { void view.offsetWidth; view.classList.add('fx-enter'); countUp(view); }
       if (v === 'accounts') { const f = view.querySelector('[data-quick-form]'); bindForm(f, null, null); }
       if (v === 'welcome') { moneyIn(view.querySelector('[name="opening"]')); swatches(view); }
-      window.scrollTo(0, S.keepScroll ? y : 0); S.keepScroll = false;
+      window.scrollTo(0, S.keepScroll ? y : 0); view.scrollTop = S.keepScroll ? y2 : 0; S.keepScroll = false;
     } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; }
   }
   window.addEventListener('hashchange', () => { gearMenu(false); render(); });

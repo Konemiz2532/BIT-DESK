@@ -421,8 +421,14 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       }
       const b = await readBody(req), nm = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150), sh = String('short_name' in b ? b.short_name ?? '' : cur.short_name).replace(/\s+/g, ' ').trim().slice(0, 40);
       if (!nm) return ok(400, { error: 'Tên không được để trống' });
-      adb.prepare('UPDATE departments SET name = ?, short_name = ? WHERE id = ?').run(nm, sh, cur.id);
-      A('department_update', `${cur.level === 1 ? 'Cấp tỉnh' : 'Sở'}: ${cur.name} → ${nm}${sh ? ` (${sh})` : ''}`);
+      let ac = cur.asset_code || '';   // Lần 166: mã viết tắt trong MÃ TÀI SẢN (chỉ nút sở; chữ thường không dấu + số, duy nhất giữa các sở)
+      if (cur.level === 2 && 'asset_code' in b) {
+        ac = String(b.asset_code ?? '').toLowerCase().replace(/\s+/g, '');
+        if (ac && !/^[a-z0-9]{2,12}$/.test(ac)) return ok(400, { error: 'Mã tài sản của sở chỉ gồm chữ thường không dấu và số, 2–12 ký tự (vd: skhcn).' });
+        if (ac && adb.prepare('SELECT 1 FROM departments WHERE asset_code = ? AND id <> ?').get(ac, cur.id)) return ok(409, { error: `Mã "${ac}" đã được sở khác dùng.` });
+      }
+      adb.prepare('UPDATE departments SET name = ?, short_name = ?, asset_code = ? WHERE id = ?').run(nm, sh, ac, cur.id);
+      A('department_update', `${cur.level === 1 ? 'Cấp tỉnh' : 'Sở'}: ${cur.name} → ${nm}${sh ? ` (${sh})` : ''}${ac !== (cur.asset_code || '') ? ` · mã tài sản: ${ac || '(trống)'}` : ''}`);
       return ok(200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(cur.id));
     }
     // Quản trị viên phòng: chỉ thêm / sửa / xóa phòng con của đơn vị mình (không sửa chính phòng / đơn vị của mình — việc của root)

@@ -127,18 +127,12 @@ const Account = {
         if (onClick) a.addEventListener('click', onClick);
         return a;
       };
-      const themeItem = () => {
-        const paint = a => { const d = Theme.isDark(); a.innerHTML = `<i class="fa-solid fa-${d ? 'sun' : 'moon'}"></i> `; a.append(d ? 'Giao diện sáng' : 'Giao diện tối'); };
-        const a = item('fa-moon', '', null, () => { Theme.set(Theme.isDark() ? 'light' : 'dark'); }); paint(a);
-        window.addEventListener('themechange', () => paint(a)); return a;
-      };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
       info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (ROLE_NAMES[u.role] || u.role)));
       if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Trang cá nhân', 'profile.html'),
-        themeItem(), // đổi nhanh sáng / tối (Lần 117): chọn rõ Sáng hoặc Tối; muốn "Theo máy" thì vào Cài đặt → Giao diện
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
         ...(u.fin ? [item('fa-sack-dollar', 'Quản lý chi tiêu', 'chitieu.html')] : []), // chức năng cá nhân hóa: root + người đã được root duyệt (Lần 92)
         item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
@@ -391,7 +385,7 @@ const Inbox = {
         return same ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : Fmt.time(t); };
       menu.innerHTML = `<div class="nm-head"><b>Thông báo</b>${r.chats.approval ? `<a href="messages.html#c=${r.chats.approval}">Yêu cầu cần duyệt</a>` : ''}<a href="messages.html${all ? '#c=' + all : ''}">Xem tất cả</a></div>
         <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="${x.link || 'messages.html#c=' + x.chatId}">
-          <span class="avatar chat-ic ${x.kind}"><i class="fa-solid ${x.kind === 'approval' ? 'fa-clipboard-check' : 'fa-bell'}"></i></span>
+          <span class="avatar chat-ic ${x.kind}">${x.kind === 'approval' ? '<i class="fa-solid fa-clipboard-check"></i>' : '<img src="asset/logo-bit.svg" alt="BIT" width="100%" height="100%">'}</span>
           <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span></a>`).join('')
           || `<div class="nm-empty">${Utils.empty({ icon: 'bell', title: 'Chưa có thông báo nào', text: 'Thông báo mới sẽ hiện ở đây.', compact: true })}</div>`}</div>`;
       if (r.items.some(x => x.unread)) { await this.get('POST', '/api/chat/notices/read'); this.check(); }

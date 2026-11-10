@@ -6,8 +6,8 @@
   const get = () => { try { const v = localStorage.getItem(KEY); return v === 'light' || v === 'dark' ? v : 'auto'; } catch { return 'auto'; } };
   const isDark = () => document.documentElement.dataset.theme === 'dark';
   const sync = () => {
-    const m = document.querySelector('meta[name="theme-color"]'); if (m) { if (!m.dataset.light) m.dataset.light = m.content; m.content = isDark() ? '#070d19' : m.dataset.light; }
-    if (window.Chart) { Chart.defaults.color = isDark() ? '#c3cee2' : '#666'; Chart.defaults.borderColor = isDark() ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'; Object.values(Chart.instances || {}).forEach(c => { try { c.update(); } catch { } }); }
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) { if (!m.dataset.light) m.dataset.light = m.content; const bar = getComputedStyle(document.documentElement).getPropertyValue('--sk-solid').trim(); m.content = bar || (isDark() ? '#070d19' : m.dataset.light); }   /* Lần 179: màu vùng đồng hồ iPhone = màu nền thanh trên của skin (--sk-solid), không còn xanh đậm cũ → hết dải tối lệch màu ở nửa trên thanh trên */
+    if (window.Chart) { Chart.defaults.color = isDark() ? '#c3cee2' : '#666'; Chart.defaults.borderColor = isDark() ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'; Chart.defaults.elements.arc.borderColor = getComputedStyle(document.documentElement).getPropertyValue('--sk-solid').trim() || '#fff';   /* đường cắt giữa các múi tròn = màu nền thẻ (Lần 167) */ Object.values(Chart.instances || {}).forEach(c => { try { c.update(); } catch { } }); }
   };
   const apply = () => { const t = get(), dark = t === 'dark' || (t === 'auto' && mq.matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; sync(); window.dispatchEvent(new Event('themechange')); };
   window.Theme = { get, isDark, apply, set(t) { try { localStorage.setItem(KEY, t === 'light' || t === 'dark' ? t : 'auto'); } catch { } apply(); } };

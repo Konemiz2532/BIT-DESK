@@ -4,7 +4,8 @@
 // Dữ liệu trong data.db; người dùng lấy từ accounts.db. Web tự hỏi tin mới định kỳ (không có kết nối giữ mở).
 const { db, tx } = require('./db'), auth = require('./auth'), { adb } = auth, attachments = require('./attachments');
 
-const SYS = { notice: 'Thông báo hệ thống', approval: 'Yêu cầu cần phê duyệt' };
+const SYS = { notice: 'BIT - Thông báo hệ thống', approval: 'Yêu cầu cần phê duyệt' };   // Lần 168: kênh thông báo mang tên linh vật BIT
+db.prepare("UPDATE chats SET title = ? WHERE kind = 'notice' AND title <> ?").run(SYS.notice, SYS.notice);   // đổi tên kênh đã tạo trước đó (mỗi lần khởi động, rẻ)
 const MAX_BODY = 4000, PAGE = 50, EMOJI = ['👍', '❤️', '😆', '😮', '😢', '😡'], RECALLED = 'Tin nhắn đã thu hồi';
 // Nâng cấp CSDL tạo bởi bản trước (không mất tin nhắn): trả lời, chuyển tiếp, thu hồi, thời điểm đổi gần nhất
 {

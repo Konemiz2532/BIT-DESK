@@ -645,8 +645,9 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   /** Sửa tên nút tỉnh / sở (cấp 1, 2) — chỉ root */
   const nodeForm = n => openDialog(`<form><h3>Sửa ${n.level === 1 ? 'nút cấp tỉnh' : 'sở'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(n.name)}" maxlength="150" required></label>
-      <label class="wide">Tên viết tắt<input name="short_name" value="${e(n.short_name || '')}" maxlength="40"></label></div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Tên này hiện ở thanh bên của mọi người thuộc ${n.level === 1 ? 'tỉnh' : 'sở'}.</p>
+      <label class="wide">Tên viết tắt<input name="short_name" value="${e(n.short_name || '')}" maxlength="40"></label>
+      ${n.level === 2 ? `<label class="wide">Mã tài sản của sở (dùng trong mã Quản lý tài sản)<input name="asset_code" value="${e(n.asset_code || '')}" maxlength="12" placeholder="VD: skhcn" autocapitalize="off" autocomplete="off" spellcheck="false"></label>` : ''}</div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Tên này hiện ở thanh bên của mọi người thuộc ${n.level === 1 ? 'tỉnh' : 'sở'}.${n.level === 2 ? ' Mã tài sản: chữ thường không dấu và số, 2–12 ký tự, mỗi sở một mã riêng; mã đã cấp cho tài sản không đổi theo.' : ''}</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Lưu</button></div></form>`, async v => {
     await api.req('PATCH', '/api/admin/departments/' + n.id, v); dlg.close(); await loadUsers(); Account.refresh();
   });

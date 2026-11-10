@@ -48,7 +48,7 @@ window.PageInit = api => {
     $('pInfo').innerHTML = [['briefcase', u.position], ['building', u.departmentName || u.department], ['envelope', u.email], ['phone', u.phone]]
       .filter(x => x[1]).map(([ic, v]) => `<li><i class="fa-solid fa-${ic}"></i><span>${e(v)}</span></li>`).join('');
     $('avatarDel').hidden = !u.avatar;
-    $('pCover').style.backgroundImage = `url("${u.hasCover ? '/api/auth/cover?v=' + (u.coverV || 0) : 'asset/cover-default.jpg'}")`; // chưa đặt → ảnh bìa mặc định
+    $('pCover').style.backgroundImage = `url("${u.hasCover ? '/api/auth/cover?v=' + (u.coverV || 0) : 'asset/cover-default.svg'}")`; // chưa đặt → ảnh bìa mặc định (Lần 181: BIT trên nền mạch điện tử, SVG)
     $('coverDel').hidden = !u.hasCover;
     $('fUser').value = u.username;
     for (const k of ['fullName', 'email', 'phone', 'department']) form.elements[k].value = u[k] || '';
