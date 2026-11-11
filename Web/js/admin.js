@@ -986,7 +986,34 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
 
   // ===== Hệ thống =====
   const size = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+  // ===== Sức khỏe hệ thống (Lần 203) =====
+  const GB = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : size(n);
+  const ago = t => { if (!t) return 'chưa có'; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m} phút trước` : m < 2880 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
+  async function loadHealth() {
+    const box = $('sysHealth'); if (!box) return;
+    try {
+      const h = await api.req('GET', '/api/admin/health');
+      const row = (st, icon, title, main, sub) => `<div class="hl ${st}"><i class="fa-solid ${icon}"></i><div><b>${title}</b><div>${main}</div>${sub ? `<small class="muted-s">${sub}</small>` : ''}</div><span class="hl-dot" title="${st === 'ok' ? 'Tốt' : st === 'warn' ? 'Cần chú ý' : 'Có vấn đề'}"></span></div>`;
+      const d = h.backups.daily, dAge = d && d.at ? (h.now - d.at) / 3600000 : null;
+      const pct = x => x ? Math.round(x.free / x.total * 100) : null, dk = h.disk, bk = h.backups.disk;
+      const diskSt = x => !x ? 'warn' : x.free < 2 * 1073741824 || pct(x) < 5 ? 'bad' : pct(x) < 15 || x.free < 8 * 1073741824 ? 'warn' : 'ok';
+      const rows = [
+        h.backups.dir ? row(dAge == null ? 'bad' : dAge < 30 ? 'ok' : dAge < 54 ? 'warn' : 'bad', 'fa-database', 'Sao lưu CSDL tự động', d ? `Bản gần nhất: ${e(Fmt.time(d.at))} (${ago(d.at)})` : 'Chưa có bản nào', `${d ? d.count : 0} bản hằng ngày (giữ 14) • bản trước mỗi lần deploy: ${h.backups.predeploy ? ago(h.backups.predeploy.at) : 'chưa có'} • thư mục sao lưu ${GB(h.backups.size)}`)
+          : row('warn', 'fa-database', 'Sao lưu CSDL tự động', 'Không áp dụng cho máy chủ thử / chưa có thư mục Backups/DB-backups', ''),
+        row(diskSt(dk), 'fa-hard-drive', 'Ổ đĩa chứa dữ liệu', dk ? `Còn trống ${GB(dk.free)} / ${GB(dk.total)} (${pct(dk)}%)` : 'Không đọc được', ''),
+        bk ? row(diskSt(bk), 'fa-box-archive', 'Ổ đĩa chứa bản sao lưu', `Còn trống ${GB(bk.free)} / ${GB(bk.total)} (${pct(bk)}%)`, '') : '',
+        row('ok', 'fa-table', 'Dung lượng CSDL', `Dữ liệu ${size(h.dbs.data)} • Tài khoản ${size(h.dbs.accounts)} • Chi tiêu ${size(h.dbs.finance)}`, `File đính kèm: ${h.attachments.count} file, ${size(h.attachments.size)}`),
+        row(h.syncedAt ? ((Date.now() - Date.parse(h.syncedAt)) / 3600000 < 3 ? 'ok' : 'warn') : 'warn', 'fa-arrows-rotate', 'Đồng bộ Google Sheet', h.syncedAt ? `Lần gần nhất ${e(Fmt.time(Date.parse(h.syncedAt)))} (${ago(Date.parse(h.syncedAt))})` : 'Chưa đồng bộ lần nào', `Nhắc việc hằng ngày: ${h.digest.last ? ago(h.digest.last.at) : 'chưa gửi'} • nhắc bảo hành thiết bị: ${h.assetAlertDate || 'chưa chạy'}`),
+        row(h.uptime < 600 ? 'warn' : 'ok', 'fa-server', 'Tiến trình máy chủ', `Đã chạy ${Math.floor(h.uptime / 86400)} ngày ${Math.floor(h.uptime % 86400 / 3600)} giờ ${Math.floor(h.uptime % 3600 / 60)} phút`, `Bộ nhớ ${size(h.rss)} • Node ${e(h.node)} • nhật ký ${size(h.logSize)}`)];
+      const er = h.errors.length ? `<details class="hl-err"><summary><i class="fa-solid fa-triangle-exclamation"></i> ${h.errors.length} dòng lỗi / cảnh báo gần đây trong nhật ký</summary><pre>${e(h.errors.join('\n'))}</pre></details>`
+        : '<div class="hl ok"><i class="fa-solid fa-circle-check"></i><div><b>Nhật ký máy chủ</b><div>Không có dòng lỗi nào gần đây</div></div><span class="hl-dot"></span></div>';
+      box.innerHTML = rows.join('') + er;
+    } catch (err) { box.innerHTML = `<div class="muted-s">${e(err.message)}</div>`; }
+  }
+  if ($('sysHealthBtn')) $('sysHealthBtn').addEventListener('click', loadHealth);
+
   async function loadSystem() {
+    loadHealth();
     const s = await api.req('GET', '/api/admin/system'), c = s.counts, cf = s.config;
     $('sysStats').innerHTML = [['Tài khoản hoạt động', `${c.activeUsers}/${c.users}`], ['Quản trị viên', c.admins], ['Đã cấp admin_key', c.withKey], ['Phiên đang mở', c.sessions],
       ['Chứng thư số', c.cts], ['Nhiệm vụ', c.tasks]].map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${e(v)}</div></div>`).join('');

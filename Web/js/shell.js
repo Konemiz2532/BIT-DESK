@@ -19,6 +19,8 @@
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
+        <a href="calendar.html" class="sidebar-link"><i class="fa-solid fa-calendar-week"></i> Lịch công tác</a>
+        <a href="reports.html" class="sidebar-link"><i class="fa-solid fa-chart-column"></i> Báo cáo</a>
         <a href="ca.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
         <a href="certs.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
         <a href="minutes.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
@@ -40,11 +42,12 @@
   <div class="app-main-wrap">
     <div class="topbar">
       <header class="app-header">
+        <div class="title">__TITLE__</div>
         <div class="header-left">
           <span class="updated">Ngày cập nhật: <span id="updatedAt">--/--/----</span></span>
           <button id="btnRefresh" title="Làm mới" aria-label="Làm mới dữ liệu"><img class="bit-rf" src="asset/logo-bit.svg" alt="" width="22" height="22"></button>
         </div>
-        <div class="title">__TITLE__</div>
+        <button type="button" id="btnSearch" class="gs-bar" title="Tìm kiếm (Ctrl+K)" aria-label="Tìm kiếm toàn cục"><i class="fa-solid fa-magnifying-glass"></i><span>Tìm nhiệm vụ, họp, phiếu, gói thầu, tài sản…</span><kbd>Ctrl K</kbd></button>
         <div class="header-right">
           <button type="button" id="btnChat" class="hdr-icon" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
@@ -62,5 +65,5 @@
   const here = '<a href="' + page + '" class="sidebar-link"';
   let out = TPL.replace('__TITLE__', esc(document.body.dataset.title || '')).replace(here, here.slice(0, -1) + ' active"');
   if (page === 'messages.html') out = out.replace('id="btnChat" class="hdr-icon"', 'id="btnChat" class="hdr-icon active"');   // trang Tin nhắn: nút Tin nhắn sáng
-  document.write(out);
+  document.write(out + '<script src="js/gsearch.js"></script>');
 })();

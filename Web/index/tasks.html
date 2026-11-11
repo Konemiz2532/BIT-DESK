@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="css/skin.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="tasks" data-title="NHIỆM VỤ – DANH SÁCH NHIỆM VỤ">
+<body data-page="tasks" data-title="NHIỆM VỤ">
 
   <script src="js/shell.js"></script>
     <main>
@@ -36,6 +36,7 @@
             <option>Mở</option><option>Hoàn thành</option><option>Trễ</option><option>Lên lịch</option><option>Thường xuyên</option>
           </select>
           <button type="button" id="taskTrashBtn" class="btn ghost" hidden><i class="fa-solid fa-trash-can-arrow-up"></i> Thùng rác</button>
+          <button type="button" id="taskTpl" class="btn ghost"><i class="fa-solid fa-clone"></i> Mẫu &amp; lặp lại</button>
           <button type="button" id="taskAdd" class="btn" hidden><i class="fa-solid fa-plus"></i> Thêm nhiệm vụ</button>
         </div>
         <p class="note" id="taskNote"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ghi chú, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
@@ -56,6 +57,7 @@
   <script src="js/api.js"></script>
   <script src="js/minutes.js"></script>
   <script src="js/tasktracker.js"></script>
+  <script src="js/tasktpl.js"></script>
   <script src="js/cts.js"></script>
   <script src="js/catalog.js"></script>
   <script src="js/import.js"></script>

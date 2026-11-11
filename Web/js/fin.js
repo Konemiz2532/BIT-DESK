@@ -770,7 +770,8 @@
   // ===== Khởi động =====
   const d0 = new Date(); $('fxDate').textContent = `${WD[d0.getDay()]}, ${two(d0.getDate())} tháng ${d0.getMonth() + 1}, ${d0.getFullYear()}`;
   const meP = req('GET', '/api/auth/me').then(r => {
-    const u = r.user || {}; $('fxName').textContent = u.fullName || u.username || ''; $('fxAv').textContent = (u.fullName || u.username || '?').trim().split(/\s+/).pop().charAt(0).toUpperCase();
+    const u = r.user || {}; if (u.qlts && !u.finOnly) { $('fxToAssets').hidden = false; $('fxGactAssets').hidden = false; }   // Lần 203: có quyền Quản lý tài sản → nút về QLTS dưới nút về QLCV
+    $('fxName').textContent = u.fullName || u.username || ''; $('fxAv').textContent = (u.fullName || u.username || '?').trim().split(/\s+/).pop().charAt(0).toUpperCase();
     // Lần 135: tài khoản CHỈ dùng QLCT không có Quản lý công việc → bỏ các nút "Về Quản lý công việc", thay bằng Đăng xuất (đổi mật khẩu nằm ở Cài đặt)
     if (u.finOnly) {
       S.finOnly = true;

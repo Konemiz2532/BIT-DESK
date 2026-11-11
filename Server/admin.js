@@ -661,6 +661,26 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   // ===== Từ đây: Hệ thống, đồng bộ, sao lưu — chỉ root =====
   if (!root) return ok(403, ROOT_ONLY);
 
+  // ===== Sức khỏe hệ thống (Lần 203): sao lưu gần nhất, ổ đĩa, dung lượng CSDL, lỗi gần đây, tiến trình — chỉ đọc =====
+  if (p === '/api/admin/health' && m === 'GET') {
+    const now = Date.now(), disk = dir => { try { const s = fs.statfsSync(dir); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; } };
+    const bdir = path.resolve(__dirname, '..', '..', 'Backups', 'DB-backups'), hasB = fs.existsSync(bdir) && path.resolve(cfg.DATA_DIR) === path.resolve(__dirname, '..', 'Data');
+    const stampMs = n => { const x = /-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(n); return x ? new Date(+x[1], +x[2] - 1, +x[3], +x[4], +x[5], +x[6]).getTime() : null; };
+    const latest = pre => { if (!hasB) return null; const l = fs.readdirSync(bdir).filter(n => n.startsWith(pre + '-')).sort(); const n = l[l.length - 1]; return n ? { name: n, at: stampMs(n), count: l.length } : null; };
+    const dirSize = d => { let t = 0; try { for (const f of fs.readdirSync(d)) { const q = path.join(d, f), s = fs.statSync(q); t += s.isDirectory() ? dirSize(q) : s.size; } } catch { /* bỏ qua */ } return t; };
+    let errors = [], logSize = 0; const lf = path.join(cfg.DATA_DIR, 'logs', 'server.log');
+    try {
+      const st = fs.statSync(lf); logSize = st.size; const fd = fs.openSync(lf, 'r'), len = Math.min(st.size, 600000), buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, st.size - len); fs.closeSync(fd);
+      errors = buf.toString('utf8').split(/\r?\n/).filter(l => /Lỗi|lỗi|Error|không đồng bộ|không gửi|crash|uncaught/i.test(l)).slice(-12).map(l => l.slice(0, 300));
+    } catch { /* chưa có nhật ký */ }
+    const m0 = process.memoryUsage(), meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));
+    return ok(200, {
+      now, backups: { dir: hasB ? bdir : null, daily: latest('daily'), predeploy: latest('predeploy'), size: hasB ? dirSize(bdir) : 0, disk: hasB ? disk(bdir) : null },
+      disk: disk(cfg.DATA_DIR), dbs: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB), finance: fileSize(path.join(cfg.DATA_DIR, 'finance.db')) },
+      attachments: attachments.stats(), errors, logSize, rss: m0.rss, uptime: Math.round(process.uptime()), node: process.version,
+      syncedAt: meta.tasks_synced_at || null, digest: reminders.status(), assetAlertDate: meta.assets_alert_date || null
+    });
+  }
   // ===== Hệ thống =====
   if (p === '/api/admin/system' && m === 'GET') {
     const c = (d, sql) => d.prepare(sql).get().c, meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));

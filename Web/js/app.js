@@ -112,9 +112,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Điện thoại: đổi chỗ avatar (thanh tiêu đề) với nút Kích hoạt SIMPKI (thanh logo); về máy tính thì trả lại chỗ cũ
   const acc = document.querySelector('.app-header .header-right'), sim = document.querySelector('.sidebar-bottom a.sidebar-cta');
   if (acc && sim) {
-    const accHome = new Comment('avatar'), simHome = new Comment('simpki'), mq = matchMedia('(max-width: 860px)');
-    acc.after(accHome); sim.after(simHome);
-    const place = () => { if (mq.matches) { simHome.before(acc); accHome.before(sim); } else { accHome.before(acc); simHome.before(sim); } };
+    const accHome = new Comment('avatar'), simHome = new Comment('simpki'), gsHome = new Comment('search'), mq = matchMedia('(max-width: 860px)'), gs = document.getElementById('btnSearch');
+    acc.after(accHome); sim.after(simHome); if (gs) gs.after(gsHome);
+    // Lần 208: thanh tìm toàn cục ở giữa thanh trên (máy tính); điện thoại thành nút kính lúp cạnh avatar trên thanh logo
+    const place = () => { if (mq.matches) { simHome.before(acc); accHome.before(sim); if (gs) { acc.before(gs); gs.classList.add('hdr-icon'); } } else { accHome.before(acc); simHome.before(sim); if (gs) { gsHome.before(gs); gs.classList.remove('hdr-icon'); } } };
     place(); mq.addEventListener('change', place);
   }
 

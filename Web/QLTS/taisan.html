@@ -25,6 +25,7 @@
       <div class="fx-side-foot">
         <a class="fx-back as-simpki" id="asSimpki" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener" hidden><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
         <a class="fx-back" href="index.html"><i class="fa-solid fa-arrow-left"></i> Về Quản lý công việc</a>
+        <a class="fx-back" id="asToFin" href="chitieu.html" hidden><i class="fa-solid fa-sack-dollar"></i> Về Quản lý chi tiêu</a>
         <div class="fx-me"><span class="av" id="fxAv">?</span><div><b id="fxName">…</b><small id="fxSub"></small></div></div>
       </div>
     </aside>
@@ -39,7 +40,9 @@
           <button type="button" id="btnNotice" class="hdr-icon as-ic" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
           <div id="noticeMenu" class="notice-menu" hidden></div>
           <span id="asThemeHost"></span>
-          <a class="as-av" id="asAv" href="profile.html" title="Trang cá nhân" aria-label="Trang cá nhân">?</a>
+          <!-- Ảnh đại diện + menu tài khoản: CÙNG mã với QLCV (account.js Account.init) -->
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden><div class="muted">Đang tải thông tin tài khoản…</div></div>
         </div>
       </header>
       <div class="fx-body" id="fxView"><div class="fx-loading">Đang tải…</div></div>

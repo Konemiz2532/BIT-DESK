@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="css/skin.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body data-page="admin" data-title="QUẢN TRỊ HỆ THỐNG">
+<body data-page="admin" data-title="QUẢN TRỊ">
 
   <script src="js/shell.js"></script>
     <main>
@@ -162,6 +162,7 @@
         </div>
 
         <div class="tab-pane" data-pane="system" hidden>
+          <div class="panel" id="sysHealthBox"><h2><i class="fa-solid fa-heart-pulse"></i> Sức khỏe hệ thống <button type="button" class="btn ghost small" id="sysHealthBtn" style="margin-left:auto"><i class="fa-solid fa-rotate"></i> Kiểm tra lại</button></h2><div id="sysHealth" class="health-grid"><div class="muted-s">Đang kiểm tra…</div></div></div>
           <div class="stat-grid" id="sysStats"></div>
           <div class="panel-grid sys-grid">
             <div class="panel"><h2><i class="fa-solid fa-gears"></i> Cấu hình đang chạy</h2><dl class="kv" id="sysConfig"></dl>

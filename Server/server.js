@@ -4,7 +4,7 @@ const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, FIELDS, tx, setMeta } = require('./db');
 const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
-const assets = require('./assets');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
+const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
 const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -167,12 +167,13 @@ function taskStatus(t, now = new Date()) {
 }
 /** Dòng nhiệm vụ gửi cho web (danh sách đầy đủ). Chỉ sửa được nhiệm vụ sheet của mình (admin: tất cả) */
 function taskRows(u, list) {
+  const ck = new Map(db.prepare('SELECT task_id, COUNT(*) AS t, SUM(done) AS d FROM task_checklist GROUP BY task_id').all().map(r => [r.task_id, r]));   // Lần 207: số việc con
   const me = ownerOf(u), admin = isAdmin(u), names = userNames(), files = attachments.listFor('task', list.filter(t => t.source === 'web').map(t => t.id));
   return list.map(t => {
     if (t.source === 'web') return webRow(u, t, names, files);
     const own = sheet.nameKey(t.owner) === me;
     return { ...t, mine: own, editable: (admin || own) && !tier.restricted(u), deletable: false };
-  });
+  }).map(r => { const c = ck.get(r.id); return c ? { ...r, ck_total: c.t, ck_done: c.d } : r; });
 }
 /** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
 const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: !tier.restricted(u), deletable: !tier.restricted(u) && webDeletable(u, t),
@@ -607,6 +608,7 @@ http.createServer(async (req, res) => {
   if (auth.isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000'); // đã chạy HTTPS thì trình duyệt luôn dùng HTTPS (1 năm)
   debugHeaders(req, p);
   try {
+    if (p.startsWith('/cal/')) return calendar.serveIcs(req, res, p);   // Lần 204: địa chỉ đăng ký iCal riêng (mã bí mật, không cần cookie)
     if (!p.startsWith('/api/')) return serveStatic(req, res, p);
     if (await auth.handle(req, res, p, readBody, send)) return;   // /api/auth/*: đăng nhập, đăng xuất, tài khoản, đổi mật khẩu
     if (!auth.csrfOk(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });
@@ -651,7 +653,14 @@ http.createServer(async (req, res) => {
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await finance.handle(req, res, p, user, { readBody, send })) return;
-    if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;   // /api/assets/*: Quản lý tài sản (Lần 195; chỉ khi cfg.QLTS)   // /api/fin/*: Quản lý chi tiêu cá nhân (chỉ dữ liệu của chính người đăng nhập)
+    if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;
+    if (await calendar.handle(req, res, p, user, { send, visibleTasks })) return;
+    if (await gsearch.handle(req, res, p, user, { send, visibleTasks })) return;
+    if (/^\/api\/(tasks\/\d+\/checklist|task-templates)/.test(p) && await taskx.handle(req, res, p, user, { send, readBody, authed: () => auth.canWrite(user), visibleTasks, getTask, nextWebStt, isAdmin, ownerOf })) return;   // Lần 207: checklist con + mẫu / lặp lại   // Lần 206: tìm kiếm toàn cục
+    if (p.startsWith('/api/reports')) {   // Lần 205: báo cáo tuần / tháng (thống kê thuần, xuất Excel / Word)
+      const sc = taskScope(user), dm = new Map(sc.people.map(x => [x.key, x.departmentName])), deps = new Map(auth.deptTree().map(d => [d.id, d.label]));
+      if (await reports.handle(req, res, p, user, { send, visibleTasks, taskStatus, deptOf: t => (t.source === 'web' ? deps.get(t.department_id) : dm.get(sheet.nameKey(t.owner))) || '' })) return;
+    }   // /api/calendar/*: Lịch công tác hợp nhất (Lần 204)   // /api/assets/*: Quản lý tài sản (Lần 195; chỉ khi cfg.QLTS)   // /api/fin/*: Quản lý chi tiêu cá nhân (chỉ dữ liệu của chính người đăng nhập)
     if (await push.handle(req, res, p, user, { readBody, send })) return;   // /api/push/*: thông báo đẩy (Cài đặt → Cài đặt thông báo)
     if (await chat.handle(req, res, p, user, { readBody, send, readRaw, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
     await api(req, res, p);
@@ -683,6 +692,7 @@ setInterval(() => {
   proposalTick(); setInterval(proposalTick, 30 * 60000);
   startDbBackup(); // đặt TRƯỚC lần đồng bộ Google Sheet (đồng bộ chậm / treo vì mất mạng không được cản sao lưu)
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
+  taskx.startRecurring({ nextWebStt }, log);   // Lần 207: nhiệm vụ lặp lại từ mẫu
   assets.startAlerts(log);   // Lần 201: nhắc bảo hành thiết bị sắp hết (QLTS)
   reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);

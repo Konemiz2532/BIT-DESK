@@ -13,7 +13,7 @@ const Mobile = {
   qlvb() { return document.querySelector('.app-sidebar nav a[href*="qlvb"]'); },
   LABEL: { 'index.html': 'Tổng quan', 'tasks.html': 'Nhiệm vụ', 'proposals.html': 'Phiếu', 'meetings.html': 'Lịch họp', 'certs.html': 'Chứng thư',
     'soon.html': 'Tới hạn', 'ca.html': 'Thống kê CTS', 'minutes.html': 'Biên bản', 'packages.html': 'Gói thầu', 'fields.html': 'Danh mục nhiệm vụ',
-    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản' },
+    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reports.html': 'Báo cáo' },
   LABEL_QLVB: 'Văn bản',                                            // nhãn ngắn của Quản lý văn bản trên thanh dưới
   /** Mục menu trái (đã ẩn / hiện theo quyền bằng CSS data-duty) */
   link(href) { return document.querySelector(`.app-sidebar nav a[href="${href}"]`); },
@@ -159,7 +159,7 @@ const Mobile = {
    *  chạm ra ngoài / chọn mục / Esc → thu lại. can: được thêm nhiệm vụ trên web (null = trang Nhiệm vụ: xét nút #taskAdd lúc bấm). Không có ở trang Tin nhắn */
   fab(can) {
     if (document.querySelector('.m-fab-wrap') || this.page === 'messages.html') return;
-    const wrap = document.createElement('div'); wrap.className = 'm-fab-wrap m-only';
+    const wrap = document.createElement('div'); wrap.className = 'm-fab-wrap m-only d-fab';   // d-fab: máy tính cũng hiện (Lần 208)
     wrap.innerHTML = `<div class="m-fab-scrim"></div><div class="m-fab-menu">
         <a class="m-fab-act task" href="tasks.html?add=1"><i class="fa-solid fa-clipboard-check"></i><span>Thêm nhiệm vụ</span></a>
         <a class="m-fab-act msg" href="messages.html?new=1"><i class="fa-solid fa-pen-to-square"></i><span>Nhắn tin cho…</span></a></div>

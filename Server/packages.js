@@ -159,4 +159,6 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, pkgOk };
+/** Gói thầu người u xem được (lịch hợp nhất dùng) */
+const visible = (u, db) => db.prepare(`SELECT * FROM packages WHERE 1 = 1${org.only(u)} ORDER BY id DESC`).all().filter(x => canView(u, x));
+module.exports = { handle, pkgOk, visible };

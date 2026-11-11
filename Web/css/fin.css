@@ -601,3 +601,6 @@ main:focus { outline: none; }
   .fx-brow > .fx-combo { grid-column: 1 / -1; }
   .fx-brow > .fx-bq { grid-column: 1; } .fx-brow .fx-amt, .fx-bill.one .fx-brow .fx-amt { grid-column: 2; } .fx-brow .fx-ibtn { grid-column: 3; }
 }
+
+/* Lần 203: nút "Về Quản lý tài sản" (menu bánh răng điện thoại) — màu cam BIT của QLTS */
+@media (max-width: 860px) { .fx-gact.qlts { background: var(--b-b45309); } .fx-gact.qlts i { color: var(--t-b45309); } .fx-gearwrap.open .fx-gact.qlts { transition-delay: .05s; } .fx-gearwrap.open .fx-gact.set { transition-delay: .1s; } }

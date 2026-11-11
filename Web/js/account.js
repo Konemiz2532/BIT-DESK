@@ -173,11 +173,7 @@ const Account = {
     if (document.getElementById('taskAdd')) return fab(null);   // trang Nhiệm vụ: có nút Thêm riêng, quyền thêm xét lúc bấm nút cộng (nút Thêm đang hiện hay ẩn)
     (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
       const can = !!(m && m.canCreate);
-      if (can && u.role !== 'root') { // quản trị viên phòng là cán bộ: vẫn có nút Thêm nhiệm vụ
-        const a = document.createElement('a');
-        a.id = 'btnAddTask'; a.className = 'hdr-add'; a.href = 'tasks.html?add=1'; a.innerHTML = '<i class="fa-solid fa-plus"></i> Thêm nhiệm vụ';
-        host.append(a);
-      }
+      // Lần 208: nút "Thêm nhiệm vụ" ở thanh trên bỏ — thay bằng nút tròn dấu cộng góc dưới (cả máy tính, như điện thoại)
       fab(can);
     }).catch(() => { this.addTaskAsked = false; fab(false); });
   },

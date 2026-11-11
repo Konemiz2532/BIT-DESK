@@ -276,4 +276,6 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, tick, ST, FORMS };
+/** Phiếu người u xem được (tìm kiếm toàn cục dùng) */
+const visibleList = u => db.prepare(`SELECT * FROM proposals WHERE 1 = 1${org.only(u)} ORDER BY id DESC`).all().filter(x => visible(u, x));
+module.exports = { handle, tick, ST, FORMS, visibleList };

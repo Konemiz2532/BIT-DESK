@@ -260,6 +260,23 @@ class TaskTracker {
 
   /** Sửa Ưu tiên / Lĩnh vực / Reject trực tiếp trong bảng, đổi là lưu ngay */
   /** Hộp thoại chi tiết nhiệm vụ (chỉ xem): chia nhóm tiến độ / thời gian / căn cứ – kết quả, không kẻ bảng */
+  /** Việc con (checklist) trong hộp chi tiết nhiệm vụ — Lần 207. Tick / thêm / xóa lưu ngay; chỉ người sửa được nhiệm vụ mới thao tác */
+  async loadChecklist(t, d) {
+    const host = d.querySelector('[data-ck]'); if (!host || CONFIG.DEMO) return;
+    const e = Utils.esc, can = !!t.editable, api = this.api;
+    let items = []; try { items = await api.req('GET', `/api/tasks/${t.id}/checklist`); } catch { return; }
+    if (!items.length && !can) return;
+    const draw = () => {
+      const done = items.filter(x => x.done).length;
+      host.innerHTML = `<div class="ck-head"><b><i class="fa-solid fa-list-check"></i> Việc con</b>${items.length ? `<span class="ck-count">${done}/${items.length}</span><span class="ck-bar"><i style="width:${Math.round(done / items.length * 100)}%"></i></span>` : ''}</div>
+        <ul class="ck-list">${items.map(x => `<li data-id="${x.id}"><label><input type="checkbox"${x.done ? ' checked' : ''}${can ? '' : ' disabled'}><span class="${x.done ? 'done' : ''}">${e(x.text)}</span></label>${can ? '<button type="button" class="ck-del" aria-label="Xóa việc con"><i class="fa-solid fa-xmark"></i></button>' : ''}</li>`).join('') || '<li class="td-muted">Chưa có việc con.</li>'}</ul>
+        ${can ? '<form class="ck-add"><input type="text" maxlength="200" placeholder="Thêm việc con rồi Enter…" aria-label="Thêm việc con"><button class="btn small">Thêm</button></form>' : ''}`;
+      host.querySelectorAll('li[data-id] input').forEach(cb => { cb.onchange = async () => { const x = items.find(i => i.id === +cb.closest('li').dataset.id); try { await api.req('PATCH', `/api/tasks/${t.id}/checklist/${x.id}`, { done: cb.checked }); x.done = cb.checked; draw(); } catch (er) { Utils.toast(er.message, 'err'); cb.checked = !cb.checked; } }; });
+      host.querySelectorAll('.ck-del').forEach(b => { b.onclick = async () => { const id = +b.closest('li').dataset.id; try { await api.req('DELETE', `/api/tasks/${t.id}/checklist/${id}`); items = items.filter(i => i.id !== id); draw(); } catch (er) { Utils.toast(er.message, 'err'); } }; });
+      const f = host.querySelector('.ck-add'); if (f) f.onsubmit = async ev => { ev.preventDefault(); const i = f.querySelector('input'), v = i.value.trim(); if (!v) return; try { items.push(await api.req('POST', `/api/tasks/${t.id}/checklist`, { text: v })); draw(); host.querySelector('.ck-add input').focus(); } catch (er) { Utils.toast(er.message, 'err'); } };
+    };
+    draw();
+  }
   openDetail(t) {
     const d = document.getElementById('taskDialog'), e = Utils.esc, fd = x => Utils.formatDate(x) || '—';
     const f = CONFIG.FIELDS.find(x => x[0] === t.field), num = Utils.PRIORITY_NUM[t.priority];
@@ -310,11 +327,13 @@ class TaskTracker {
           <span class="k"><i class="fa-regular fa-note-sticky"></i>Ghi chú</span>
           <span class="v">${t.note ? e(t.note) : this.files(t, 'note') ? '' : '<span class="td-muted">Chưa có ghi chú</span>'}${this.fileLinks(t, 'note')}</span>
         </div>
+        <div class="td-ck" data-ck></div>
       </div>
       <div class="dlg-foot">${t.source === 'web' && t.deletable ? '<button type="button" class="btn ghost danger-text" data-del><i class="fa-solid fa-trash"></i> Xóa</button>' : ''}
         ${t.source === 'web' && t.editable ? '<button type="button" class="btn ghost" data-edit><i class="fa-solid fa-pen"></i> Sửa</button>' : ''}
         <button type="button" class="b-primary" data-close>Đóng</button></div>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+    this.loadChecklist(t, d);
     const ed = d.querySelector('[data-edit]'), del = d.querySelector('[data-del]');
     if (ed) ed.onclick = () => this.openForm(t);
     if (del) del.onclick = () => this.remove(t);

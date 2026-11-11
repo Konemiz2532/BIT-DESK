@@ -494,4 +494,6 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   return no(404, 'Không có API này');
 }
 
-module.exports = { ON, startAlerts, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };
+/** Thiết bị hết bảo hành trong [from, to] mà người u quản lý (lịch hợp nhất) */
+const warrantyBetween = (u, from, to) => { if (!ON) return []; const a = access(u); if (!a.device) return []; return db.prepare(`SELECT a.id, a.code, a.name, d.warranty_until FROM assets a JOIN asset_device d ON d.asset_id = a.id WHERE a.group_key = 'device' AND a.status <> '${DISPOSED}' AND d.warranty_until BETWEEN ? AND ?${org.only(u, 'a.org_id')}${scopeSql(a, 'device')}`).all(from, to); };
+module.exports = { ON, startAlerts, warrantyBetween, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };
