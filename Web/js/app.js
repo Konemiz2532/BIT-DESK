@@ -67,6 +67,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('btnRefresh').addEventListener('click', async () => {
     if (refreshing) return; refreshing = true;
     const upd = document.querySelector('.app-header .updated'), wait = document.createElement('span'), done = Utils.busy($('btnRefresh'));
+    // Lần 185: đang làm mới → biểu tượng "Trạng thái tải" của BIT (vòng tròn kem, tia sáng cam) có hiệu ứng, thay biểu tượng xoay mặc định; done() trả lại biểu tượng cũ
+    $('btnRefresh').innerHTML = '<svg class="bit-ld" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#F0EEE6" stroke="#D97757" stroke-opacity=".28" stroke-width="2"/><circle class="bit-ld-ring" cx="28" cy="28" r="26" fill="none" stroke="#D97757" stroke-width="3" stroke-linecap="round" stroke-dasharray="46 118"/><path class="bit-ld-star" d="M28 14 L31 22 L39 25 L31 28 L28 36 L25 28 L17 25 L25 22 Z" fill="#D97757"/></svg>';
     wait.className = 'updated upd-busy'; wait.textContent = 'Đang cập nhật…';
     if (upd) { upd.hidden = true; upd.after(wait); }
     let msg = 'Đã cập nhật dữ liệu', err = null;

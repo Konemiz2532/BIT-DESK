@@ -592,3 +592,12 @@ main:focus { outline: none; }
 /* Thống kê theo nơi mua (Lần 129): dòng "Chưa ghi nơi mua" mờ hơn các nơi có tên */
 .fx-rank-none em { color: var(--mute); font-weight: 600; } .fx-rank-none > b { background: none; }
 
+
+/* Lần 188: hóa đơn — mỗi sản phẩm có ô số lượng (− / số / +) giữa tên và đơn giá */
+.fx-bq { height: 46px; } .fx-bq input { width: 100%; min-width: 0; font-size: 15px; } .fx-bq .fx-step { width: 30px; flex-shrink: 0; }
+.fx-brow { grid-template-columns: minmax(0, 1fr) 112px 150px 36px; } .fx-bill.one .fx-brow { grid-template-columns: minmax(0, 1fr) 112px 150px; }
+@media (max-width: 860px) {   /* điện thoại: hàng tên cả chiều ngang; hàng dưới = số lượng + đơn giá + nút xóa */
+  .fx-brow, .fx-bill.one .fx-brow { grid-template-columns: 112px minmax(0, 1fr) auto; gap: 8px; }
+  .fx-brow > .fx-combo { grid-column: 1 / -1; }
+  .fx-brow > .fx-bq { grid-column: 1; } .fx-brow .fx-amt, .fx-bill.one .fx-brow .fx-amt { grid-column: 2; } .fx-brow .fx-ibtn { grid-column: 3; }
+}

@@ -420,15 +420,15 @@
     m.addEventListener('mousedown', ev => { ev.preventDefault(); const b = ev.target.closest('button[data-i]'); if (b) pick(+b.dataset.i); }); // mousedown: chọn trước khi ô nhập mất focus
   }
   // ===== Hóa đơn (Lần 107): nơi mua / mục chi / ngày giờ / tài khoản nhập một lần, nhiều sản phẩm (tên + đơn giá) → server tách thành từng khoản chi =====
-  const billRow = () => `<div class="fx-brow"><div class="fx-combo"><input class="fx-in" name="iname" maxlength="200" autocomplete="off" placeholder="Tên sản phẩm" aria-label="Tên sản phẩm" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div><div class="fx-amt"><input name="iprice" inputmode="numeric" autocomplete="off" placeholder="Đơn giá" aria-label="Đơn giá"><span>₫</span></div><button type="button" class="fx-ibtn" data-act="del-item" aria-label="Bỏ sản phẩm"><i class="fa-solid fa-xmark"></i></button></div>`;
+  const billRow = () => `<div class="fx-brow"><div class="fx-combo"><input class="fx-in" name="iname" maxlength="200" autocomplete="off" placeholder="Tên sản phẩm" aria-label="Tên sản phẩm" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div><div class="fx-qbox fx-bq"><button type="button" class="fx-step" data-step="-1" aria-label="Giảm số lượng"><i class="fa-solid fa-minus"></i></button><input name="iqty" inputmode="decimal" autocomplete="off" value="1" aria-label="Số lượng"><button type="button" class="fx-step" data-step="1" aria-label="Tăng số lượng"><i class="fa-solid fa-plus"></i></button></div><div class="fx-amt"><input name="iprice" inputmode="numeric" autocomplete="off" placeholder="Đơn giá" aria-label="Đơn giá"><span>₫</span></div><button type="button" class="fx-ibtn" data-act="del-item" aria-label="Bỏ sản phẩm"><i class="fa-solid fa-xmark"></i></button></div>`;
   const billBody = acc => `<label class="fx-lbl">Chi từ tài khoản</label>${accPick('account_id', acc)}<label class="fx-lbl">Mục chi tiêu</label><div class="fx-chips" data-pick="category_id">${catChips(acc, 0)}</div>
     <label class="fx-lbl">Nơi mua (tùy chọn)</label><div class="fx-combo"><input class="fx-in" name="place" maxlength="100" autocomplete="off" placeholder="Ví dụ: Nhà thuốc Long Châu" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div>
     ${dateTime(today(), nowHM())}<label class="fx-lbl">Sản phẩm trong hóa đơn</label><div class="fx-bill" data-bill>${billRow()}</div>
     <button type="button" class="fx-btn fx-addi" data-act="add-item"><i class="fa-solid fa-plus"></i> Thêm sản phẩm</button>
     <div class="fx-preview fx-btotal" data-total></div><div class="fx-err" data-err></div><div class="fx-form-acts"><button class="fx-btn pri big">Lưu hóa đơn</button></div>`;
   function bindBill(f, done) {
-    const box = f.querySelector('[data-bill]'), items = () => [...box.querySelectorAll('.fx-brow')].map(r => ({ name: r.querySelector('[name="iname"]').value.trim(), amount: digits(r.querySelector('[name="iprice"]').value), row: r }));
-    const total = () => { f.querySelector('[data-err]').textContent = ''; const it = items().filter(x => x.amount), sum = it.reduce((s, x) => s + x.amount, 0); f.querySelector('[data-total]').innerHTML = `<div><span>Tổng hóa đơn${it.length ? ` · ${it.length} sản phẩm` : ''}</span><b>${vnd(sum)}</b></div>`; };
+    const box = f.querySelector('[data-bill]'), items = () => [...box.querySelectorAll('.fx-brow')].map(r => ({ name: r.querySelector('[name="iname"]').value.trim(), amount: digits(r.querySelector('[name="iprice"]').value), qty: parseQty(r.querySelector('[name="iqty"]').value), row: r }));
+    const total = () => { f.querySelector('[data-err]').textContent = ''; const it = items().filter(x => x.amount), sum = it.reduce((s, x) => s + Math.round(x.amount * (x.qty || 0)), 0); f.querySelector('[data-total]').innerHTML = `<div><span>Tổng hóa đơn${it.length ? ` · ${it.length} sản phẩm` : ''}</span><b>${vnd(sum)}</b></div>`; };
     const sync = () => box.classList.toggle('one', box.children.length === 1); // còn một món thì ẩn nút bỏ
     // Lần 128: mỗi dòng sản phẩm — gợi ý tên từ các khoản chi đã ghi (D.notes) + nút thêm số 0 ở ô đơn giá
     const initRow = r => { comboAttach(r.querySelector('[name="iname"]'), r.querySelector('.fx-combo-m'), () => D.notes || [], 'tag'); zeroHints(r.querySelector('[name="iprice"]'), r); };
@@ -442,6 +442,7 @@
       const a = p.closest('.fx-amt'); a.classList.remove('fx-flash'); void a.offsetWidth; a.classList.add('fx-flash');
     };
     f.addEventListener('click', ev => {
+      const st = ev.target.closest('.fx-brow [data-step]'); if (st) { const qi = st.closest('.fx-brow').querySelector('[name="iqty"]'), q = parseQty(qi.value) || 1; qi.value = qtyTxt(+st.dataset.step > 0 ? Math.floor(q) + 1 : Math.max(1, Math.ceil(q) - 1)); total(); return; }
       const b = ev.target.closest('[data-pick] button'); if (b) {
         const g = b.closest('[data-pick]'); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b && !(x.classList.contains('on') && g.dataset.pick === 'category_id')));
         if (g.dataset.pick === 'account_id') f.querySelector('[data-pick="category_id"]').innerHTML = catChips(+b.dataset.v, 0); return;
@@ -450,7 +451,7 @@
       const del = ev.target.closest('[data-act="del-item"]'); if (del && box.children.length > 1) { del.closest('.fx-brow').remove(); sync(); total(); }
     });
     box.addEventListener('change', ev => { if (ev.target.name === 'iname') fillPrice(ev.target.closest('.fx-brow')); });
-    box.addEventListener('input', ev => { if (ev.target.name === 'iprice') { const n = digits(ev.target.value); ev.target.value = n ? n.toLocaleString('vi-VN') : ''; } total(); });
+    box.addEventListener('input', ev => { if (ev.target.name === 'iqty') ev.target.value = ev.target.value.replace(/[^\d.,]/g, ''); if (ev.target.name === 'iprice') { const n = digits(ev.target.value); ev.target.value = n ? n.toLocaleString('vi-VN') : ''; } total(); });
     box.addEventListener('keydown', ev => { // Enter ở ô đơn giá = sang món kế (món cuối: thêm món mới), khỏi gửi form nhầm
       if (ev.key !== 'Enter') return;
       if (ev.target.name === 'iname') { ev.preventDefault(); ev.target.closest('.fx-brow').querySelector('[name="iprice"]').focus(); return; }
@@ -460,12 +461,12 @@
     f.addEventListener('submit', async ev => {
       ev.preventDefault(); const err = f.querySelector('[data-err]'), btn = f.querySelector('button.pri'); err.textContent = '';
       const its = items().filter(x => x.name || x.amount); // dòng trống hoàn toàn thì bỏ qua
-      const bad = its.findIndex(x => !x.name || !x.amount);
+      const bad = its.findIndex(x => !x.name || !x.amount || !x.qty);
       if (!its.length) { err.textContent = 'Hãy nhập ít nhất một sản phẩm'; box.querySelector('input').focus(); return; }
-      if (bad >= 0) { err.textContent = `Sản phẩm ${bad + 1} chưa đủ ${!its[bad].name ? 'tên' : 'đơn giá'}`; its[bad].row.querySelector(its[bad].name ? '[name="iprice"]' : '[name="iname"]').focus(); return; }
+      if (bad >= 0) { err.textContent = `Sản phẩm ${bad + 1} chưa đủ ${!its[bad].name ? 'tên' : !its[bad].amount ? 'đơn giá' : 'số lượng (phải lớn hơn 0)'}`; its[bad].row.querySelector(!its[bad].name ? '[name="iname"]' : !its[bad].amount ? '[name="iprice"]' : '[name="iqty"]').focus(); return; }
       btn.disabled = true;
       try {
-        const r = await req('POST', '/api/fin/invoice', { account_id: picked(f, 'account_id'), category_id: picked(f, 'category_id'), place: f.elements.place.value.trim(), day: f.elements.day.value, tm: f.elements.tm.value, items: its.map(x => ({ name: x.name, amount: x.amount })) });
+        const r = await req('POST', '/api/fin/invoice', { account_id: picked(f, 'account_id'), category_id: picked(f, 'category_id'), place: f.elements.place.value.trim(), day: f.elements.day.value, tm: f.elements.tm.value, items: its.map(x => ({ name: x.name, amount: Math.round(x.amount * x.qty), quantity: x.qty })) });   // amount = thành tiền của món (đơn giá × số lượng), như khoản chi thường
         S.invOpen.add(r.id); toast(`Đã lưu hóa đơn · ${r.count} khoản chi · ${vnd(r.total)}`); await reload(); done && done();
       } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
     });

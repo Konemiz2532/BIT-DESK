@@ -1825,3 +1825,17 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 .about-hero small { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--t-64748b); }
 .about-list .set-row { cursor: default; } .about-list a.set-row { cursor: pointer; }
 .about-list .set-txt small { font-size: 13px; }
+
+/* ===== Nút làm mới: biểu tượng "Trạng thái tải" của BIT (Lần 185) ===== */
+.bit-ld { width: 24px; height: 24px; display: block; }
+.bit-ld-ring { transform-origin: 28px 28px; animation: bit-ld-spin .9s linear infinite; }
+.bit-ld-star { transform-origin: 28px 25px; animation: bit-ld-pulse 1.1s ease-in-out infinite; }
+@keyframes bit-ld-spin { to { transform: rotate(360deg); } }
+@keyframes bit-ld-pulse { 0%, 100% { transform: scale(.82) rotate(0); } 50% { transform: scale(1.18) rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { .bit-ld-ring, .bit-ld-star { animation: none; } }
+/* Nút làm mới lúc nghỉ = logo BIT (Lần 186); rê chuột nghiêng nhẹ như logo ở thanh bên */
+#btnRefresh .bit-rf { width: 22px; height: 22px; display: block; transition: transform .28s cubic-bezier(.34, 1.56, .64, 1); }
+#btnRefresh:hover:not(.is-busy) .bit-rf { transform: rotate(-12deg) scale(1.1); }
+/* Lần 187: nút làm mới không có nền / bóng bao quanh — chỉ còn logo BIT (và biểu tượng tải) */
+.app-header #btnRefresh { background: none; box-shadow: none; border: 0; padding: 4px; border-radius: 12px; }
+.app-header #btnRefresh:hover:not(:disabled) { background: none; }

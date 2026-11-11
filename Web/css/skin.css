@@ -115,3 +115,25 @@ dialog.td-dlg,dialog.imp-dlg{border-radius:24px}
 .cbox-form textarea{background:var(--sk-zebra);color:var(--sk-ink)}
 /* Lần 178: điện thoại — thanh trên / thanh dưới là nền ĐẶC (không bán trong suốt + không làm mờ nền): bản kính mờ làm nửa trên thanh trên (vùng tai thỏ) bị mờ / lệch màu khi đổi Sáng-Tối trên iPhone (cùng họ lỗi Lần 42) */
 @media (max-width:860px){.app-sidebar{position:sticky;top:0;z-index:40;background:var(--sk-solid);-webkit-backdrop-filter:none;backdrop-filter:none}html.m-app,html.m-app body{background:var(--sk-solid)}}   /* Lần 180: skin đặt .app-sidebar{position:relative;z-index:1} đè sticky/z-index:40 của điện thoại → menu tài khoản / thông báo nằm DƯỚI nội dung (app cài: nội dung nền đặc che hẳn → không mở được); khôi phục sticky + z-index 40; nền vùng đồng hồ của app cài = màu thanh trên */
+
+/* ===== Lần 183: animation chuyển trang (chuyển cảnh giữa các trang của trình duyệt — Chrome / Edge, Safari bản mới; trình duyệt cũ chỉ không có hiệu ứng) =====
+   Thanh bên + thanh trên đứng yên, vạch "đang chọn" trượt từ mục cũ sang mục mới, tiêu đề thanh trên mờ chuyển, vùng nội dung mờ ra + trượt nhẹ lên. */
+@view-transition { navigation: auto; }
+.app-sidebar { view-transition-name: app-sidebar; }
+.topbar { view-transition-name: app-topbar; }
+.app-main-wrap > main { view-transition-name: app-main; }
+.app-sidebar nav a.active { view-transition-name: nav-active; }
+::view-transition-group(root) { animation-duration: .01s; }
+::view-transition-old(app-main) { animation: vt-out .16s ease-in both; }
+::view-transition-new(app-main) { animation: vt-in .3s cubic-bezier(.2, .8, .3, 1) .05s both; }
+::view-transition-group(nav-active) { animation-duration: .38s; animation-timing-function: cubic-bezier(.3, 1.25, .5, 1); }
+::view-transition-group(app-topbar), ::view-transition-group(app-sidebar) { animation-duration: .25s; }
+@keyframes vt-out { to { opacity: 0; transform: translateY(6px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
+/* Lần 184: số trang ở chân bảng không bị dãn ra hai đầu (quy tắc `.pager { justify-content: space-between }` ở cuối layout.css dành cho thanh phân trang khác đè lên bản của chân bảng) */
+.table-foot .pager{justify-content:flex-end;gap:4px}
+.table-foot .pager button{min-width:32px;height:32px;padding:0 8px;border:1px solid var(--sk-line)}
+.table-foot .pager button.active{border-color:var(--sk-acc)}
+@media (max-width:860px){.table-foot .pager{justify-content:center}}

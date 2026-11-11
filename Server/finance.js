@@ -342,7 +342,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (!items.length) return ok(400, { error: 'Hóa đơn cần ít nhất một sản phẩm' });
     if (items.length > MAX_BILL) return ok(400, { error: `Một hóa đơn tối đa ${MAX_BILL} sản phẩm` });
     const rows = items.map((it, i) => { // mỗi món đi qua đúng bộ kiểm tra của một khoản chi thường
-      try { return cleanTx({ kind: 'out', amount: it && it.amount, quantity: 1, note: it && it.name, day: d.day, tm: d.tm, account_id: d.account_id, category_id: d.category_id, place: d.place }, uid); }
+      try { return cleanTx({ kind: 'out', amount: it && it.amount, quantity: it && it.quantity, note: it && it.name, day: d.day, tm: d.tm, account_id: d.account_id, category_id: d.category_id, place: d.place }, uid); }
       catch (e) { throw fail(`Sản phẩm ${i + 1}: ${e.message}`); }
     });
     const now = Date.now(), ins = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, invoice_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), ids = [];
