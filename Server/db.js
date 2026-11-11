@@ -18,14 +18,26 @@ const db = open(file);
 const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 if (cols('tasks').includes('web_owned')) db.exec('ALTER TABLE tasks DROP COLUMN web_owned'); // cột của bản trước, nay không dùng (giữ nguyên dữ liệu đã sửa trên web)
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
-if (!cols('cts').includes('legacy_minutes')) db.exec('ALTER TABLE cts ADD COLUMN legacy_minutes TEXT');
-if (!cols('cts').includes('password')) db.exec("ALTER TABLE cts ADD COLUMN password TEXT NOT NULL DEFAULT ''");
+// Lần 195: đã chuyển sang QLTS (có cts_legacy) → KHÔNG tạo lại bảng cts (nếu tạo lại, seedCTSIfEmpty sẽ nạp lại cts-data.sql thành một bản thứ hai)
+const hasTable = t => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+const qltsMigrated = () => hasTable('cts_legacy');
+if (!qltsMigrated()) {
+  // Chứng thư số: lưu OFFLINE, thêm/sửa/xóa trên web. Mã biên bản KHÔNG lưu: web tự sinh (web/js/minutes.js); legacy_minutes = mã cũ đã phát hành (NULL = tự sinh)
+  db.exec(`CREATE TABLE IF NOT EXISTS cts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '',
+    issuer TEXT NOT NULL DEFAULT '', doc TEXT NOT NULL DEFAULT '', received TEXT NOT NULL DEFAULT '', handover TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '', hstate TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', legacy_minutes TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE INDEX IF NOT EXISTS idx_cts_device ON cts(device); CREATE INDEX IF NOT EXISTS idx_cts_hstate ON cts(hstate); CREATE INDEX IF NOT EXISTS idx_cts_manager ON cts(manager);`);
+  if (!cols('cts').includes('legacy_minutes')) db.exec('ALTER TABLE cts ADD COLUMN legacy_minutes TEXT');
+  if (!cols('cts').includes('password')) db.exec("ALTER TABLE cts ADD COLUMN password TEXT NOT NULL DEFAULT ''");
+}
 if (!cols('fields').includes('duty_id')) db.exec('ALTER TABLE fields ADD COLUMN duty_id INTEGER'); // cách gắn lĩnh vực cũ, giữ lại (nay dùng bảng field_duties)
 if (!cols('fields').includes('is_default')) db.exec('ALTER TABLE fields ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0'); // 1 = danh mục mặc định: lĩnh vực nào cũng có
 
 const FIELDS = ['name', 'device', 'password', 'code', 'issuer', 'doc', 'received', 'handover', 'manager', 'type', 'state', 'hstate', 'note'];
-const insertStmt = db.prepare(`INSERT INTO cts (${FIELDS.join(',')}) VALUES (${FIELDS.map(f => '@' + f).join(',')})`);
-const insertCTS = d => insertStmt.run(Object.fromEntries(FIELDS.map(f => [f, d[f] ?? ''])));
+let insertStmt = null;   // chuẩn bị lúc dùng lần đầu: sau khi chuyển QLTS không còn bảng cts
+const insertCTS = (d, orgId) => (insertStmt ||= db.prepare(`INSERT INTO cts (${FIELDS.join(',')}, org_id) VALUES (${FIELDS.map(f => '@' + f).join(',')}, @org_id)`)).run({ ...Object.fromEntries(FIELDS.map(f => [f, d[f] ?? ''])), org_id: orgId ?? null });
 // Nhiệm vụ theo từng trang tính: thêm cột owner, gán nhiệm vụ cũ (sheet "Task Tracker") cho LEGACY_TASK_OWNER, khóa (stt) → (owner, stt). Không xóa dòng nào.
 if (!cols('tasks').includes('owner')) {
   db.exec('BEGIN');
@@ -49,4 +61,4 @@ db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_web_key ON tasks(owner_id, 
 const tx = fn => { db.exec('BEGIN'); try { fn(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } };
 const setMeta = (k, v) => db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, v);
 
-module.exports = { db, CTS_SQL: ctsSql, FIELDS, insertCTS, tx, setMeta };
+module.exports = { db, CTS_SQL: ctsSql, FIELDS, insertCTS, tx, setMeta, hasTable, qltsMigrated };

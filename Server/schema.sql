@@ -25,31 +25,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   dl_hour     INTEGER NOT NULL DEFAULT 17
 );
 
--- Chứng thư số: lưu OFFLINE trong file này, thêm/sửa/xóa trực tiếp trên web.
--- Mã biên bản KHÔNG lưu: web tự sinh theo công thức (web/js/minutes.js).
--- Ngoại lệ legacy_minutes: mã biên bản cũ đã phát hành (NULL = tự sinh, giữ nguyên khi không NULL).
-CREATE TABLE IF NOT EXISTS cts (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  name           TEXT NOT NULL,                 -- Tên chứng thư số
-  device         TEXT NOT NULL DEFAULT '',      -- Mã thiết bị
-  code           TEXT NOT NULL DEFAULT '',      -- Mã CTS
-  password       TEXT NOT NULL DEFAULT '',      -- Mật khẩu thiết bị (MK TOKEN)
-  issuer         TEXT NOT NULL DEFAULT '',      -- Đơn vị cấp
-  doc            TEXT NOT NULL DEFAULT '',      -- Số văn bản đề nghị
-  received       TEXT NOT NULL DEFAULT '',      -- Thời gian nhận
-  handover       TEXT NOT NULL DEFAULT '',      -- Thời gian bàn giao
-  manager        TEXT NOT NULL DEFAULT '',      -- Đơn vị quản lý CTS
-  type           TEXT NOT NULL DEFAULT '',      -- Loại thiết bị
-  state          TEXT NOT NULL DEFAULT '',      -- Tình trạng
-  hstate         TEXT NOT NULL DEFAULT '',      -- Thay đổi về bàn giao
-  note           TEXT NOT NULL DEFAULT '',
-  legacy_minutes TEXT,
-  created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_cts_device  ON cts(device);
-CREATE INDEX IF NOT EXISTS idx_cts_hstate  ON cts(hstate);
-CREATE INDEX IF NOT EXISTS idx_cts_manager ON cts(manager);
+-- Chứng thư số (bảng cts cũ): db.js tạo — CHỈ khi chưa chuyển sang QLTS (Lần 195: sau khi chuyển, bảng đổi tên thành cts_legacy và dữ liệu nằm ở assets + asset_cks, xem migrate-qlts.js).
 
 -- Thông tin phụ (thời điểm đồng bộ gần nhất...)
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);

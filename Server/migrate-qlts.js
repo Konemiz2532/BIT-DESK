@@ -1,0 +1,107 @@
+// server/migrate-qlts.js — QLTS (Lần 195, đợt A bước 2): bảng tài sản + chuyển chứng thư số từ bảng cts sang assets / asset_cks MỘT lần.
+// Thiết kế: project note/DESIGN-qlts.md mục 3, 9, 13c. Chỉ chạy khi cfg.QLTS bật (assets.js gọi lúc khởi động). Chạy tay trên bản sao:
+//   set DATA_DIR=D:\Project\TestDB\<bản sao> && node migrate-qlts.js        (in số dòng; chạy lại không sinh trùng)
+// Nguyên tắc: (1) MỘT giao dịch — lỗi giữa chừng thì không đổi gì; (2) giữ nguyên id (assets.id = cts.id) và mọi giá trị; (3) chữ ký số KHÔNG được cấp mã tài sản
+// (assets.code = mã thiết bị do Cục Chứng thực số cấp, có thể trống); (4) bảng cts đổi tên thành cts_legacy (chỉ đọc, không code nào dùng) — giữ tới khi người dùng xác nhận;
+// (5) mỗi chứng thư một sự kiện "nhập từ dữ liệu cũ"; (6) phân nhóm "cks" một lần cho người đang dùng chức năng chứng thư (lĩnh vực CTS + quản trị viên có lĩnh vực đó trong phạm vi).
+// Cột cts.minutes (rất cũ, mã biên bản nay do web tự sinh) KHÔNG chuyển: kiểm tra trước là rỗng ở mọi dòng, không rỗng thì dừng.
+const cfg = require('./config-server'), auth = require('./auth'), { db, hasTable, setMeta } = require('./db');
+const adb = auth.adb;
+
+const GROUPS = [['cks', 'Chứng thư chữ ký số', 1, 1], ['device', 'Thiết bị điện tử', 2, 0], ['other', 'Tài sản khác', 3, 0]];   // [khóa, tên, thứ tự, nhạy cảm]
+/** Cột riêng của chứng thư (ngoài các cột chung ở assets: tên, mã thiết bị = assets.code, ghi chú, sở, ngày tạo / sửa) */
+const CKS_COLS = ['code', 'password', 'issuer', 'doc', 'received', 'handover', 'manager', 'type', 'state', 'hstate', 'legacy_minutes'];
+
+function ensureTables() {
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS asset_groups (key TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL, sensitive INTEGER NOT NULL DEFAULT 0);
+  -- Bảng chung của mọi tài sản. code: thiết bị / tài sản khác = mã tự sinh <mã sở>-<d><m><yy>-<số 4 chữ số> (bất biến, không tái sử dụng);
+  -- chữ ký số = mã thiết bị (người dùng nhập, có thể trống). status: chữ ký số = hstate nếu có, không thì state (giữ đồng bộ khi ghi)
+  CREATE TABLE IF NOT EXISTS assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL, org_id INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT '', dept_id INTEGER, holder_id INTEGER, note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by INTEGER);
+  CREATE INDEX IF NOT EXISTS idx_assets_org_group ON assets(org_id, group_key);
+  CREATE UNIQUE INDEX IF NOT EXISTS ux_assets_org_code ON assets(org_id, code) WHERE code <> '';
+  CREATE TABLE IF NOT EXISTS asset_cks (
+    asset_id INTEGER PRIMARY KEY, cts_id INTEGER, code TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '', issuer TEXT NOT NULL DEFAULT '', doc TEXT NOT NULL DEFAULT '',
+    received TEXT NOT NULL DEFAULT '', handover TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '',
+    hstate TEXT NOT NULL DEFAULT '', legacy_minutes TEXT);
+  CREATE INDEX IF NOT EXISTS idx_asset_cks_manager ON asset_cks(manager);
+  CREATE TABLE IF NOT EXISTS asset_device (
+    asset_id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT '', brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', serial TEXT NOT NULL DEFAULT '',
+    bought TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '', warranty_until TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', mac TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '');
+  CREATE TABLE IF NOT EXISTS asset_other (
+    asset_id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT '', price INTEGER, in_use_from TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '');
+  -- Lịch sử vòng đời + bàn giao: at = mili giây; by_user = người thao tác (NULL = hệ thống); from_text / to_text = mô tả trước → sau
+  CREATE TABLE IF NOT EXISTS asset_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, asset_id INTEGER NOT NULL, org_id INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+    from_text TEXT NOT NULL DEFAULT '', to_text TEXT NOT NULL DEFAULT '', minutes_code TEXT NOT NULL DEFAULT '', by_user INTEGER, note TEXT NOT NULL DEFAULT '');
+  CREATE INDEX IF NOT EXISTS idx_asset_events_asset ON asset_events(asset_id, at);
+  CREATE INDEX IF NOT EXISTS idx_asset_events_org ON asset_events(org_id, at);
+  -- Bộ đếm số thứ tự mã tài sản của từng sở (không dùng MAX + 1: số đã cấp không bao giờ cấp lại kể cả khi xóa)
+  CREATE TABLE IF NOT EXISTS asset_counters (org_id INTEGER PRIMARY KEY, next INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature));`);
+  const g = db.prepare('INSERT OR IGNORE INTO asset_groups (key, name, sort, sensitive) VALUES (?, ?, ?, ?)');
+  GROUPS.forEach(x => g.run(...x));
+  // Phân nhóm tài sản (accounts.db, cạnh duties): ai được xem + quản lý nhóm nào. granted_by NULL = hệ thống chuyển đổi
+  adb.exec('CREATE TABLE IF NOT EXISTS user_asset_groups (user_id INTEGER NOT NULL, group_key TEXT NOT NULL, granted_by INTEGER, granted_at INTEGER NOT NULL, PRIMARY KEY (user_id, group_key))');
+}
+
+/** Chuyển dữ liệu (một lần). Trả { moved, grants } hoặc null nếu đã chuyển / không có gì để chuyển */
+function migrate(log = console.log) {
+  ensureTables();
+  let moved = null;
+  if (hasTable('cts') && !hasTable('cts_legacy')) {
+    const cols = db.prepare('PRAGMA table_info(cts)').all().map(c => c.name);
+    if (cols.includes('minutes') && db.prepare("SELECT COUNT(*) AS c FROM cts WHERE minutes IS NOT NULL AND minutes <> ''").get().c)
+      throw new Error('QLTS: cột cts.minutes còn dữ liệu — dừng chuyển đổi để không mất mã biên bản cũ (xem DESIGN-qlts.md mục 9)');
+    if (db.prepare('SELECT COUNT(*) AS c FROM assets').get().c) throw new Error('QLTS: bảng assets đã có dữ liệu trong khi cts chưa chuyển — dừng (cần kiểm tra tay)');
+    const rows = db.prepare('SELECT * FROM cts ORDER BY id').all(), def = (auth.defaultOrg() || {}).id ?? null, now = Date.now();
+    const insA = db.prepare("INSERT INTO assets (id, group_key, org_id, code, name, status, note, created_at, updated_at) VALUES (?, 'cks', ?, ?, ?, ?, ?, ?, ?)");
+    const insC = db.prepare(`INSERT INTO asset_cks (asset_id, cts_id, ${CKS_COLS.join(', ')}) VALUES (?, ?, ${CKS_COLS.map(() => '?').join(', ')})`);
+    const insE = db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, note) VALUES (?, ?, ?, 'import', ?, 'Chuyển từ dữ liệu chứng thư cũ (bảng cts) khi bật QLTS')");
+    db.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        const oid = r.org_id ?? def, st = r.hstate || r.state || '';
+        insA.run(r.id, oid, r.device || '', r.name, st, r.note || '', r.created_at, r.updated_at);
+        insC.run(r.id, r.id, ...CKS_COLS.map(k => k === 'legacy_minutes' ? r[k] ?? null : r[k] ?? ''));
+        insE.run(r.id, oid, now, st);
+      }
+      db.exec('ALTER TABLE cts RENAME TO cts_legacy');
+      // chức năng theo sở: "cts" → "qlts" (giữ nguyên bật / tắt của từng sở)
+      db.prepare("INSERT OR IGNORE INTO org_features (org_id, feature, enabled) SELECT org_id, 'qlts', enabled FROM org_features WHERE feature = 'cts'").run();
+      setMeta('qlts_migrated', new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    moved = rows.length;
+    log(`QLTS: đã chuyển ${moved} chứng thư số từ bảng cts sang assets / asset_cks; bảng cũ đổi tên thành cts_legacy`);
+  }
+  // Phân nhóm "cks" một lần (accounts.db là CSDL khác → bước riêng, đánh dấu riêng; chạy lại không trùng nhờ INSERT OR IGNORE + dấu meta)
+  let grants = null;
+  if (hasTable('cts_legacy') && !db.prepare("SELECT 1 FROM meta WHERE key = 'qlts_grants'").get()) {
+    const duties = adb.prepare('SELECT id, org_id, department_id FROM duties WHERE lower(code) = lower(?)').all(cfg.CTS_DUTY), ids = new Set();
+    if (duties.length) {
+      adb.prepare(`SELECT DISTINCT user_id FROM user_duties WHERE duty_id IN (${duties.map(() => '?').join(',')})`).all(...duties.map(d => d.id)).forEach(r => ids.add(r.user_id));
+      for (const a of adb.prepare("SELECT id, role, department_id, org_id FROM users WHERE role = 'admin' AND active = 1").all()) {
+        const sc = auth.adminScope(a) || [];
+        if (duties.some(d => d.department_id != null ? sc.includes(d.department_id) : auth.isSoAdmin(a) && a.org_id === d.org_id)) ids.add(a.id);
+      }
+    }
+    const ins = adb.prepare("INSERT OR IGNORE INTO user_asset_groups (user_id, group_key, granted_by, granted_at) VALUES (?, 'cks', NULL, ?)"), now = Date.now();
+    grants = 0; for (const id of ids) grants += Number(ins.run(id, now).changes);
+    setMeta('qlts_grants', new Date().toISOString());
+    log(`QLTS: phân nhóm "Chứng thư chữ ký số" cho ${grants} người đang dùng chức năng chứng thư (lĩnh vực ${cfg.CTS_DUTY})`);
+  }
+  return moved == null && grants == null ? null : { moved, grants };
+}
+
+module.exports = { GROUPS, CKS_COLS, ensureTables, migrate };
+
+if (require.main === module) {
+  const r = migrate();
+  const c = t => db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c;
+  console.log(r ? JSON.stringify(r) : 'Không có gì để chuyển (đã chuyển trước đó hoặc không có bảng cts).');
+  console.log(`assets: ${c('assets')} · asset_cks: ${c('asset_cks')} · asset_events: ${c('asset_events')} · cts_legacy: ${hasTable('cts_legacy') ? c('cts_legacy') : '-'} · user_asset_groups: ${adb.prepare('SELECT COUNT(*) AS c FROM user_asset_groups').get().c}`);
+}

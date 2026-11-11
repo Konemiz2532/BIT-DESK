@@ -194,7 +194,7 @@ const Account = {
   },
 
   /** Lần 155: chức năng root tắt cho sở của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
-  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'] },
+  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
   applyFeatures(u) {
     const f = u && u.features; if (!f) return;   // root: null = không hạn chế
     const here = location.pathname.split('/').pop();
@@ -206,8 +206,14 @@ const Account = {
   },
 
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
+  /** Lần 196: QLTS bật → gỡ các mục chứng thư cũ (đã chuyển sang Quản lý tài sản); mục "Quản lý tài sản" chỉ hiện với người có quyền (root, quản trị viên, người được phân nhóm) */
+  qlts(u) {
+    if (u.qltsOn) document.querySelectorAll('[data-cts-old]').forEach(a => a.remove());
+    const n = document.querySelector('a[data-qlts]'); if (!n) return;
+    const show = !!u.qltsOn && !!u.qlts; n.style.display = show ? '' : 'none'; if (show) delete n.dataset.off; else n.dataset.off = '1';
+  },
   set(u) {
-    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.navGroups(u);
+    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.qlts(u); this.navGroups(u);
     document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); document.body.classList.toggle('is-so-admin', u.role === 'admin' && !u.departmentId); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa

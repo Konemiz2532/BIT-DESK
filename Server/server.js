@@ -1,9 +1,10 @@
 // server/server.js — chạy: node server.js  → mở http://localhost:3000
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const cfg = require('./config-server'), sheet = require('./sheet');
-const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta } = require('./db');
+const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta, hasTable, qltsMigrated } = require('./db');
 const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
+const assets = require('./assets');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
 const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -56,6 +57,7 @@ const ctsOk = u => auth.canSee(u, cfg.CTS_DUTY);
 const NO_CTS = 'Chức năng chứng thư số chỉ dành cho người phụ trách lĩnh vực Chứng thư số.';
 const VIEW_ONLY = 'Bạn chỉ có quyền xem lĩnh vực này, không được chỉnh sửa.';
 const CTS_PAGES = ['/ca.html', '/certs.html', '/minutes.html', '/units.html'];
+const QLTS_MOVED = { '/ca.html': '/taisan.html#cks/stats', '/certs.html': '/taisan.html#cks/list', '/minutes.html': '/taisan.html#cks/min', '/units.html': '/taisan.html#units' };
 const isAdmin = u => auth.isAdmin(u);   // root + quản trị viên phòng / đơn vị (trang Quản trị)
 const isRoot = u => auth.isRoot(u);     // quản trị hệ thống: toàn Sở
 
@@ -226,6 +228,7 @@ function syncTasks() {
 
 // Lần chạy đầu (bảng chứng thư trống): nạp từ file cts-data.sql, không cần mạng
 function seedCTSIfEmpty() {
+  if (!hasTable('cts')) return;   // Lần 195: đã chuyển sang QLTS
   if (db.prepare('SELECT COUNT(*) AS c FROM cts').get().c > 0) return;
   db.exec(fs.readFileSync(CTS_SQL, 'utf8'));
   log(`Nạp ban đầu ${db.prepare('SELECT COUNT(*) AS c FROM cts').get().c} chứng thư số từ cts-data.sql`);
@@ -237,7 +240,7 @@ function seedCatalogs() {
     const ins = db.prepare('INSERT INTO fields (code, name, description) VALUES (?, ?, ?)');
     tx(() => cfg.FIELDS_SEED.forEach(f => ins.run(...f)));
   }
-  if (!db.prepare('SELECT COUNT(*) AS c FROM units').get().c) {
+  if (hasTable('cts') && !db.prepare('SELECT COUNT(*) AS c FROM units').get().c) {
     const ins = db.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
     tx(() => db.prepare("SELECT DISTINCT manager FROM cts WHERE manager <> ''").all().forEach(r => ins.run(r.manager)));
   }
@@ -450,6 +453,7 @@ async function api(req, res, p) {
   }
   if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList(req.user).map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
   if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
+    if (qltsMigrated()) return send(res, 410, { error: 'Chứng thư số đã chuyển sang Quản lý tài sản. Hãy tải lại trang.', code: 'MOVED_TO_QLTS' });   // Lần 195: dữ liệu ở /api/assets/*
     if (!ctsOk(req.user)) return send(res, 403, { error: NO_CTS });
     if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });
   }
@@ -595,7 +599,7 @@ const TIER_CTX = {
 };
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
-const PAGE_DIR = { '/chitieu.html': 'QLCT' }; // trang không nằm trong Web/index/
+const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
@@ -610,7 +614,7 @@ function serveStatic(req, res, p) {
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
-  if (/^\/(index|QLCT)\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
+  if (/^\/(index|QLCT|QLTS)\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
   const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
@@ -622,6 +626,9 @@ function serveStatic(req, res, p) {
     if (user.finOnly && page && !FIN_ONLY_PAGES.includes(rel)) return redirect(res, '/chitieu.html');
     if (ADMIN_PAGES.includes(rel) && !isAdmin(user)) return redirect(res, '/');
     if (ROOT_PAGES.includes(rel) && !isRoot(user)) return redirect(res, '/');
+    if (cfg.QLTS && QLTS_MOVED[rel]) return redirect(res, QLTS_MOVED[rel]);   // Lần 196: trang chứng thư cũ → Quản lý tài sản
+    if (rel === '/taisan.html' && !assets.anyAccess(user)) return redirect(res, '/');   // chưa bật QLTS / chưa được phân nhóm nào
+    if (!cfg.QLTS && rel === '/taisan.html') return redirect(res, '/');
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
     if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
@@ -734,7 +741,8 @@ http.createServer(async (req, res) => {
     if (await meetings.handle(req, res, p, user, { readBody, send, readRaw })) return;   // /api/meetings/*: Lịch họp
     if (await packages.handle(req, res, p, user, { readBody, send, db, tx })) return;   // /api/packages/*: trang Quản lý gói thầu
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
-    if (await finance.handle(req, res, p, user, { readBody, send })) return;   // /api/fin/*: Quản lý chi tiêu cá nhân (chỉ dữ liệu của chính người đăng nhập)
+    if (await finance.handle(req, res, p, user, { readBody, send })) return;
+    if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;   // /api/assets/*: Quản lý tài sản (Lần 195; chỉ khi cfg.QLTS)   // /api/fin/*: Quản lý chi tiêu cá nhân (chỉ dữ liệu của chính người đăng nhập)
     if (await push.handle(req, res, p, user, { readBody, send })) return;   // /api/push/*: thông báo đẩy (Cài đặt → Cài đặt thông báo)
     if (await chat.handle(req, res, p, user, { readBody, send, readRaw, card: requests.card })) return;   // /api/chat/*: trang Tin nhắn
     await api(req, res, p);

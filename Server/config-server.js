@@ -82,6 +82,9 @@ module.exports = {
   POSITION_SEED: [['Giám đốc', 1], ['Phó Giám đốc', 1], ['Chánh Văn phòng', 0], ['Chi cục trưởng', 0], ['Trưởng phòng', 0], ['Phó Chánh Văn phòng', 0],
     ['Phó Chi cục trưởng', 0], ['Phó Trưởng phòng', 0], ['Chuyên viên', 0], ['Kế toán', 0]],
   PKG_DUTIES: ['KT', 'ĐT'],   // mã lĩnh vực được dùng trang Gói thầu (Kế toán, Đấu thầu); admin và lãnh đạo (phòng / đơn vị) luôn được
+  // QLTS (Lần 195, đợt A): bật = chuyển bảng cts → assets / asset_cks (MỘT lần, migrate-qlts.js) + API /api/assets/*; các API /api/cts, /api/units, /api/minutes, /api/import/cts thôi phục vụ.
+  // Lần 196 (v11.0.0): MẶC ĐỊNH BẬT. Tắt: biến môi trường QLTS=0 hoặc Data/config.json "QLTS": false (chỉ dùng được khi CHƯA chuyển dữ liệu — sau khi chuyển, bảng cts đã thành cts_legacy; quay lui = khôi phục bản predeploy).
+  QLTS: process.env.QLTS != null && process.env.QLTS !== '' ? process.env.QLTS === '1' : LOCAL.QLTS !== false,
   CTS_DUTY: 'CTS',            // mã lĩnh vực "Chứng thư số": chỉ admin và người phụ trách lĩnh vực này thấy các chức năng chứng thư số (luôn thấy mật khẩu thiết bị)
   // Lĩnh vực (duty) nạp lần đầu nếu chưa có: [mã, tên]. Sau đó quản lý ở trang Quản trị → Lĩnh vực.
   DUTY_SEED: [['CTS', 'Chứng thư số'], ['BMNN', 'Bí mật nhà nước'], ['NBS', 'Ninhbinh-S'], ['EPAY', 'Giao dịch điện tử'], ['IOC', 'IOC'], ['TiCu', 'Tỉnh cũ']],

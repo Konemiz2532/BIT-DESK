@@ -669,7 +669,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
         users: c(adb, 'SELECT COUNT(*) AS c FROM users'), activeUsers: c(adb, 'SELECT COUNT(*) AS c FROM users WHERE active = 1'),
         admins: activeAdmins(), withKey: c(adb, "SELECT COUNT(*) AS c FROM users WHERE admin_key_hash IS NOT NULL AND role NOT IN ('root', 'admin')"),
         sessions: adb.prepare('SELECT COUNT(*) AS c FROM sessions WHERE expires_at > ?').get(Date.now()).c,
-        cts: c(db, 'SELECT COUNT(*) AS c FROM cts'), tasks: c(db, 'SELECT COUNT(*) AS c FROM tasks'),
+        cts: c(db, require('./db').qltsMigrated() ? "SELECT COUNT(*) AS c FROM assets WHERE group_key = 'cks'" : 'SELECT COUNT(*) AS c FROM cts'), tasks: c(db, 'SELECT COUNT(*) AS c FROM tasks'),
         fields: c(db, 'SELECT COUNT(*) AS c FROM fields'), units: c(db, 'SELECT COUNT(*) AS c FROM units')
       },
       tasksSyncedAt: meta.tasks_synced_at || null, sheetWrite: sheetWrite.status(), attachments: attachments.stats(), digest: reminders.status(),

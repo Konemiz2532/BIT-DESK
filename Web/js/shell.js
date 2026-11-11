@@ -1,6 +1,7 @@
 // js/shell.js — thanh bên + thanh trên DÙNG CHUNG của mọi trang QLCV (Lần 182): trước đây chép lại nguyên khối trong 15 tệp HTML.
 // Nạp ĐỒNG BỘ (không defer / async) ở vị trí đầu thân trang, ngay trước <main>; ghi bằng document.write để các tập lệnh khác thấy đủ phần tử như cũ.
 // Trang cần: <body data-page="…" data-title="TIÊU ĐỀ Ở THANH TRÊN">, rồi <script src="js/shell.js"></script>, <main>…</main>, <script src="js/shell-end.js"></script> (chân trang), </div> đóng khung.
+// Lần 196: mục "Quản lý tài sản" (data-qlts, ẩn tới khi account.js biết quyền) nằm NGAY TRÊN "Quản lý văn bản"; các mục chứng thư cũ (data-cts-old) bị account.js gỡ khi máy chủ bật QLTS.
 // Mục menu đang chọn: mục có href trùng tên tệp trang hiện tại. Thêm / đổi mục menu CHỈ sửa ở đây (nhóm Chứng thư / Đấu thầu / Danh mục do account.js dựng lại từ các mục này).
 (() => {
   const page = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
@@ -18,18 +19,19 @@
         <a href="tasks.html" class="sidebar-link"><i class="fa-solid fa-clipboard-list"></i> Nhiệm vụ</a>
         <a href="proposals.html" class="sidebar-link"><i class="fa-solid fa-file-pen"></i> Phiếu đề nghị</a>
         <a href="meetings.html" class="sidebar-link"><i class="fa-solid fa-calendar-days"></i> Lịch họp</a>
-        <a href="ca.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
-        <a href="certs.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
-        <a href="minutes.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
+        <a href="ca.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-shield-halved"></i> Thống kê CTS</a>
+        <a href="certs.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-key"></i> Chứng Thư Số</a>
+        <a href="minutes.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-file-signature"></i> Biên bản bàn giao</a>
         <a href="packages.html" class="sidebar-link" data-duty="pkg"><i class="fa-solid fa-gavel"></i> Gói thầu</a>
+        <a href="taisan.html" class="sidebar-link" data-qlts style="display:none"><i class="fa-solid fa-boxes-stacked"></i> Quản lý tài sản</a>
         <a href="https://qlvbdh.ninhbinh.gov.vn/qlvbdh/" class="sidebar-link" target="_blank" rel="noopener"><i class="fa-solid fa-folder-open"></i> Quản lý văn bản <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
         <div class="sidebar-sep">Danh mục</div>
         <a href="fields.html" class="sidebar-link"><i class="fa-solid fa-layer-group"></i> Danh mục nhiệm vụ</a>
-        <a href="units.html" class="sidebar-link" data-duty="cts"><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
+        <a href="units.html" class="sidebar-link" data-duty="cts" data-cts-old><i class="fa-solid fa-building"></i> Danh mục đơn vị CTS</a>
       </nav>
     </div>
     <div class="sidebar-bottom">
-      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts"><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
+      <button type="button" id="btnImport" class="sidebar-cta import" data-duty="cts" data-cts-old><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
       <a class="sidebar-cta" data-duty="cts" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
       <div class="sidebar-footer"><i class="fa-solid fa-code"></i> Phát triển bởi <span class="author"></span></div>
     </div>

@@ -13,6 +13,16 @@ html[data-theme="dark"] body:not(.fin){--b-ffffff:#2c3a5c;--b-f4f6fa:#1c2740;--b
 body.fin{--sk-page:#E8F0F0;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-ink:#14161A;--sk-mut:#5D6578;--sk-line:#E1E8EA;--sk-acct:#E3F4F1;--sk-blob1:#8FD4CB;--sk-blob2:#B7C9F0;--sk-blobo:.6;--sk-shadow:0 6px 24px #123a3a1a}
 html[data-theme="dark"] body.fin{--sk-page:#162226;--sk-card:#1f3138d9;--sk-solid:#22363d;--sk-ink:#e8f1f1;--sk-mut:#a3b8bb;--sk-line:#345058;--sk-acct:#24454a;--sk-blob1:#1f6a62;--sk-blob2:#2a3f7a;--sk-blobo:.5;--sk-shadow:0 6px 24px #06121680}
 
+/* QLTS — cam BIT #D97757 (nền kem; nhấn chính dùng biến --pri của fin.css; QLTS dùng khung .fx-* của QLCT). Nút / chữ trên nền nhấn: chữ trắng trên cam đậm #BD5D3A (4,6:1); chế độ tối nhấn sáng hơn nên chữ đậm */
+body.ats{--sk-page:#E9E5DA;--sk-card:#ffffffcc;--sk-solid:#ffffff;--sk-zebra:#F8F5EE;--sk-ink:#141413;--sk-mut:#5C5B57;--sk-line:#E3DDCE;--sk-acc:#BD5D3A;--sk-accd:#A34C2E;--sk-acct:#FBE5DA;--sk-blob1:#F3B98F;--sk-blob2:#F7C6C0;--sk-blobo:.55;--sk-shadow:0 6px 24px #3b2a1a14;
+  --as-ok:#2F7D46;--as-okt:#E1F3E4;--as-info:#2F6BB3;--as-infot:#E3EEFB;--as-warn:#8A5F00;--as-warnt:#FFF1CC;--as-bad:#C0392B;--as-badt:#FDE9DF;--as-grey:#8C877B;--as-greyt:#EFEBE1;
+  --pri:#BD5D3A;--pri-d:#A34C2E;--pri-l:#FBE5DA;--pri-ink:#7A3A22;--ink:var(--sk-ink);--ink2:var(--sk-ink);--mute:var(--sk-mut);--mute2:var(--sk-mut);--line:var(--sk-line);--line2:var(--sk-line);--bg:var(--sk-page);--card:var(--sk-solid);--red:#C0392B;--red-l:#FDE9DF;
+  --b-ffffff:var(--sk-solid);--b-f8f9fa:var(--sk-zebra)}
+html[data-theme="dark"] body.ats{--sk-page:#14110f;--sk-card:#26211dcc;--sk-solid:#2a2521;--sk-zebra:#2f2924;--sk-ink:#F4EFE6;--sk-mut:#B5AEA2;--sk-line:#3d352e;--sk-acc:#E58862;--sk-accd:#F0A283;--sk-acct:#4a2c20;--sk-blob1:#7a3f22;--sk-blob2:#6b2f38;--sk-blobo:.5;--sk-shadow:0 6px 24px #0006;
+  --as-ok:#7bd493;--as-okt:#1f3a28;--as-info:#8fbdf0;--as-infot:#1d3149;--as-warn:#f0cd6b;--as-warnt:#463a14;--as-bad:#f08a7e;--as-badt:#4a2c20;--as-grey:#A8A196;--as-greyt:#38312b;
+  --pri:#E58862;--pri-d:#F0A283;--pri-l:#4a2c20;--pri-ink:#F6C4AE;--red:#f08a7e;--red-l:#4a2c20}
+html[data-theme="dark"] body.ats :is(.fx-btn.pri,.fx-tabs button.on,.fx-me .av,.as-chip.on){color:#2a1209}
+
 /* ===== KHUNG CHUNG + QLCV ===== */
 body{background:var(--sk-page);color:var(--sk-ink)}
 body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}

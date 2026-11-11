@@ -33,6 +33,11 @@ const ALLOW = [
   ['GET', /^\/api\/(cts|units|minutes)(\/[\w-]+)?$/],
   ['POST', /^\/api\/(cts|units)$/],
   ['PATCH', /^\/api\/(cts|units)\/\d+$/],
+  // QLTS (Lần 195): xem; thêm / sửa tài sản, chứng thư, đơn vị; cấp phát / thu hồi (sự kiện). KHÔNG: xóa, import, xuất biên bản, phân nhóm (mật khẩu CKS: assets.js secretOk)
+  ['GET', /^\/api\/assets(\/[\w-]+)*$/],
+  ['POST', /^\/api\/assets(\/cks|\/units)?$/],
+  ['PATCH', /^\/api\/assets\/(cks\/|units\/)?\d+$/],
+  ['POST', /^\/api\/assets\/\d+\/events$/],
   // Lịch họp: xem, thêm, sửa (không hủy họp, không xóa phòng họp)
   ['GET', /^\/api\/(meetings|meeting-rooms)(\/[\w-]+)?$/],
   ['POST', /^\/api\/(meetings|meeting-rooms)$/],

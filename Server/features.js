@@ -10,7 +10,10 @@ const FEATURES = [
   { key: 'proposals', label: 'Phiếu đề nghị', def: true, pages: ['proposals.html'], api: ['/api/proposals'] },
   { key: 'meetings', label: 'Lịch họp', def: true, pages: ['meetings.html'], api: ['/api/meetings'] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },
-  { key: 'cts', label: 'Chứng thư số (thống kê, chứng thư, biên bản, đơn vị)', def: false, pages: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], api: ['/api/cts', '/api/import/cts', '/api/minutes'] }
+  // Lần 195: bật QLTS (cfg.QLTS) → "Chứng thư số" thay bằng "Quản lý tài sản" (migrate-qlts.js chép bật / tắt của từng sở từ cts sang qlts)
+  require('./config-server').QLTS
+    ? { key: 'qlts', label: 'Quản lý tài sản (chữ ký số, thiết bị, tài sản khác)', def: false, pages: ['taisan.html'], api: ['/api/assets'] }
+    : { key: 'cts', label: 'Chứng thư số (thống kê, chứng thư, biên bản, đơn vị)', def: false, pages: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], api: ['/api/cts', '/api/import/cts', '/api/minutes'] }
 ];
 const byKey = Object.fromEntries(FEATURES.map(f => [f.key, f]));
 
