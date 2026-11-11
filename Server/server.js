@@ -1,8 +1,8 @@
 // server/server.js — chạy: node server.js  → mở http://localhost:3000
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const cfg = require('./config-server'), sheet = require('./sheet');
-const { db, CTS_SQL, FIELDS, insertCTS, tx, setMeta, hasTable, qltsMigrated } = require('./db');
-const minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import'), auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
+const { db, FIELDS, tx, setMeta } = require('./db');
+const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 const assets = require('./assets');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
@@ -80,8 +80,6 @@ const setFieldDuties = (fieldId, ids) => {
   const ins = db.prepare('INSERT OR IGNORE INTO field_duties (field_id, duty_id) VALUES (?, ?)');
   ids.forEach(d => ins.run(fieldId, d));
 };
-const maskCTS = (r, req) => keyed(req) ? r : (({ password, ...x }) => ({ ...x, password: '', hasPassword: !!password }))(r);
-const getCTS = id => db.prepare('SELECT * FROM cts WHERE id = ?').get(id);
 
 // ===== Đồng bộ nhiệm vụ: Google Sheet → SQL. Mỗi người một trang tính, tên trang tính = họ tên tài khoản (khóa: owner + stt) =====
 // Chỉ đọc trang tính trùng tên một tài khoản đang hoạt động. Trang tính lỗi / rỗng / không còn → bỏ qua, KHÔNG đụng nhiệm vụ cũ của trang đó.
@@ -226,23 +224,11 @@ function syncTasks() {
   })();
 }
 
-// Lần chạy đầu (bảng chứng thư trống): nạp từ file cts-data.sql, không cần mạng
-function seedCTSIfEmpty() {
-  if (!hasTable('cts')) return;   // Lần 195: đã chuyển sang QLTS
-  if (db.prepare('SELECT COUNT(*) AS c FROM cts').get().c > 0) return;
-  db.exec(fs.readFileSync(CTS_SQL, 'utf8'));
-  log(`Nạp ban đầu ${db.prepare('SELECT COUNT(*) AS c FROM cts').get().c} chứng thư số từ cts-data.sql`);
-}
-
 // Danh mục: nạp lần đầu (lĩnh vực từ config, đơn vị từ các chứng thư hiện có); sau đó chỉ quản lý trên web
 function seedCatalogs() {
   if (!db.prepare('SELECT COUNT(*) AS c FROM fields').get().c) {
     const ins = db.prepare('INSERT INTO fields (code, name, description) VALUES (?, ?, ?)');
     tx(() => cfg.FIELDS_SEED.forEach(f => ins.run(...f)));
-  }
-  if (hasTable('cts') && !db.prepare('SELECT COUNT(*) AS c FROM units').get().c) {
-    const ins = db.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
-    tx(() => db.prepare("SELECT DISTINCT manager FROM cts WHERE manager <> ''").all().forEach(r => ins.run(r.manager)));
   }
 }
 
@@ -452,59 +438,12 @@ async function api(req, res, p) {
     return send(res, 200, isRoot(req.user) ? auth.adb.prepare(`SELECT id, code, name FROM duties WHERE 1 = 1${org.only(req.user)} ORDER BY code`).all() : req.user.duties);
   }
   if (m === 'GET' && p === '/api/positions') return send(res, 200, auth.positionList(req.user).map(({ name, at_so, department_ids }) => ({ name, at_so, department_ids }))); // ô chọn chức vụ (trang Thông tin tài khoản)
-  if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) {
-    if (qltsMigrated()) return send(res, 410, { error: 'Chứng thư số đã chuyển sang Quản lý tài sản. Hãy tải lại trang.', code: 'MOVED_TO_QLTS' });   // Lần 195: dữ liệu ở /api/assets/*
-    if (!ctsOk(req.user)) return send(res, 403, { error: NO_CTS });
-    if (m !== 'GET' && !auth.hasDuty(req.user, cfg.CTS_DUTY)) return send(res, 403, { error: VIEW_ONLY });
-  }
-  if (m === 'GET' && p === '/api/cts') return send(res, 200, db.prepare(`SELECT * FROM cts WHERE 1 = 1${org.only(req.user)} ORDER BY id`).all().map(r => maskCTS(r, req)));
+  if (/^\/api\/(cts|units|import\/cts|minutes)(\/|$)/.test(p)) return send(res, 410, { error: 'Chứng thư số đã chuyển sang Quản lý tài sản (/taisan.html). Hãy tải lại trang.', code: 'MOVED_TO_QLTS' });   // Lần 202: mã cũ đã gỡ
   if (m === 'POST' && p === '/api/sync/tasks') { // nút làm mới (chỉ admin): lỗi chi tiết chỉ ghi log / hiện ở Quản trị. Người khác chờ đồng bộ tự động (SYNC_MINUTES)
     if (!isAdmin(req.user)) return send(res, 403, { error: 'Chỉ quản trị viên mới yêu cầu đồng bộ ngay được. Dữ liệu vẫn tự cập nhật định kỳ.' });
     try { return send(res, 200, { tasks: await syncTasks() }); }
     catch (e) { log('Lỗi cập nhật nhiệm vụ:', e.message); return send(res, 502, { error: 'Chưa cập nhật được dữ liệu nhiệm vụ mới. Vui lòng thử lại sau.' }); }
   }
-
-  if (p === '/api/import/cts' && m === 'POST') {   // import file Excel: bổ sung mã token / mã CTS / mật khẩu cho chứng thư chờ cấp phát
-    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
-    if (!keyed(req)) return send(res, 403, keyErr(req));   // file import chứa mật khẩu thiết bị
-    const apply = new URL(req.url, 'http://x').searchParams.get('mode') === 'apply';
-    let fileRows; const buf = await readRaw(req);
-    try { fileRows = ctsImport.parse(buf); } catch (e) { return send(res, 400, { error: e.message }); }
-    const d0 = new Date(), today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
-    const result = ctsImport.plan(fileRows, db.prepare(`SELECT * FROM cts WHERE 1 = 1${org.only(req.user)} ORDER BY id`).all(), today);
-    if (apply) {
-      tx(() => result.ready.forEach(x => {
-        const ks = Object.keys(x.set);
-        db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...x.set, id: x.id });
-      }));
-      log(`Import chứng thư: nhận về ${result.ready.length} chứng thư, bỏ qua ${result.skipped.length} dòng`);
-      auth.audit(req.user, 'cts_import', `${result.ready.length} chứng thư`, req);
-    }
-    return send(res, 200, { mode: apply ? 'apply' : 'preview', total: fileRows.length, ...result });
-  }
-
-  if (p === '/api/minutes/export' && m === 'POST') {   // xuất biên bản .docx: điền dữ liệu vào file mẫu trong templates/
-    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
-    if (!keyed(req)) return send(res, 403, keyErr(req));   // biên bản có mật khẩu thiết bị
-    const d = await readBody(req), ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
-    if (!ids.length || ids.length > 500) return send(res, 400, { error: 'Chưa chọn thiết bị nào' });
-    const got = new Map(db.prepare(`SELECT * FROM cts WHERE id IN (${ids.map(() => '?').join(',')})${org.only(req.user)}`).all(...ids).map(r => [r.id, r]));
-    if (got.size !== ids.length) return send(res, 404, { error: 'Có thiết bị không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.' });
-    const chosen = ids.map(id => got.get(id)), now = new Date(), p2 = n => String(n).padStart(2, '0');
-    const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`, blank = chosen.filter(r => !r.handover);
-    // thiết bị chưa có ngày bàn giao: lấy ngày hôm nay và tự điền vào DB
-    if (blank.length) tx(() => { const up = db.prepare("UPDATE cts SET handover = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND handover = ''"); blank.forEach(r => { up.run(today, r.id); r.handover = today; }); });
-    const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, ({ TOKEN: 'token', MAT: 'mat', SIMPKI: 'simpki' })[minutesDoc.kindOf(chosen[0].type)], org.defaultOrgId()), onode = auth.adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid);
-    let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now, { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw userError(e.message); } // thiếu / hỏng file mẫu: báo rõ để sửa mẫu
-    log(`Xuất biên bản ${out.filename} (${out.count} thiết bị${blank.length ? `, tự điền ngày bàn giao ${today} cho ${blank.length} thiết bị` : ''})`);
-    auth.audit(req.user, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
-    res.writeHead(200, {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'X-Handover-Filled': String(blank.length),
-      'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}`
-    });
-    return res.end(out.buffer);
-  }
-
   const cm = p.match(/^\/api\/(fields|units)(?:\/(\d+))?$/);
   if (cm) return catalog(req, res, cm[1], cm[2] && +cm[2]);
 
@@ -555,36 +494,6 @@ async function api(req, res, p) {
     return send(res, 200, db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
   }
 
-  const mm = p.match(/^\/api\/cts(?:\/(\d+))?$/);
-  if (mm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
-    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
-    const id = mm[1] && +mm[1];
-    if (m === 'POST' && !id) {
-      const d = clean(await readBody(req));
-      if (!d.name) return send(res, 400, { error: 'Thiếu tên chứng thư số' });
-      if (d.password && !keyed(req)) return send(res, 403, keyErr(req));
-      const ins = insertCTS(d, org.mine(req.user)); ensureUnit(d.manager, org.mine(req.user));
-      if (d.password) auth.audit(req.user, 'cts_password', `Đặt mật khẩu cho chứng thư mới #${ins.lastInsertRowid} "${d.name}"`, req);
-      return send(res, 201, maskCTS(getCTS(ins.lastInsertRowid), req));
-    }
-    if (m === 'PATCH' && id) {
-      const d = clean(await readBody(req)), ks = Object.keys(d);
-      if (!ks.length) return send(res, 400, { error: 'Không có trường nào để cập nhật' });
-      if ('name' in d && !d.name) return send(res, 400, { error: 'Tên chứng thư số không được để trống' });
-      const old = getCTS(id);
-      if (!old || !org.ok(req.user, old)) return send(res, 404, { error: 'Không tìm thấy chứng thư' });
-      if ('password' in d && d.password !== old.password) {
-        if (!keyed(req)) return send(res, 403, keyErr(req));
-        auth.audit(req.user, 'cts_password', `Sửa mật khẩu chứng thư #${id} "${old.name}"`, req);
-      }
-      db.prepare(`UPDATE cts SET ${ks.map(k => `${k} = @${k}`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = @id`).run({ ...d, id });
-      if (d.manager) ensureUnit(d.manager, old.org_id);
-      return send(res, 200, maskCTS(getCTS(id), req));
-    }
-    if (m === 'DELETE' && id) {
-      return db.prepare(`DELETE FROM cts WHERE id = ?${org.only(req.user)}`).run(id).changes ? send(res, 200, { deleted: id }) : send(res, 404, { error: 'Không tìm thấy chứng thư' });
-    }
-  }
   send(res, 404, { error: 'Không có API này' });
 }
 
@@ -768,12 +677,13 @@ setInterval(() => {
 
 (async () => {
   try { auth.ensureFirstAdmin(); } catch (e) { log('Không khởi tạo được tài khoản:', e.message); }
-  try { seedCTSIfEmpty(); seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); org.repair(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
+  try { seedCatalogs(); seedFieldDuties(); migrateFieldDutiesM2M(); seedDefaultFields(); seedDepartments(); org.repair(); } catch (e) { log('Không nạp được dữ liệu ban đầu:', e.message); }
   // Phiếu đề nghị: nhắc người tạo xác nhận / tự Hoàn thành — kiểm tra lúc khởi động (bù thời gian máy chủ tắt) và mỗi 30 phút
   const proposalTick = () => { try { proposals.tick(); } catch (e) { log('Lỗi nhắc phiếu đề nghị:', e.message); } };
   proposalTick(); setInterval(proposalTick, 30 * 60000);
   startDbBackup(); // đặt TRƯỚC lần đồng bộ Google Sheet (đồng bộ chậm / treo vì mất mạng không được cản sao lưu)
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
+  assets.startAlerts(log);   // Lần 201: nhắc bảo hành thiết bị sắp hết (QLTS)
   reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
   sheetWrite.start();

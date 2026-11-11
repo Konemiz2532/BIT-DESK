@@ -20,7 +20,7 @@ if (cols('tasks').includes('web_owned')) db.exec('ALTER TABLE tasks DROP COLUMN 
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
 // Lần 195: đã chuyển sang QLTS (có cts_legacy) → KHÔNG tạo lại bảng cts (nếu tạo lại, seedCTSIfEmpty sẽ nạp lại cts-data.sql thành một bản thứ hai)
 const hasTable = t => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
-const qltsMigrated = () => hasTable('cts_legacy');
+const qltsMigrated = () => hasTable('cts_legacy') || hasTable('assets');   // Lần 202: cts_legacy đã bị xóa sau khi chuyển → nhận biết bằng bảng assets
 if (!qltsMigrated()) {
   // Chứng thư số: lưu OFFLINE, thêm/sửa/xóa trên web. Mã biên bản KHÔNG lưu: web tự sinh (web/js/minutes.js); legacy_minutes = mã cũ đã phát hành (NULL = tự sinh)
   db.exec(`CREATE TABLE IF NOT EXISTS cts (

@@ -199,3 +199,15 @@ body.ats .fx-in:focus { border-color: var(--pri); box-shadow: 0 0 0 3px color-mi
   .fx-top .fx-search { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .as-gcard, .as-brand .fx-logo, .as-sw, .as-sw i { transition: none; } .as-gcard:hover { transform: none; } }
+
+.as-stack { display: grid; gap: 16px; } .as-wl { color: var(--sk-ink); text-decoration: none; } .as-wl:hover { background: var(--sk-acct); }
+
+.as-imps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .as-tw.as-scroll, .as-tw.fx-card.as-scroll { overflow-x: auto; padding: 6px 10px; background: var(--sk-solid); box-shadow: var(--sk-shadow); border-radius: 16px; } .as-scroll .as-table th, .as-scroll .as-table td { white-space: nowrap; } }
+@media (max-width: 860px) {
+  .as-table.as-cards tbody tr.as-grp { display: block; margin: 0 0 6px; padding: 0; background: var(--sk-acct); box-shadow: none; border-radius: 12px; }
+  .as-table.as-cards tbody tr.as-grp td { display: block; text-align: left; padding: 12px 12px 12px 10px; }
+  .as-table.as-cards tbody tr.as-grp.l3 td, .as-table.as-cards tbody tr.as-grp.l4 td { background: var(--sk-zebra); border-radius: 12px; }
+  .as-hide-m { display: none !important; }
+  .as-table.as-cards td.as-un { justify-content: flex-start; text-align: left; flex-wrap: wrap; gap: 4px 8px; padding-bottom: 8px; }
+}

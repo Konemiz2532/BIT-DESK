@@ -94,6 +94,12 @@ function migrate(log = console.log) {
     setMeta('qlts_grants', new Date().toISOString());
     log(`QLTS: phân nhóm "Chứng thư chữ ký số" cho ${grants} người đang dùng chức năng chứng thư (lĩnh vực ${cfg.CTS_DUTY})`);
   }
+  // Lần 202: bảng cũ cts_legacy bị XÓA (người dùng đã xác nhận dữ liệu QLTS đúng 11/11/2026) — chỉ khi đã chuyển xong và số dòng khớp; bản sao lưu predeploy / hằng ngày giữ dữ liệu cũ
+  if (hasTable('cts_legacy') && db.prepare("SELECT 1 FROM meta WHERE key = 'qlts_migrated'").get() && !db.prepare("SELECT 1 FROM meta WHERE key = 'qlts_legacy_dropped'").get()) {
+    const n = db.prepare('SELECT COUNT(*) AS c FROM cts_legacy').get().c, m = db.prepare("SELECT COUNT(*) AS c FROM assets WHERE group_key = 'cks'").get().c;
+    if (m >= n) { db.exec('DROP TABLE cts_legacy'); setMeta('qlts_legacy_dropped', new Date().toISOString()); log(`QLTS: đã xóa bảng cũ cts_legacy (${n} dòng; chứng thư nay ở assets: ${m})`); }
+    else log(`QLTS: KHÔNG xóa cts_legacy vì số chứng thư ở assets (${m}) ít hơn bảng cũ (${n})`);
+  }
   return moved == null && grants == null ? null : { moved, grants };
 }
 

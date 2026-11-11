@@ -10,6 +10,7 @@
 //   Phân nhóm: root (mọi người) và quản trị viên cấp sở (người trong sở mình, chỉ nhóm chính mình có).
 // CÔ LẬP SỞ: mọi truy vấn lọc org.only / org.ok (bắt buộc). Phiên OTP của quản trị viên: tier.js ALLOW (xem + thêm / sửa, không xóa / import / biên bản / phân nhóm).
 const cfg = require('./config-server'), auth = require('./auth'), tier = require('./tier'), org = require('./org'), orgcfg = require('./orgcfg');
+const { readXlsx } = require('./xlsx-read'), { writeXlsx } = require('./xlsx-write');
 const { db, FIELDS, tx } = require('./db'), mig = require('./migrate-qlts'), minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import');
 const adb = auth.adb, ON = !!cfg.QLTS;
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
@@ -155,6 +156,103 @@ function orgTree(u) {
   for (const d of all) if (own == null ? true : (d.level >= 2 && d.org_id === own) || d.id === own) for (let x = d; x && !keep.has(x.id); x = by.get(par(x))) keep.add(x.id);
   return all.filter(d => keep.has(d.id)).map(d => ({ id: d.id, name: d.name, level: d.level, parent: by.has(par(d)) ? par(d) : null }));
 }
+/** Thêm n tài sản cùng loại (một giao dịch; o.noTx: đang nằm trong giao dịch lớn — import). Ném lỗi (exposed) nếu sai */
+function createBatch(u, a, g, d, o = {}) {
+  const name = txt(d.name, 300); if (!name) throw err('Thiếu tên tài sản.');
+  const n = d.quantity == null || d.quantity === '' ? 1 : +d.quantity; if (!Number.isInteger(n) || n < 1 || n > 500) throw err('Số lượng phải từ 1 đến 500.');
+  const oid = org.mine(u), dept = intOrNull(d.dept_id), holder = intOrNull(d.holder_id);
+  if (Number.isNaN(dept) || Number.isNaN(holder)) throw err('Người / phòng giữ không hợp lệ.');
+  checkHolder(a, g, oid, dept, holder);
+  const det = cleanDetail(g, d), note = txt(d.note, 1000), now = sqlNow(), at = Date.now(), status = holder || dept ? FLOW[g].issue[0] : START[g], ids = [];
+  (o.noTx ? f => f() : tx)(() => {
+    const codes = nextCodes(oid, n), insA = db.prepare('INSERT INTO assets (group_key, org_id, code, name, status, dept_id, holder_id, note, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const cols = Object.keys(det), insD = db.prepare(`INSERT INTO ${DETAIL[g].table} (asset_id${cols.map(c => ', ' + c).join('')}) VALUES (?${cols.map(() => ', ?').join('')})`);
+    const insE = db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, by_user, note) VALUES (?, ?, ?, 'create', ?, ?, ?)"), ht = holderText(dept, holder);
+    for (const code of codes) {
+      const id = Number(insA.run(g, oid, code, name, status, dept, holder, note, now, now, u.id).lastInsertRowid); ids.push(id);
+      insD.run(id, ...cols.map(c => det[c])); insE.run(id, oid, at, status + (ht ? ' · ' + ht : ''), u.id, o.noTx ? 'Nhập từ Excel' : n > 1 ? `Nhập ${n} cái cùng lúc` : '');
+    }
+  });
+  return { ids, n, name };
+}
+
+// ===== Excel: cột mẫu [khóa, tiêu đề, độ rộng] =====
+const XL = {
+  device: [['name', 'Tên *', 30], ['quantity', 'Số lượng', 10], ['kind', 'Loại', 16], ['brand', 'Hãng', 14], ['model', 'Model', 18], ['serial', 'Số serial', 18], ['bought', 'Ngày mua', 14], ['supplier', 'Nhà cung cấp', 22],
+    ['warranty_until', 'Bảo hành đến', 14], ['ip', 'Địa chỉ IP', 16], ['mac', 'Địa chỉ MAC', 18], ['config', 'Cấu hình', 30], ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]],
+  other: [['name', 'Tên *', 30], ['quantity', 'Số lượng', 10], ['kind', 'Loại', 16], ['price', 'Nguyên giá (đồng)', 18], ['in_use_from', 'Đưa vào sử dụng từ', 18], ['location', 'Vị trí / Phòng', 22], ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]]
+};
+const XL_SAMPLE = {
+  device: ['Laptop Dell Latitude 5440', 1, 'Laptop', 'Dell', 'Latitude 5440', 'ABC1234', '15/03/2026', 'Công ty ABC', '15/03/2029', '', '', 'Core i5, 16GB, 512GB SSD', '', ''],
+  other: ['Ghế xoay văn phòng', 20, 'Ghế', 1200000, '01/04/2026', 'Phòng 204', '', '']
+};
+const sendXlsx = (res, name, buf) => { res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` }); res.end(buf); };
+const plainTxt = s => nkey(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[*()]/g, '').trim();
+function ymd(y, mo, d) { const t = new Date(y, mo - 1, d); return t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : null; }
+/** Ngày trong ô Excel → yyyy-mm-dd ('' nếu trống; null nếu sai). Nhận dd/mm/yyyy, yyyy-mm-dd, số ngày của Excel */
+function xlDate(v) {
+  v = String(v ?? '').trim(); if (!v) return ''; let m;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v))) return ymd(+m[1], +m[2], +m[3]);
+  if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(v))) return ymd(+m[3], +m[2], +m[1]);
+  if (/^\d{4,6}(\.\d+)?$/.test(v) && +v > 20000 && +v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 864e5); return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+  return null;
+}
+/** Đọc file import: { total, ready: [{ line, name, qty, dept, data }], skipped: [{ line, name, reason }] } — kiểm từng dòng, dòng lỗi không chặn dòng khác (khi GHI thì phải hết lỗi) */
+function parseImport(g, buf, a, u) {
+  const rows = readXlsx(buf), T = XL[g], H = new Map(T.map(c => [plainTxt(c[1]), c[0]]));
+  const head = rows.findIndex(r => r.some(c => plainTxt(c) === 'ten'));
+  if (head < 0) throw new Error('Không thấy dòng tiêu đề. Hãy dùng file mẫu (nút "Tải file mẫu"): cột đầu là "Tên *".');
+  const idx = rows[head].map(c => H.get(plainTxt(c)) || null);
+  const oid = org.mine(u), depts = adb.prepare('SELECT id, name FROM departments WHERE org_id = ? AND level >= 3').all(oid).filter(d => !a.scope[g] || a.scope[g].includes(d.id));
+  const ready = [], skipped = []; let total = 0, qtySum = 0;
+  for (let i = head + 1; i < rows.length; i++) {
+    const r = rows[i], d = {}; idx.forEach((k, c) => { if (k) d[k] = String(r[c] ?? '').trim(); });
+    if (!Object.values(d).some(Boolean)) continue; total++;
+    const line = i + 1, skip = reason => skipped.push({ line, name: d.name || '', reason });
+    if (!d.name) { skip('Thiếu tên'); continue; }
+    const q = d.quantity === '' || d.quantity == null ? 1 : Number(d.quantity); if (!Number.isInteger(q) || q < 1 || q > 500) { skip('Số lượng phải là số nguyên từ 1 đến 500'); continue; }
+    let bad = '';
+    for (const k of ['bought', 'warranty_until', 'in_use_from']) if (k in d) { const v = xlDate(d[k]); if (v === null) bad = `Ngày "${d[k]}" sai (dùng dd/mm/yyyy)`; else d[k] = v; }
+    if (bad) { skip(bad); continue; }
+    if ('price' in d) { const v = d.price.replace(/[.\s₫đ]/g, '').replace(',', '.'); if (v && !(Number(v) >= 0)) { skip(`Nguyên giá "${d.price}" không phải số`); continue; } d.price = v ? Math.round(Number(v)) : ''; }
+    let dept = null; if (d.dept) { const f = depts.filter(x => nkey(x.name) === nkey(d.dept)); if (f.length !== 1) { skip(f.length ? `Có ${f.length} phòng trùng tên "${d.dept}"` : `Không có phòng / đơn vị "${d.dept}" trong phạm vi của bạn`); continue; } dept = f[0].id; }
+    else if (a.scope[g]) { skip('Quản trị viên phòng phải ghi phòng / đơn vị giữ trong phạm vi của mình'); continue; }
+    qtySum += q; if (qtySum > 2000) { skip('Vượt 2000 tài sản mỗi lần nhập — tách file'); continue; }
+    ready.push({ line, name: d.name, qty: q, dept: d.dept || '', data: { ...d, quantity: q, dept_id: dept } });
+  }
+  if (!total) throw new Error('File không có dòng dữ liệu nào.');
+  return { total, ready, skipped };
+}
+
+// ===== Bảo hành sắp hết (nhóm thiết bị) =====
+const WARN_DAYS = 60, NOTIFY_AT = [30, 14, 7, 3, 1, 0];
+const vnDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+const daysTo = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); if (!m) return null; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(+m[1], +m[2] - 1, +m[3]) - t) / 864e5); };
+const warrantyRows = (where, args = []) => db.prepare(`SELECT a.id, a.code, a.name, a.org_id, a.dept_id, d.warranty_until FROM assets a JOIN asset_device d ON d.asset_id = a.id WHERE a.group_key = 'device' AND a.status <> '${DISPOSED}' AND d.warranty_until <> '' ${where} ORDER BY d.warranty_until`).all(...args)
+  .map(r => ({ ...r, days: daysTo(r.warranty_until) })).filter(r => r.days != null);
+
+/** Mỗi ngày một lần (sau 07:30): báo người quản lý thiết bị của từng sở các thiết bị còn đúng 30 / 14 / 7 / 3 / 1 / 0 ngày bảo hành (kênh Thông báo hệ thống) */
+function startAlerts(log = console.log) {
+  if (!ON) return;
+  const chat = require('./chat'), { setMeta } = require('./db');
+  const tick = () => {
+    try {
+      const now = new Date(); if (now.getHours() * 60 + now.getMinutes() < 450) return;
+      const last = db.prepare("SELECT value FROM meta WHERE key = 'assets_alert_date'").get(); if (last && last.value === today()) return;
+      setMeta('assets_alert_date', today()); let sent = 0;
+      const byOrg = new Map(); for (const r of warrantyRows('')) if (NOTIFY_AT.includes(r.days)) (byOrg.get(r.org_id) || byOrg.set(r.org_id, []).get(r.org_id)).push(r);
+      for (const [oid, list] of byOrg) {
+        const ids = new Set([...adb.prepare("SELECT user_id FROM user_asset_groups WHERE group_key = 'device'").all().map(x => x.user_id), ...adb.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all().map(x => x.id)]);
+        const to = [...ids].filter(id => { const x = adb.prepare('SELECT org_id, active, fin_only FROM users WHERE id = ?').get(id); return x && x.active && !x.fin_only && x.org_id === oid; });
+        const text = `Thiết bị sắp hết bảo hành (${list.length}):\n` + list.slice(0, 15).map(r => `• ${r.code} ${txt(r.name, 60)} — ${r.days === 0 ? 'hết hạn hôm nay' : `còn ${r.days} ngày`} (${vnDate(r.warranty_until)})`).join('\n') + (list.length > 15 ? `\n  … và ${list.length - 15} thiết bị khác` : '');
+        for (const id of to) { chat.notify(id, text, 'text', 0); sent++; }
+      }
+      if (sent) log(`Bảo hành thiết bị: đã nhắc ${sent} người`);
+    } catch (e) { log('Lỗi nhắc bảo hành:', e.message); }
+  };
+  tick(); setInterval(tick, 60000);
+}
+
 // ===== API =====
 async function handle(req, res, p, u, { readBody, readRaw, send }) {
   if (!p.startsWith('/api/assets')) return false;
@@ -176,7 +274,9 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     const recent = db.prepare(`SELECT e.id, e.at, e.kind, e.from_text, e.to_text, e.by_user, e.note, a.id AS asset_id, a.name, a.code, a.group_key FROM asset_events e JOIN assets a ON a.id = e.asset_id
       WHERE e.kind <> 'import' AND (${vis})${org.only(u, 'a.org_id')} ORDER BY e.at DESC, e.id DESC LIMIT 20`).all()
       .map(e => ({ ...e, note: e.group_key === 'cks' ? e.note.replace(/Mật khẩu: [^;]*/g, 'Mật khẩu: đổi') : e.note, kindLabel: EVENT_LABEL[e.kind] || e.kind, byName: e.by_user ? userName(e.by_user) : 'Hệ thống' }));
-    send(res, 200, { groups, recent }); return true;
+    const wsql = org.only(u, 'a.org_id') + scopeSql(a, 'device');
+    const warranty = a.device ? warrantyRows(wsql).filter(r => r.days <= WARN_DAYS).slice(0, 12) : [];
+    send(res, 200, { groups, recent, warranty }); return true;
   }
 
   // ---- Danh bạ để chọn người / phòng giữ tài sản (theo nhóm đang thao tác; quản trị viên phòng chỉ thấy phạm vi mình)
@@ -195,9 +295,10 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   if (p === '/api/assets/access') {
     if (!canAssign(u)) return no(403, 'Chỉ root và quản trị viên cấp sở phân nhóm tài sản được.');
     if (m === 'GET') {
-      const rows = adb.prepare(`SELECT id, username, full_name, role, department_id, org_id FROM users WHERE active = 1 AND fin_only = 0 AND role NOT IN ('root', 'prov_lead')${org.only(u)} ORDER BY full_name`).all();
+      const rows = adb.prepare(`SELECT id, username, full_name, role, department_id, org_id, position FROM users WHERE active = 1 AND fin_only = 0 AND role NOT IN ('root', 'prov_lead')${org.only(u)} ORDER BY full_name`).all();
+      const atSo = new Set(adb.prepare('SELECT name FROM positions WHERE at_so = 1').all().map(x => x.name.trim().toLowerCase()));   // chức vụ cấp sở (giống nhóm "Lãnh đạo cấp sở" của Quản trị → Tài khoản)
       const g = new Map(); for (const r of adb.prepare('SELECT user_id, group_key, granted_by, granted_at FROM user_asset_groups').all()) (g.get(r.user_id) || g.set(r.user_id, {}).get(r.user_id))[r.group_key] = { by: r.granted_by ? userName(r.granted_by) : 'Hệ thống chuyển đổi', at: r.granted_at };
-      send(res, 200, { depts: orgTree(u), assignable: GROUPS.filter(k => a[k] && !a.scope[k]), users: rows.map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username, role: r.role, dept: auth.deptLabel(r.department_id), deptId: r.department_id || r.org_id || null, groups: g.get(r.id) || {} })) });
+      send(res, 200, { depts: orgTree(u), assignable: GROUPS.filter(k => a[k] && !a.scope[k]), users: rows.map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username, role: r.role, dept: auth.deptLabel(r.department_id), deptId: r.department_id || null, orgId: r.org_id || null, atSo: r.role === 'unit_lead' || (!r.department_id && atSo.has(String(r.position || '').trim().toLowerCase())), groups: g.get(r.id) || {} })) });
       return true;
     }
     if (m === 'PUT') {
@@ -305,6 +406,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     const t = DETAIL[g], args = [], where = [`a.group_key = '${g}'${org.only(u, 'a.org_id')}${scopeSql(a, g)}`];
     const s = txt(q.get('q'), 100).toLowerCase(); if (s) { where.push(`(lower(a.name) LIKE ? OR lower(a.code) LIKE ? ${g === 'device' ? 'OR lower(d.serial) LIKE ? OR lower(d.model) LIKE ?' : 'OR lower(d.location) LIKE ?'})`); const like = `%${s}%`; args.push(like, like, like, ...(g === 'device' ? [like] : [])); }
     const st = q.get('status'); if (st) { where.push('a.status = ?'); args.push(st); }
+    if (g === 'device' && q.get('warranty')) { const dt = new Date(); dt.setDate(dt.getDate() + WARN_DAYS); const exp = q.get('warranty') === 'expired'; where.push(exp ? "d.warranty_until <> '' AND d.warranty_until < ?" : "d.warranty_until <> '' AND d.warranty_until <= ?"); args.push(exp ? today() : today(dt)); where.push(`a.status <> '${DISPOSED}'`); }
     const size = Math.min(200, Math.max(1, +q.get('size') || 50)), from = `FROM assets a LEFT JOIN ${t.table} d ON d.asset_id = a.id WHERE ${where.join(' AND ')}`;
     const total = db.prepare(`SELECT COUNT(*) AS c ${from}`).get(...args).c, pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, +q.get('page') || 1));
     const items = db.prepare(`SELECT a.*, ${t.cols.map(c => 'd.' + c).join(', ')} ${from} ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(...args, size, (page - 1) * size).map(assetRow);
@@ -313,23 +415,35 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   if (p === '/api/assets' && m === 'POST') {
     const d = await readBody(req), g = String(d.group || '');
     if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ (chứng thư chữ ký số thêm ở mục riêng).'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
-    const name = txt(d.name, 300); if (!name) return no(400, 'Thiếu tên tài sản.');
-    const n = d.quantity == null || d.quantity === '' ? 1 : +d.quantity; if (!Number.isInteger(n) || n < 1 || n > 500) return no(400, 'Số lượng phải từ 1 đến 500.');
-    const oid = org.mine(u), dept = intOrNull(d.dept_id), holder = intOrNull(d.holder_id);
-    if (Number.isNaN(dept) || Number.isNaN(holder)) return no(400, 'Người / phòng giữ không hợp lệ.');
-    checkHolder(a, g, oid, dept, holder);
-    const det = cleanDetail(g, d), note = txt(d.note, 1000), now = sqlNow(), at = Date.now(), status = holder || dept ? FLOW[g].issue[0] : START[g], ids = [];
-    tx(() => {
-      const codes = nextCodes(oid, n), insA = db.prepare('INSERT INTO assets (group_key, org_id, code, name, status, dept_id, holder_id, note, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      const cols = Object.keys(det), insD = db.prepare(`INSERT INTO ${DETAIL[g].table} (asset_id${cols.map(c => ', ' + c).join('')}) VALUES (?${cols.map(() => ', ?').join('')})`);
-      const insE = db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, by_user, note) VALUES (?, ?, ?, 'create', ?, ?, ?)"), ht = holderText(dept, holder);
-      for (const code of codes) {
-        const id = Number(insA.run(g, oid, code, name, status, dept, holder, note, now, now, u.id).lastInsertRowid); ids.push(id);
-        insD.run(id, ...cols.map(c => det[c])); insE.run(id, oid, at, status + (ht ? ' · ' + ht : ''), u.id, n > 1 ? `Nhập ${n} cái cùng lúc` : '');
-      }
-    });
-    auth.audit(u, 'asset_create', `${LABEL[g]}: ${n} × "${name}"`, req);
-    send(res, 201, { ids, items: ids.map(id => assetRow(db.prepare('SELECT * FROM assets WHERE id = ?').get(id))) }); return true;
+    const r = createBatch(u, a, g, d);
+    auth.audit(u, 'asset_create', `${LABEL[g]}: ${r.n} × "${r.name}"`, req);
+    send(res, 201, { ids: r.ids, items: r.ids.map(id => assetRow(db.prepare('SELECT * FROM assets WHERE id = ?').get(id))) }); return true;
+  }
+  // ---- Excel: tải mẫu, xuất danh sách, import (xem trước → ghi)
+  if (p === '/api/assets/import-template' && m === 'GET') {
+    const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
+    const T = XL[g]; sendXlsx(res, `Mau-nhap-${g === 'device' ? 'thiet-bi' : 'tai-san-khac'}.xlsx`, writeXlsx({ name: LABEL[g], head: T.map(c => c[1]), widths: T.map(c => c[2]), rows: [XL_SAMPLE[g]] })); return true;
+  }
+  if (p === '/api/assets/export' && m === 'GET') {
+    const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
+    const t = DETAIL[g], args = [], where = [`a.group_key = '${g}'${org.only(u, 'a.org_id')}${scopeSql(a, g)}`], s = txt(q.get('q'), 100).toLowerCase();
+    if (s) { where.push('(lower(a.name) LIKE ? OR lower(a.code) LIKE ?)'); args.push(`%${s}%`, `%${s}%`); } if (q.get('status')) { where.push('a.status = ?'); args.push(q.get('status')); }
+    const rows = db.prepare(`SELECT a.*, ${t.cols.map(c => 'd.' + c).join(', ')} FROM assets a LEFT JOIN ${t.table} d ON d.asset_id = a.id WHERE ${where.join(' AND ')} ORDER BY a.id LIMIT 20000`).all(...args).map(assetRow);
+    const cols = ['code', 'name', 'status', 'holder', ...t.cols, 'note'], head = ['Mã tài sản', 'Tên', 'Trạng thái', 'Đang giữ', ...XL[g].filter(c => t.cols.includes(c[0])).map(c => c[1]), 'Ghi chú'];
+    sendXlsx(res, `${g === 'device' ? 'Thiet-bi' : 'Tai-san-khac'}-${today()}.xlsx`, writeXlsx({ name: LABEL[g], head, widths: head.map(() => 18), rows: rows.map(r => cols.map(c => typeof r[c] === 'number' ? r[c] : r[c] ?? '')) }));
+    auth.audit(u, 'asset_export', `${LABEL[g]}: ${rows.length} dòng`, req); return true;
+  }
+  if (p === '/api/assets/import' && m === 'POST') {
+    const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
+    let parsed; try { parsed = parseImport(g, await readRaw(req), a, u); } catch (e) { return no(400, e.message); }
+    const apply = q.get('mode') === 'apply', ready = parsed.ready;
+    if (apply) {
+      if (!ready.length) return no(400, 'Không có dòng hợp lệ để ghi.');
+      if (parsed.skipped.length) return no(400, 'File còn dòng lỗi — sửa hoặc xóa các dòng đó rồi nhập lại (không ghi nửa chừng).');
+      let total = 0; tx(() => ready.forEach(r => { total += createBatch(u, a, g, r.data, { noTx: true }).n; }));
+      auth.audit(u, 'asset_import', `${LABEL[g]}: ${ready.length} dòng, ${total} tài sản`, req); parsed.created = total;
+    }
+    send(res, 200, { mode: apply ? 'apply' : 'preview', total: parsed.total, created: parsed.created, ready: ready.map(({ data, ...x }) => x), skipped: parsed.skipped }); return true;
   }
   const im = p.match(/^\/api\/assets\/(\d+)(\/events)?$/);
   if (im) {
@@ -380,4 +494,4 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   return no(404, 'Không có API này');
 }
 
-module.exports = { ON, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };
+module.exports = { ON, startAlerts, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };

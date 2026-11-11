@@ -69,11 +69,18 @@
     const rec = d.recent.map(r => `<div class="as-li"><span class="n"><b>${e(r.kindLabel)}</b> ${r.code ? `<span class="as-code">${e(r.code)}</span>` : ''} ${e(r.name)}${r.to_text ? ` <small>→ ${e(r.to_text)}</small>` : ''}</span><small>${when(r.at)}</small></div>`).join('');
     return `<div class="as-groups">${groups().map(card).join('')}</div>
       <div class="as-cols"><section class="fx-card"><h2 class="as-h2">Hoạt động gần đây</h2>${rec || '<p class="mut">Chưa có hoạt động nào.</p>'}</section>
-      <section class="fx-card"><h2 class="as-h2">Gợi ý</h2><div class="as-tips">
+      <div class="as-stack">${warrantyCard(d.warranty)}<section class="fx-card"><h2 class="as-h2">Gợi ý</h2><div class="as-tips">
         ${A.groups.cks ? '<p><i class="fa-solid fa-lock"></i> Mật khẩu chứng thư chỉ root và người nhập admin_key xem được; quản trị viên (trừ root) không xem, không xuất biên bản.</p>' : ''}
         ${A.groups.device || A.groups.other ? `<p><i class="fa-solid fa-hashtag"></i> Mã tài sản tự sinh: <span class="as-code">${esc(A.assetCode || 'mã sở') }-ngày tháng năm-số thứ tự</span>.</p>` : ''}
         ${A.canAssign ? '<p><i class="fa-solid fa-user-shield"></i> Vào <a href="#access">Phân quyền</a> để giao nhóm tài sản cho người trong sở.</p>' : ''}
-        <p><i class="fa-solid fa-calendar-check"></i> Cảnh báo bảo hành / kiểm kê định kỳ sẽ có ở bản sau.</p></div></section></div>`;
+        ${A.groups.device ? '<p><i class="fa-solid fa-calendar-check"></i> Thiết bị sắp hết bảo hành được nhắc qua Thông báo vào 07:30 khi còn 30, 14, 7, 3, 1 và 0 ngày.</p>' : ''}</div></section></div></div>`;
+  }
+
+  /** Khối "Bảo hành sắp hết" ở Tổng quan (chỉ người quản lý nhóm thiết bị): còn ≤ 60 ngày hoặc đã hết */
+  function warrantyCard(list) {
+    if (!A.groups.device) return '';
+    const e = esc, row = r => `<a class="as-li as-wl" href="#device" data-wr="${r.days < 0 ? 'expired' : 'soon'}"><span class="n"><span class="as-code">${e(r.code)}</span> ${e(r.name)}</span><span class="as-st ${r.days < 0 ? 'bad' : r.days <= 14 ? 'warn' : 'info'}">${r.days < 0 ? `Hết ${-r.days} ngày` : r.days === 0 ? 'Hôm nay' : `Còn ${r.days} ngày`}</span></a>`;
+    return `<section class="fx-card"><h2 class="as-h2">Bảo hành sắp hết</h2>${(list || []).map(row).join('') || '<p class="mut">Không có thiết bị nào sắp hết bảo hành trong 60 ngày tới.</p>'}</section>`;
   }
 
   // ============ Chữ ký số ============
@@ -104,7 +111,7 @@
     const stops = Object.entries(h).map(([k, v]) => { const a = acc / tot * 100; acc += v; return `${colour(k)} ${a}% ${acc / tot * 100}%`; }).join(',');
     const mg = {}; r.forEach(x => { const k = x.manager.replace('ỦY BAN NHÂN DÂN ', 'UBND ') || '(chưa có)'; mg[k] = (mg[k] || 0) + 1; });
     const top = Object.entries(mg).sort((a, b) => b[1] - a[1]).slice(0, 10), max = top.length ? top[0][1] : 1;
-    const list = (rows, cols) => rows.length ? `<div class="fx-card as-tw"><table class="as-table"><thead><tr><th>STT</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map((x, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${e(c[1](x))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : null;
+    const list = (rows, cols) => rows.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table"><thead><tr><th>STT</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map((x, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${e(c[1](x))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : null;
     return `<div class="as-kpis">${kpi('Tổng số CTS', r.length)}${kpi('Đã đề nghị', n(x => x.state === 'ĐÃ ĐỀ NGHỊ'))}${kpi('Đã nhận về', n(x => x.state === 'ĐÃ NHẬN VỀ'), 'h')}${kpi('Đã bàn giao', n(x => x.hstate === 'ĐÃ BÀN GIAO'), 's')}
       ${kpi('Đang lưu trữ', n(x => x.hstate === 'ĐANG LƯU TRỮ'))}${kpi('Chờ thu hồi', n(x => x.hstate === 'CHỜ THU HỒI'), 'w')}${kpi('Đã thu hồi', n(x => x.hstate === 'ĐÃ THU HỒI'), 'd')}</div>
       <h2 class="as-sh">I. Thống kê tổng hợp theo loại CTS</h2>
@@ -289,8 +296,8 @@
       dropZone(main.querySelector('#impDrop'), load, '.xlsx');
     };
     const fileCard = (f, ok, msg) => `<div class="as-file${ok ? '' : ' bad'}"><span class="fi"><i class="fa-solid ${ok ? 'fa-file-excel' : 'fa-triangle-exclamation'}"></i></span><div><b>${esc(f.name)}</b><small>${msg}</small></div><button type="button" class="fx-btn sm" data-reset>Đổi file</button></div>`;
-    const lists = p => [p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} dòng sẽ được ghi</button><div class="as-collb"><div class="as-tw"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
-      p.skipped.length ? `<div class="as-coll"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.skipped.length} dòng bị bỏ qua (xem lý do)</button><div class="as-collb"><div class="as-tw"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên</th><th>Lý do</th></tr></thead><tbody>${p.skipped.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''].join('');
+    const lists = p => [p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} dòng sẽ được ghi</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
+      p.skipped.length ? `<div class="as-coll"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.skipped.length} dòng bị bỏ qua (xem lý do)</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên</th><th>Lý do</th></tr></thead><tbody>${p.skipped.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''].join('');
     async function load(f) {
       err.textContent = '';
       if (!/\.xlsx$/i.test(f.name)) { main.innerHTML = fileCard(f, false, 'Chỉ nhận file .xlsx'); main.querySelector('[data-reset]').onclick = reset; apply.disabled = true; return; }
@@ -312,19 +319,21 @@
   }
 
   // ============ Thiết bị điện tử / Tài sản khác ============
-  const L = { device: { q: '', status: '', page: 1, size: 20, data: null }, other: { q: '', status: '', page: 1, size: 20, data: null } };
+  const L = { device: { q: '', status: '', warranty: '', page: 1, size: 20, data: null }, other: { q: '', status: '', page: 1, size: 20, data: null } };
   const money = n => n == null || n === '' ? '' : num(n);
   async function vAsset(g) {
     if (!A.groups[g]) return empty('lock', `Bạn không quản lý nhóm ${G[g].label}`);
-    const s = L[g], qs = new URLSearchParams({ group: g, q: s.q, status: s.status, page: s.page, size: s.size });
+    const s = L[g], qs = new URLSearchParams({ group: g, q: s.q, status: s.status, page: s.page, size: s.size, warranty: g === 'device' ? s.warranty || '' : '' });
     const d = await req('GET', '/api/assets?' + qs); s.data = d; s.page = d.page;
     setTimeout(() => bindAsset(g), 0);
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="aQ" value="${esc(s.q)}" placeholder="${g === 'device' ? 'Tìm mã, tên, model, serial…' : 'Tìm mã, tên, vị trí…'}" aria-label="Tìm tài sản" autocomplete="off"></label>
       <select class="fx-sel" id="aSt" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option>${d.statuses.map(x => `<option${x === s.status ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      ${g === 'device' ? `<select class="fx-sel" id="aWr" aria-label="Lọc bảo hành"><option value="">Bảo hành: tất cả</option><option value="soon"${s.warranty === 'soon' ? ' selected' : ''}>Sắp hết (≤ 60 ngày)</option><option value="expired"${s.warranty === 'expired' ? ' selected' : ''}>Đã hết</option></select>` : ''}
+      <button type="button" class="fx-btn" id="aXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button>
       <button type="button" class="fx-btn pri" id="aAdd"><i class="fa-solid fa-plus"></i> Thêm ${g === 'device' ? 'thiết bị' : 'tài sản'}</button></div>
       <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr>${g === 'device' ? '<th>Mã tài sản</th><th>Tên / Model</th><th>Loại</th><th>Serial</th><th>Đang giữ</th><th>Trạng thái</th><th>Bảo hành</th>'
         : '<th>Mã tài sản</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Đang giữ</th><th>Nguyên giá</th><th>Trạng thái</th>'}</tr></thead><tbody>
-      ${d.items.length ? d.items.map(x => g === 'device' ? `<tr class="row" data-id="${x.id}" tabindex="0"><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}${x.model ? ` <small class="mut">${esc(x.model)}</small>` : ''}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Serial" class="as-code">${esc(x.serial || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Trạng thái">${pill(x.status)}</td><td data-l="Bảo hành">${x.warranty_until ? vn(x.warranty_until) : '—'}</td></tr>`
+      ${d.items.length ? d.items.map(x => g === 'device' ? `<tr class="row" data-id="${x.id}" tabindex="0"><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}${x.model ? ` <small class="mut">${esc(x.model)}</small>` : ''}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Serial" class="as-code">${esc(x.serial || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Trạng thái">${pill(x.status)}</td><td data-l="Bảo hành">${warrantyCell(x.warranty_until, x.status)}</td></tr>`
         : `<tr class="row" data-id="${x.id}" tabindex="0"><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Vị trí">${esc(x.location || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Nguyên giá" class="as-r">${money(x.price)}</td><td data-l="Trạng thái">${pill(x.status)}</td></tr>`).join('')
         : `<tr><td colspan="7">${empty(G[g].icon, `Chưa có ${g === 'device' ? 'thiết bị' : 'tài sản'} nào`, s.q || s.status ? 'Thử bỏ bộ lọc.' : 'Bấm "Thêm" để nhập; nhập nhiều cái cùng lúc bằng ô Số lượng.')}</td></tr>`}</tbody></table></div>
       <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="aSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === s.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span>Tổng: ${d.total}</span><nav class="as-pager" id="aPager" aria-label="Phân trang"></nav></div>`;
@@ -334,8 +343,21 @@
     let t; $('aQ').oninput = ev => { clearTimeout(t); t = setTimeout(async () => { s.q = ev.target.value; s.page = 1; const pos = ev.target.selectionStart; await render(); const i = $('aQ'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 300); };
     $('aSt').onchange = ev => { s.status = ev.target.value; s.page = 1; render(); }; $('aSize').onchange = ev => { s.size = +ev.target.value; s.page = 1; render(); };
     $('aAdd').onclick = () => assetForm(g);
+    if ($('aWr')) $('aWr').onchange = ev => { s.warranty = ev.target.value; s.page = 1; render(); };
+    $('aXls').onclick = () => download(`/api/assets/export?${new URLSearchParams({ group: g, q: s.q, status: s.status })}`).catch(e => toast(e.message, 'err'));
     const open = tr => assetDetail(g, +tr.dataset.id);
     view.querySelectorAll('tr.row').forEach(tr => { tr.onclick = () => open(tr); tr.onkeydown = ev => { if (ev.key === 'Enter') open(tr); }; });
+  }
+  /** Ô bảo hành: ngày + nhãn khi còn ≤ 60 ngày / đã hết */
+  function warrantyCell(iso, status) {
+    if (!iso) return '—'; const t = new Date(); t.setHours(0, 0, 0, 0); const dd = Math.round((new Date(iso + 'T00:00') - t) / 864e5);
+    if (status === 'ĐÃ THANH LÝ' || dd > 60) return vn(iso);
+    return `${vn(iso)} <span class="as-st ${dd < 0 ? 'bad' : dd <= 14 ? 'warn' : 'info'}">${dd < 0 ? 'Hết hạn' : dd === 0 ? 'Hôm nay' : dd + ' ngày'}</span>`;
+  }
+  /** Tải tệp từ máy chủ (Excel mẫu / xuất danh sách) */
+  async function download(url) {
+    const res = await req('GET', url, null, true), m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('Content-Disposition') || ''), a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob()); a.download = m ? decodeURIComponent(m[1]) : 'tai-san.xlsx'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   let PEOPLE = {};
   async function people(g) { return PEOPLE[g] ||= await req('GET', '/api/assets/people?group=' + g); }
@@ -417,10 +439,39 @@
   // ============ Nhập Excel ============
   function vImport() {
     const noSec = A.adminNoSecret;
-    setTimeout(() => { const b = $('impCks'); if (b) b.onclick = importDlg; }, 0);
-    return `<div class="as-two">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư chờ cấp phát</h3><p class="mut as-p">File Excel (.xlsx) do Cục Chứng thực số trả về: chỉ bổ sung mã thiết bị, mã CTS, mật khẩu cho chứng thư đang CHỜ CẤP PHÁT (không thêm chứng thư mới).${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
+    setTimeout(() => {
+      const b = $('impCks'); if (b) b.onclick = importDlg;
+      view.querySelectorAll('[data-tpl]').forEach(x => { x.onclick = () => download('/api/assets/import-template?group=' + x.dataset.tpl).catch(e => toast(e.message, 'err')); });
+      view.querySelectorAll('[data-xl]').forEach(z => dropZone(z, f => xlImport(z.dataset.xl, f), '.xlsx'));
+    }, 0);
+    return `<div class="as-imps">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư chờ cấp phát</h3><p class="mut as-p">File Excel (.xlsx) do Cục Chứng thực số trả về: chỉ bổ sung mã thiết bị, mã CTS, mật khẩu cho chứng thư đang CHỜ CẤP PHÁT (không thêm chứng thư mới).${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
         <button type="button" class="fx-btn pri" id="impCks"${noSec ? ' disabled' : ''}><i class="fa-solid fa-file-import"></i> Mở Import chứng thư</button></div>` : ''}
-      ${A.groups.device || A.groups.other ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-file-excel"></i> Thiết bị / Tài sản khác — Excel mẫu</h3><p class="mut as-p">Nhập hàng loạt từ file Excel (tải mẫu, xem trước từng dòng, dòng lỗi không chặn dòng khác) sẽ có ở bản sau. Hiện nhập nhiều cái cùng lúc bằng ô <b>Số lượng</b> trong hộp "Thêm".</p><span class="as-st grey">Sắp có</span></div>` : ''}</div>`;
+      ${['device', 'other'].filter(g => A.groups[g]).map(g => `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid ${G[g].icon}"></i> ${G[g].label} — nhập từ Excel</h3><p class="mut as-p">Tải file mẫu, điền (mỗi dòng một loại, cột <b>Số lượng</b> tạo nhiều tài sản cùng lúc, mỗi cái một mã), rồi thả file vào đây. Có xem trước từng dòng; dòng lỗi được liệt kê lý do, phải sửa hết mới ghi.</p><div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="${g}"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" data-xl="${g}"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div></div>`).join('')}</div>`;
+  }
+
+  /** Import Excel thiết bị / tài sản khác: xem trước → ghi (một giao dịch; còn dòng lỗi thì không ghi) */
+  async function xlImport(g, f) {
+    if (!/\.xlsx$/i.test(f.name)) return toast('Chỉ nhận file .xlsx', 'err');
+    const b = openDlg(`Nhập ${G[g].label.toLowerCase()} từ Excel`, `<div class="as-imp"><div id="xlMain"><div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang đọc file...</div></div><div class="fx-err" id="xlErr" role="alert"></div>
+      <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" id="xlGo" disabled><i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách</button></div></div>`, { wide: true });
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    const main = b.querySelector('#xlMain'), go = b.querySelector('#xlGo'), err = b.querySelector('#xlErr'), buf = await f.arrayBuffer(), e = esc;
+    try {
+      const p = await req('POST', `/api/assets/import?group=${g}&mode=preview`, buf), n = p.ready.reduce((s, x) => s + x.qty, 0);
+      const tbl = (cols, rows) => `<div class="as-tw as-scroll"><table class="as-table"><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+      main.innerHTML = `<div class="as-file"><span class="fi"><i class="fa-solid fa-file-excel"></i></span><div><b>${e(f.name)}</b><small>Đã đọc xong</small></div></div>
+        <div class="as-istats"><div class="fx-card as-kpi"><small>Dòng trong file</small><b>${p.total}</b></div><div class="fx-card as-kpi s"><small>Hợp lệ (${num(n)} tài sản)</small><b>${p.ready.length}</b></div><div class="fx-card as-kpi ${p.skipped.length ? 'd' : ''}"><small>Lỗi</small><b>${p.skipped.length}</b></div></div>
+        ${p.skipped.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.skipped.length} dòng lỗi — sửa file rồi nhập lại</button><div class="as-collb">${tbl(['Dòng', 'Tên', 'Lý do'], p.skipped.map(x => `<tr><td>${x.line}</td><td>${e(x.name)}</td><td>${e(x.reason)}</td></tr>`).join(''))}</div></div>` : ''}
+        ${p.ready.length ? `<div class="as-coll${p.skipped.length ? '' : ' on'}"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} dòng sẽ được ghi</button><div class="as-collb">${tbl(['Dòng', 'Tên', 'Số lượng', 'Phòng giữ'], p.ready.map(x => `<tr><td>${x.line}</td><td>${e(x.name)}</td><td>${x.qty}</td><td>${e(x.dept) || 'Kho'}</td></tr>`).join(''))}</div></div>` : ''}
+        ${p.skipped.length ? '<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Chỉ ghi được khi không còn dòng lỗi (tránh nhập thiếu một nửa).</p>' : ''}`;
+      main.querySelectorAll('.as-collh').forEach(h => { h.onclick = () => h.parentNode.classList.toggle('on'); });
+      go.disabled = !p.ready.length || !!p.skipped.length; go.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách${p.ready.length ? ` (${num(n)})` : ''}`;
+    } catch (er) { main.innerHTML = `<div class="as-file bad"><span class="fi"><i class="fa-solid fa-triangle-exclamation"></i></span><div><b>${e(f.name)}</b><small>${e(er.message)}</small></div></div>`; }
+    go.onclick = async () => {
+      go.disabled = true; err.textContent = '';
+      try { const r = await req('POST', `/api/assets/import?group=${g}&mode=apply`, buf); dlg.close(); toast(`Đã nhập ${num(r.created)} ${G[g].label.toLowerCase()}`); L[g].page = 1; location.hash = g; render(); }
+      catch (er) { err.textContent = er.message; go.disabled = false; }
+    };
   }
 
   // ============ Đơn vị quản lý CTS ============
@@ -455,32 +506,33 @@
   /** Hàng người dùng gom theo CÂY TỔ CHỨC (cơ quan → sở → đơn vị / phòng → phòng con), thu / phóng từng nút; người chưa có phòng ở nhóm cuối */
   const accShut = new Set(); let accInit = false, ACC = null;
   function accRows(d) {
-    const e = esc, cols = d.assignable.length + 3, by = new Map(), kids = new Map();
-    d.users.forEach(u => { const k = u.deptId || 0; (by.get(k) || by.set(k, []).get(k)).push(u); });
-    d.depts.forEach(x => { const k = x.parent || 0; (kids.get(k) || kids.set(k, []).get(k)).push(x); });
-    const cnt = new Map(), count = x => { if (!cnt.has(x.id)) cnt.set(x.id, (by.get(x.id) || []).length + (kids.get(x.id) || []).reduce((s, c) => s + count(c), 0)); return cnt.get(x.id); };
-    if (!accInit) { accInit = true; d.depts.filter(x => x.level >= 3).forEach(x => accShut.add(x.id)); }   // lần đầu: mở tới cấp sở, phòng đóng
-    const urow = (u, depth) => `<tr class="as-urow"><td data-l="Người dùng" style="padding-left:${12 + depth * 22}px"><b>${e(u.name)}</b> <small class="mut">${e(u.username)}</small></td><td data-l="Phòng">${e(u.dept)}</td>${d.assignable.map(g => `<td data-l="${G[g].label}"><button type="button" class="as-sw" role="switch" aria-checked="${!!u.groups[g]}" data-sw="${g}" data-u="${u.id}" aria-label="${G[g].label} cho ${e(u.name)}"><i></i></button></td>`).join('')}<td data-l="Phân bởi" class="mut">${e([...new Set(Object.values(u.groups).map(x => x.by))].join(', '))}</td></tr>`;
-    const out = [], used = new Set();
+    const e = esc, cols = d.assignable.length + 3, by = new Map(), kids = new Map(), add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
+    // Cùng cách chia như Quản trị → Tài khoản: lãnh đạo cấp sở (chức vụ cấp sở, không thuộc phòng) → các phòng / đơn vị → "Chưa thuộc phòng"
+    d.users.forEach(u => add(by, u.atSo ? 'so' + u.orgId : u.deptId ? String(u.deptId) : 'none' + u.orgId, u));
+    d.depts.forEach(x => add(kids, x.parent ? String(x.parent) : '0', x));
+    const cnt = new Map(), count = x => { const k = String(x.id); if (!cnt.has(k)) cnt.set(k, (by.get(k) || []).length + (x.level === 2 ? (by.get('so' + k) || []).length + (by.get('none' + k) || []).length : 0) + (kids.get(k) || []).reduce((s, c) => s + count(c), 0)); return cnt.get(k); };
+    if (!accInit) { accInit = true; d.depts.filter(x => x.level >= 3).forEach(x => accShut.add(String(x.id))); }   // lần đầu: mở tới cấp sở, phòng đóng
+    const urow = (u, depth) => `<tr class="as-urow"><td data-l="" class="as-un" style="padding-left:${12 + depth * 22}px"><b>${e(u.name)}</b> <small class="mut">${e(u.username)}</small></td><td data-l="Phòng" class="as-hide-m">${e(u.dept)}</td>${d.assignable.map(g => `<td data-l="${G[g].label}"><button type="button" class="as-sw" role="switch" aria-checked="${!!u.groups[g]}" data-sw="${g}" data-u="${u.id}" aria-label="${G[g].label} cho ${e(u.name)}"><i></i></button></td>`).join('')}<td data-l="Phân bởi" class="mut">${e([...new Set(Object.values(u.groups).map(x => x.by))].join(', '))}</td></tr>`;
+    const out = [];
+    const head = (key, depth, cls, icon, name, n) => { const shut = accShut.has(key); out.push(`<tr class="as-grp ${cls}" data-g="${key}" tabindex="0" role="button" aria-expanded="${!shut}"><td colspan="${cols}" style="padding-left:${10 + depth * 22}px"><i class="fa-solid fa-chevron-down as-chev${shut ? ' shut' : ''}"></i> <i class="fa-solid ${icon}"></i> ${e(name)} <em>${n}</em></td></tr>`); return !shut; };
+    const leaf = (key, depth, icon, name) => { const us = by.get(key) || []; if (us.length && head(key, depth, 'l3', icon, name, us.length)) us.forEach(u => out.push(urow(u, depth + 1))); };
     const walk = (x, depth) => {
-      used.add(x.id); const n = count(x); if (!n) return; const shut = accShut.has(x.id);
-      out.push(`<tr class="as-grp l${Math.min(x.level, 4)}" data-g="${x.id}" tabindex="0" role="button" aria-expanded="${!shut}"><td colspan="${cols}" style="padding-left:${10 + depth * 22}px"><i class="fa-solid fa-chevron-down as-chev${shut ? ' shut' : ''}"></i> <i class="fa-solid ${x.level <= 2 ? 'fa-sitemap' : 'fa-people-group'}"></i> ${e(x.name)} <em>${n}</em></td></tr>`);
-      if (shut) { (kids.get(x.id) || []).forEach(c => markUsed(c)); return; }
-      (by.get(x.id) || []).forEach(u => out.push(urow(u, depth + 1))); (kids.get(x.id) || []).forEach(c => walk(c, depth + 1));
+      const k = String(x.id), n = count(x); if (!n) return;
+      if (!head(k, depth, 'l' + Math.min(x.level, 4), x.level <= 2 ? 'fa-sitemap' : 'fa-people-group', x.name, n)) return;
+      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', 'Lãnh đạo cấp sở'); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
+      (kids.get(k) || []).forEach(c => walk(c, depth + 1));
+      if (x.level === 2) leaf('none' + k, depth + 1, 'fa-circle-question', 'Chưa thuộc phòng');
     };
-    const markUsed = x => { used.add(x.id); (kids.get(x.id) || []).forEach(markUsed); };
-    (kids.get(0) || []).forEach(x => walk(x, 0));
-    const rest = d.users.filter(u => !u.deptId || !used.has(u.deptId));
-    if (rest.length) { const shut = accShut.has(-1); out.push(`<tr class="as-grp l3" data-g="-1" tabindex="0" role="button" aria-expanded="${!shut}"><td colspan="${cols}"><i class="fa-solid fa-chevron-down as-chev${shut ? ' shut' : ''}"></i> <i class="fa-solid fa-user-slash"></i> Chưa thuộc phòng / đơn vị <em>${rest.length}</em></td></tr>`); if (!shut) out.push(...rest.map(u => urow(u, 1))); }
+    (kids.get('0') || []).forEach(x => walk(x, 0));
     return out.join('') || `<tr><td colspan="${cols}">${empty('users', 'Chưa có người dùng nào trong sở')}</td></tr>`;
   }
   async function vAccess() {
     if (!A.canAssign) return empty('lock', 'Chỉ root và quản trị viên cấp sở phân nhóm được');
     const d = await req('GET', '/api/assets/access'), e = esc; ACC = d;
     setTimeout(() => {
-      const tog = g => { const id = +g.dataset.g; if (accShut.has(id)) accShut.delete(id); else accShut.add(id); $('acBody').innerHTML = accRows(ACC); };
+      const tog = g => { const id = g.dataset.g; if (accShut.has(id)) accShut.delete(id); else accShut.add(id); $('acBody').innerHTML = accRows(ACC); };
       $('acAll').onclick = () => { accShut.clear(); $('acBody').innerHTML = accRows(ACC); };
-      $('acNone').onclick = () => { ACC.depts.forEach(x => accShut.add(x.id)); accShut.add(-1); $('acBody').innerHTML = accRows(ACC); };
+      $('acNone').onclick = () => { ACC.depts.forEach(x => { accShut.add(String(x.id)); if (x.level === 2) { accShut.add('so' + x.id); accShut.add('none' + x.id); } }); $('acBody').innerHTML = accRows(ACC); };
       $('acBody').onkeydown = ev => { const g = ev.target.closest('.as-grp'); if (g && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); tog(g); } };
       $('acBody').onclick = async ev => {
         const g = ev.target.closest('.as-grp'); if (g) return tog(g);
@@ -516,6 +568,7 @@
     nav.style.setProperty('--ind-t', a.offsetTop + 'px'); nav.style.setProperty('--ind-h', a.offsetHeight + 'px'); nav.classList.add('ind');
     if (!nav.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => nav.classList.add('ready')));
   }
+  view.addEventListener('click', ev => { const w = ev.target.closest('[data-wr]'); if (w) { L.device.warranty = w.dataset.wr; L.device.page = 1; } });
   addEventListener('resize', moveInd); addEventListener('hashchange', () => render());
 
   (async () => {
