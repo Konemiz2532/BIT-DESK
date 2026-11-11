@@ -512,7 +512,9 @@ const TIER_CTX = {
 const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
-const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+// Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
+// đã tạo sẵn trong một phiên token thật (auth.js enrollLinks), không có mã đó thì mọi API /api/auth/device-enroll/* đều báo "hết hạn / không hợp lệ"
+const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
 const FIN_ONLY_PAGES = ['/chitieu.html', '/change-password.html'];   // Lần 135: tài khoản chỉ dùng QLCT chỉ mở được các trang HTML này (trang khác → về Quản lý chi tiêu); file js / css / asset vẫn tải được (không chứa dữ liệu)
 const FIN_ONLY_DENY = { code: 'FIN_ONLY', error: 'Tài khoản này chỉ dùng Quản lý chi tiêu.' };
 const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó

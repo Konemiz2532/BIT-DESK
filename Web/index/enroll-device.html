@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thêm thiết bị</title>
+<link rel="icon" type="image/svg+xml" href="asset/favicon-bit.svg" />
+<link rel="icon" type="image/png" sizes="64x64" href="asset/favicon-bit.png" />
+<meta name="theme-color" content="#0f172a" />
+<script src="js/theme.js"></script>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/auth.css">
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="shade"></div>
+
+<div class="hero">
+  <h1>CHUYỂN ĐỔI SỐ<span>NINH BÌNH</span></h1>
+  <i></i>
+  <p>Hệ thống quản lý &amp; theo dõi thực hiện nhiệm vụ</p>
+</div>
+
+<!-- Mở từ mã QR trên máy tính (Cài đặt → Xác thực 2 lớp → "Tạo mã QR cho thiết bị khác") — KHÔNG cần đăng nhập ở đây, chỉ ký passkey khớp đúng mã
+     một-lần trong địa chỉ (?t=...). Mã hết hạn sau 10 phút hoặc dùng rồi thì trang này báo lỗi, không làm được gì khác. Xem js/enroll-device.js, server/auth.js (enrollLinks) -->
+<main class="page">
+  <div class="card" id="card">
+    <img class="logo" alt="Logo Chuyển đổi số Ninh Bình" src="asset/logo-login.jpg">
+    <h2>THÊM THIẾT BỊ ĐĂNG NHẬP</h2>
+    <p class="sub" id="sub">Đang kiểm tra mã…</p>
+    <div id="body"></div>
+    <div class="msg" id="msg" role="alert"></div>
+  </div>
+</main>
+<div class="foot" id="foot">© 2026 Bản quyền thuộc về Konemiz2532</div>
+
+<script src="js/auth-bg.js"></script>
+<script src="js/config-web.js"></script>
+<script src="js/webauthn.js"></script>
+<script src="js/enroll-device.js"></script>
+</body>
+</html>

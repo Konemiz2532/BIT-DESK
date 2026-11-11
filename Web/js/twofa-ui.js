@@ -28,7 +28,7 @@ const TwofaUI = {
           <div class="muted-s">Dùng để đăng nhập toàn quyền trên máy không cắm được token (vd điện thoại) bằng Face ID / vân tay / mã PIN của chính máy đó. Thêm ngay trên điện thoại,
             hoặc bấm "Thêm thiết bị này" ở đây rồi chọn <b>Dùng thiết bị khác</b> → quét mã QR bằng điện thoại để đăng ký điện thoại từ máy đang mở trang này.</div>
           ${st.passkeys.length ? `<div class="pk-list">${st.passkeys.map(p => `<div class="pk-row" data-pk="${p.id}"><span><i class="fa-solid fa-mobile-screen-button"></i> ${esc(p.label || 'Thiết bị #' + p.id)}<small>Thêm ${day(p.addedAt)}${p.lastUsed ? ` · dùng gần nhất ${day(p.lastUsed)}` : ''}</small></span>${full ? '<button type="button" class="btn ghost small danger-text" data-pk-del><i class="fa-solid fa-trash"></i> Gỡ</button>' : ''}</div>`).join('')}</div>` : ''}</div>
-        ${full ? '<button type="button" class="btn ghost small" data-tfa="passkey"><i class="fa-solid fa-plus"></i> Thêm thiết bị này</button>' : ''}
+        ${full ? '<button type="button" class="btn ghost small" data-tfa="passkey"><i class="fa-solid fa-plus"></i> Thêm thiết bị này</button><button type="button" class="btn ghost small" data-tfa="passkeyQr"><i class="fa-solid fa-qrcode"></i> Tạo mã QR cho thiết bị khác</button>' : ''}
       </div>
       <div class="key-box" style="margin-top:10px">
         <div class="grow"><b><i class="fa-solid fa-mobile-screen"></i> Google Authenticator</b> ${st.totp ? '<span class="badge s-ok">Đã đăng ký</span>' : '<span class="badge s-warn">Chưa đăng ký</span>'}
@@ -95,6 +95,21 @@ const TwofaUI = {
   async removePasskey(id) {
     if (!await Dlg.confirm('Gỡ thiết bị này? Máy đó sẽ không đăng nhập toàn quyền bằng Face ID / vân tay được nữa (vẫn đăng nhập bằng mã OTP nếu có, quyền hạn chế).', { title: 'Gỡ thiết bị', danger: true })) return;
     try { const r = await Account.api.req('DELETE', '/api/auth/2fa/passkey/' + id); this.render(r.status); Utils.toast('Đã gỡ thiết bị'); } catch (e) { Utils.toast(e.message, 'err'); }
+  },
+  /** Mã QR thêm thiết bị KHÁC (Lần 216): dùng khi máy đang mở trang này (vd Windows + Chrome) không tự hiện được lựa chọn "Dùng thiết bị khác" của passkey.
+   *  Mở mã QR bằng camera điện thoại → trang riêng /enroll-device.html → Face ID / vân tay ngay trên điện thoại, không cần đăng nhập trên điện thoại */
+  async passkeyQr() {
+    let c; try { c = await Account.api.req('POST', '/api/auth/2fa/passkey/enroll-link', {}); } catch (e) { return Utils.toast(e.message, 'err'); }
+    const qr = qrcode(0, 'M'); qr.addData(c.url); qr.make();
+    const left = () => Math.max(0, Math.round((end - Date.now()) / 1000)), end = Date.now() + c.minutes * 60e3;
+    const x = this.dialog('<i class="fa-solid fa-qrcode"></i> Thêm thiết bị bằng mã QR', `
+      <p class="hint">Dùng CAMERA của điện thoại (không cần mở app) quét mã dưới đây, rồi xác thực Face ID / vân tay ngay trên điện thoại. Không cần đăng nhập trên điện thoại.</p>
+      <div class="tfa-qr">${qr.createSvgTag(5, 2)}</div>
+      <p class="hint muted-s" id="pkQrLeft"></p>
+      <div class="form-actions"><button type="button" class="btn" data-close>Đã quét xong — Đóng</button></div>`);
+    const upd = () => { const s = left(); x.body.querySelector('#pkQrLeft').textContent = s ? `Mã hết hạn sau ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (dùng một lần).` : 'Mã đã hết hạn — đóng rồi tạo mã mới.'; };
+    upd(); const iv = setInterval(upd, 1000);
+    x.d.addEventListener('close', () => { clearInterval(iv); this.load(); }); // đóng dialog → tải lại danh sách (đã thêm xong thì thấy ngay)
   }
 };
 TwofaUI.init(); window.addEventListener('spa:page', () => TwofaUI.init());

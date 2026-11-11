@@ -731,6 +731,12 @@ const twofaStatus = r => ({ totp: !!r.totp_secret, totpAt: r.totp_at || null, ba
 // Đăng ký lại trong phiên token: khóa / mã thử thách chờ xác nhận, giữ trong bộ nhớ theo phiên (vài phút)
 const SETUP_MS = 10 * 60e3, setups = new Map();
 const setupOf = sid => { for (const [k, v] of setups) if (Date.now() - v.at > SETUP_MS) setups.delete(k); if (!setups.has(sid)) setups.set(sid, { at: Date.now() }); return setups.get(sid); };
+// Mã QR thêm thiết bị bằng tay (Lần 216): cầu nối cho thiết bị KHÔNG đang mở trang này (vd điện thoại, lúc trình duyệt/hệ điều hành không tự hiện được lựa
+// chọn "Dùng thiết bị khác" của WebAuthn — hay gặp trên Windows + Chrome chưa bật/không hỗ trợ). Tạo CHỈ trong phiên token thật, dùng ĐÚNG MỘT LẦN, hết hạn
+// nhanh; trang /enroll-device.html không cần đăng nhập (như trang Đăng nhập) nhưng chỉ làm được việc DUY NHẤT: ký passkey khớp đúng mã này cho đúng tài khoản
+// đã tạo mã — không mở được gì khác, không phải cách đăng nhập, không có token này thì vô dụng. Mất: enrollLinks (bộ nhớ) — khởi động lại máy chủ là mất hết.
+const ENROLL_MS = 10 * 60e3, enrollLinks = new Map();
+const enrollGc = () => { for (const [k, v] of enrollLinks) if (Date.now() - v.at > ENROLL_MS) enrollLinks.delete(k); };
 
 /** Mật khẩu tạm đã quá TEMP_PASSWORD_HOURS giờ chưa (chỉ với tài khoản đang phải đổi mật khẩu) */
 /** Số giờ hiệu lực của mật khẩu tạm đang cấp cho u (có temp_password_until → theo hạn riêng) */
@@ -860,6 +866,40 @@ async function handle(req, res, p, readBody, send) {
     if (!r.ok) return step2Fail(s, 'bad_passkey', r.error);
     return step2Done(s, 'token', r.how, `Đăng nhập bằng mật khẩu + ${r.how} trên thiết bị`, null, r.passkeyId);
   }
+
+  // ----- Thêm thiết bị bằng mã QR (Lần 216) — mở từ ĐIỆN THOẠI, KHÔNG cần đăng nhập, chỉ cần mã một-lần đã tạo sẵn trong một phiên token thật (xem khối
+  // /api/auth/2fa/passkey/enroll-link bên dưới). /enroll-device.html không nằm trong isPublic theo nghĩa "mở được dữ liệu" — chỉ ký được đúng mã này -----
+  if (p === '/api/auth/device-enroll/info' && m === 'POST') {
+    enrollGc(); const d = await readBody(req), e = enrollLinks.get(String(d.token || ''));
+    if (!e) return send(res, 400, { error: 'Mã đã hết hạn hoặc không hợp lệ. Hãy tạo mã QR mới trên máy tính.' }), true;
+    const u = adb.prepare('SELECT username, full_name FROM users WHERE id = ?').get(e.userId);
+    return send(res, 200, { username: u ? u.username : '', fullName: u ? u.full_name : '' }), true;
+  }
+  if (p === '/api/auth/device-enroll/challenge' && m === 'POST') {
+    enrollGc(); const d = await readBody(req), e = enrollLinks.get(String(d.token || ''));
+    if (!e) return send(res, 400, { error: 'Mã đã hết hạn hoặc không hợp lệ. Hãy tạo mã QR mới trên máy tính.' }), true;
+    e.challenge = crypto.randomBytes(32);
+    return send(res, 200, { challenge: webauthn.b64u(e.challenge), rpId: rpIdOf(), userId: webauthn.b64u(Buffer.from('u' + e.userId)), userName: '', displayName: '',
+      exclude: passkeysOf(e.userId, true).map(p => p.cred_id) }), true;
+  }
+  if (p === '/api/auth/device-enroll/register' && m === 'POST') {
+    enrollGc(); const d = await readBody(req), e = enrollLinks.get(String(d.token || ''));
+    if (!e) return send(res, 400, { error: 'Mã đã hết hạn hoặc không hợp lệ. Hãy tạo mã QR mới trên máy tính.' }), true;
+    if (!e.challenge) return send(res, 400, { error: 'Chưa xin mã thử thách, hãy quét lại mã QR.' }), true;
+    let cd; try { cd = webauthn.parseClientData(d.clientDataJSON); } catch (err) { return send(res, 400, { error: err.message }), true; }
+    if (cd.json.type !== 'webauthn.create') return send(res, 400, { error: 'Phản hồi không đúng kiểu đăng ký.' }), true;
+    if (cd.json.origin !== originOf()) return send(res, 400, { error: 'Địa chỉ trang không khớp (hãy mở đúng mã QR mới nhất).' }), true;
+    if (cd.json.challenge !== webauthn.b64u(e.challenge)) return send(res, 400, { error: 'Mã đăng ký không khớp, hãy quét lại mã QR mới.' }), true;
+    let info; try { info = webauthn.parseAttestation(d.attestationObject); } catch (err) { return send(res, 400, { error: err.message }), true; }
+    if (!webauthn.sha256(Buffer.from(rpIdOf())).equals(info.rpIdHash)) return send(res, 400, { error: 'Tên miền không khớp.' }), true;
+    if (!info.flags.uv) return send(res, 400, { error: 'Thiết bị chưa xác thực Face ID / vân tay / mã PIN.' }), true;
+    enrollLinks.delete(d.token); // dùng MỘT LẦN — xóa ngay cả khi lỗi ở bước dưới
+    let id; try { id = addPasskey(e.userId, { ...info, label: d.label }, e.userId); } catch (err) { return send(res, err.code || 400, { error: err.message }), true; }
+    const u = adb.prepare('SELECT * FROM users WHERE id = ?').get(e.userId);
+    if (u) audit(u, 'passkey_add', `Thêm thiết bị đăng nhập "${String(d.label || '').slice(0, 80)}" qua mã QR (passkey #${id})`, req);
+    return send(res, 201, { ok: true }), true;
+  }
+
   if (p === '/api/auth/2fa/cancel' && m === 'POST') { // bỏ lượt đăng nhập dở (bấm "Quay lại")
     const pre = getCookie(req, PRE_COOKIE); if (pre) adb.prepare('DELETE FROM login_pending WHERE token_hash = ?').run(sha(pre));
     setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH);
@@ -967,6 +1007,13 @@ async function handle(req, res, p, readBody, send) {
       adb.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(twofa.enrollRow(Buffer.alloc(20), backups).totp_backup, user.id);
       audit(user, 'totp_backups', 'Tạo 10 mã dự phòng mới (mã cũ hết hiệu lực)', req);
       return send(res, 200, { backups, status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
+    }
+    // Lần 216: mã QR thêm thiết bị KHÁC (vd máy tính đang mở trang này không tự hiện được lựa chọn "Dùng thiết bị khác" của WebAuthn) — xem /enroll-device.html
+    if (p === '/api/auth/2fa/passkey/enroll-link' && m === 'POST') {
+      enrollGc(); const token = crypto.randomBytes(24).toString('base64url');
+      enrollLinks.set(token, { userId: user.id, at: Date.now() });
+      audit(user, 'passkey_enroll_link', 'Tạo mã QR thêm thiết bị (một lần, hết hạn sau 10 phút)', req);
+      return send(res, 200, { token, url: `${originOf()}/enroll-device.html?t=${token}`, minutes: 10 }), true;
     }
     // ----- Passkey (Lần 215): đăng ký THIẾT BỊ ĐANG DÙNG thêm vào tài khoản — như thêm một token nữa, chỉ làm được trong phiên token thật -----
     if (p === '/api/auth/2fa/passkey/register-challenge' && m === 'POST') {
