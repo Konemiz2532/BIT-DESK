@@ -60,6 +60,24 @@ CREATE TABLE IF NOT EXISTS user_tokens (
   UNIQUE (user_id, fp)
 );
 
+-- Passkey (Lần 215): "token" gắn với MỘT THIẾT BỊ cụ thể (Face ID / vân tay / Windows Hello) thay cho token VGCA khi không cắm được token (điện thoại).
+-- Đăng ký chỉ làm được trong phiên token (toàn quyền) thật — xem server/webauthn.js. pub_jwk = khóa công khai (JSON, không phải bí mật); mất máy thì gỡ
+-- đúng dòng đó (sessions đăng nhập bằng nó bị đóng theo), không ảnh hưởng thiết bị khác. sign_count: đa số thiết bị hiện đại luôn báo 0 (khóa đồng bộ qua
+-- iCloud/Google) nên không dùng để phát hiện sao chép được — chỉ đối chiếu khi cả hai > 0 (auth.js removePasskey/passkeysOf).
+CREATE TABLE IF NOT EXISTS user_passkeys (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cred_id      TEXT NOT NULL UNIQUE,   -- id khóa (base64url) — gắn với tài khoản + thiết bị, không phải mật khẩu
+  pub_jwk      TEXT NOT NULL,          -- khóa CÔNG KHAI (JWK) — khóa riêng không rời thiết bị
+  alg          INTEGER NOT NULL,       -- -7 = ES256, -257 = RS256
+  sign_count   INTEGER NOT NULL DEFAULT 0,
+  label        TEXT NOT NULL DEFAULT '',
+  added_at     INTEGER NOT NULL,
+  added_by     INTEGER,
+  last_used_at INTEGER,
+  revoked_at   INTEGER
+);
+
 -- Đăng nhập dở (quản trị viên): đã đúng mật khẩu, chờ bước 2 (mã OTP / token). Cookie HttpOnly riêng giữ mã ngẫu nhiên, ở đây lưu băm; sống vài phút
 CREATE TABLE IF NOT EXISTS login_pending (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

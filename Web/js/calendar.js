@@ -76,7 +76,7 @@
     show(false);
   }
   function init() {
-    if (!$('ucBody')) return;
+    if (!$('ucBody') || $('ucBody').dataset.init) return; $('ucBody').dataset.init = 1;   // chạy một lần cho mỗi lần trang được dựng (mở trang / đổi trang không tải lại)
     api = new Api(); e = Utils.esc;
     document.querySelectorAll('.ucal-views button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
     const go = n => { if (view === 'month') anchor = new Date(anchor.getFullYear(), anchor.getMonth() + n, 1); else anchor = add(anchor, n * (view === 'week' ? 7 : 30)); load(); };
@@ -86,5 +86,5 @@
     $('ucBody').onclick = ev => { const m = ev.target.closest('[data-more]'); if (m) return openDay(m.dataset.more); const p = ev.target.closest('[data-ev]'); if (p) openEvent(events[+p.dataset.ev]); else { const c = ev.target.closest('.uc-cell'); if (c && view === 'month' && Utils.isMobile()) openDay(c.dataset.day); } };
     $('ucIcs').onclick = openIcs; load();
   }
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', init); window.addEventListener('spa:page', init);
 })();

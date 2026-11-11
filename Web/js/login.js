@@ -19,30 +19,39 @@ $('forgot').onclick=e=>{e.preventDefault();show('Vui lòng liên hệ quản tr�
 
 // Quản trị viên: đúng mật khẩu → bước 2 (server giữ lượt đăng nhập dở trong cookie riêng vài phút):
 //  - token VGCA (máy có phần mềm ký số — dò thật bằng kết nối wss://127.0.0.1:8987, không đoán theo thiết bị) → phiên TOÀN QUYỀN
-//  - mã Google Authenticator / mã dự phòng → phiên HẠN CHẾ. Luôn có đường chuyển qua lại (token hỏng vẫn vào được bằng mã)
+//  - passkey (Face ID / vân tay / Windows Hello của CHÍNH thiết bị — Lần 215, dùng khi máy không cắm được token, ví dụ điện thoại) → cũng TOÀN QUYỀN
+//  - mã Google Authenticator / mã dự phòng → phiên HẠN CHẾ. Luôn có đường chuyển qua lại (token / passkey hỏng vẫn vào được bằng mã)
 let step=1,mode='otp',methods=[];
-const btnText=()=>step===1?'Đăng nhập':mode==='token'?'Đăng nhập bằng token':'Xác nhận';
+const btnText=()=>step===1?'Đăng nhập':mode==='token'?'Đăng nhập bằng token':mode==='passkey'?'Xác thực bằng thiết bị':'Xác nhận';
 function setMode(m){
-  mode=m;$('tokPane').hidden=m!=='token';$('otpPane').hidden=m!=='otp';
-  $('toOtp').hidden=!(m==='token'&&methods.includes('otp'));$('toTok').hidden=!(m==='otp'&&methods.includes('token'));
+  mode=m;$('tokPane').hidden=m!=='token';$('pkPane').hidden=m!=='passkey';$('otpPane').hidden=m!=='otp';
+  // mỗi mục chuyển "đường khác" chỉ hiện khi đang KHÔNG ở mục đó và tài khoản có mục đó
+  $('toTok').hidden=!(m!=='token'&&methods.includes('token'));
+  $('toPk').hidden=!(m!=='passkey'&&methods.includes('passkey')&&Passkey.supported());
+  $('toOtp').hidden=!(m!=='otp'&&methods.includes('otp'));
   $('submit').textContent=btnText();$('submit').disabled=false;
   if(m==='otp'){$('otp').value='';$('otp').focus()}
+  if(m==='passkey')$('pkState').textContent='';
 }
 async function toStep(n){
   step=n;$('step1').hidden=n!==1;$('step2').hidden=n!==2;$('step2Back').hidden=n!==2;
   $('submit').textContent=btnText();$('submit').disabled=false;
   if(n!==2){$('pass').value='';$('pass').focus();return}
   $('step2User').textContent=$('user').value.trim();
-  if(!methods.includes('token'))return setMode('otp');
-  setMode('token');$('submit').disabled=true;$('tokState').textContent='Đang tìm phần mềm ký số trên máy…';
-  const ok=await VGCA.available();
-  if(step!==2)return;
-  if(ok){$('tokState').textContent='';$('submit').disabled=false;return}
-  if(methods.includes('otp'))return setMode('otp'); // điện thoại / máy chưa cài phần mềm ký số → mã OTP
-  $('tokState').textContent='Không thấy phần mềm ký số VGCA SignService trên máy này. Mở phần mềm, cắm token rồi bấm lại.';$('submit').disabled=false;
+  if(methods.includes('token')){
+    setMode('token');$('submit').disabled=true;$('tokState').textContent='Đang tìm phần mềm ký số trên máy…';
+    const ok=await VGCA.available();
+    if(step!==2)return;
+    if(ok){$('tokState').textContent='';$('submit').disabled=false;return}
+  }
+  // máy không cắm được token (điện thoại…) → thiết bị có passkey đã đăng ký thì ưu tiên, không thì mã OTP (giữ nguyên như trước)
+  if(methods.includes('passkey')&&Passkey.supported())return setMode('passkey');
+  if(methods.includes('otp'))return setMode('otp');
+  if(methods.includes('token')){$('tokState').textContent='Không thấy phần mềm ký số VGCA SignService trên máy này. Mở phần mềm, cắm token rồi bấm lại.';return setMode('token')}
 }
 $('toOtp').onclick=e=>{e.preventDefault();show('');setMode('otp')};
 $('toTok').onclick=e=>{e.preventDefault();show('');setMode('token');$('tokState').textContent=''};
+$('toPk').onclick=e=>{e.preventDefault();show('');setMode('passkey')};
 $('back').onclick=e=>{e.preventDefault();api('/api/auth/2fa/cancel',{}).catch(()=>{});show('');toStep(1)};
 const done=d=>{$('submit').textContent='Đang chuyển trang…';location.replace(d.mustChange?'change-password.html?next=index.html':'index.html')}; // đăng nhập xong luôn về Tổng quan
 const fail=(msg,b)=>{show(msg);shake();b.disabled=false;b.textContent=btnText()};
@@ -64,10 +73,24 @@ async function tokenLogin(b){
   }
 }
 
+/** Xác thực bằng passkey (Face ID / vân tay / Windows Hello của chính máy) */
+async function passkeyLogin(b){
+  b.disabled=true;b.textContent='Đang xác thực…';$('pkState').textContent='';
+  const c=await api('/api/auth/2fa/passkey-challenge',{});
+  if(!c.ok){fail(c.d.error||'Lỗi '+c.status,b);if(c.d.code==='PENDING_EXPIRED')toStep(1);return}
+  let asn;try{asn=await Passkey.get(c.d.challenge,c.d.rpId,c.d.allow)}catch(e){return fail(e.message,b)}
+  b.textContent='Đang kiểm tra…';
+  const r=await api('/api/auth/2fa/passkey',asn);
+  if(r.ok)return done(r.d);
+  if(r.d.code==='PENDING_EXPIRED'){fail(r.d.error,b);return toStep(1)}
+  fail(r.d.error||'Lỗi '+r.status,b);
+}
+
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();
   const b=$('submit');
   if(step===2&&mode==='token'){try{await tokenLogin(b)}catch{fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
+  if(step===2&&mode==='passkey'){try{await passkeyLogin(b)}catch{fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
   if(step===2){
     const code=$('otp').value.trim();
     if(!code){show('Vui lòng nhập mã xác thực.');shake();return}

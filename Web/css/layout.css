@@ -1961,3 +1961,31 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
   body:has(.m-fab-wrap) .to-top { bottom: 160px; transition: bottom .22s ease; }
   body:has(.m-fab-wrap.open) .to-top { bottom: 300px; }
 }
+
+/* ===== Lần 210: chữ ký số phiếu đề nghị ===== */
+.prop-sign { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 8px; }
+.prop-sign li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--b-f4f6fa); color: var(--t-64748b); }
+.prop-sign li.ok { color: var(--t-15803d); } .prop-sign li span { color: var(--t-0f172a); min-width: 0; } .prop-sign small { display: block; color: var(--t-64748b); overflow-wrap: anywhere; }
+
+/* ===== Lần 211: chuyển trang không tải lại (js/spa.js) — con trỏ chờ trong lúc tải trang kế ===== */
+body.spa-busy, body.spa-busy a { cursor: progress; }
+
+/* ===== Lần 213: chuyển trang không tải lại — trang Tin nhắn ẩn nút cộng nổi (thuộc tính hidden phải thắng display của .d-fab) ===== */
+.m-fab-wrap[hidden] { display: none !important; }
+
+/* ===== Lần 214: thanh dưới điện thoại — vạch trượt + biểu tượng nảy khi đổi mục; nút cộng nổi ẩn ở trang Tin nhắn (thắng cả .d-fab !important) ===== */
+html body[data-page="messages"] .m-fab-wrap.m-only, .m-fab-wrap.m-only.d-fab[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  .m-tab.on::before { content: none; }                                   /* vạch cũ gắn từng mục → thay bằng .m-tab-ind (một phần tử trượt) */
+  .m-tab-ind { position: absolute; top: 0; left: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--b-2563eb); pointer-events: none; transition: transform .32s cubic-bezier(.34, 1.3, .5, 1), width .32s ease, opacity .2s; will-change: transform; }
+  .m-tab i { transition: transform .2s ease; }
+  .m-tab.on i { animation: m-tabpop .42s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes m-tabpop { 0% { transform: translateY(4px) scale(.82); } 55% { transform: translateY(-3px) scale(1.14); } 100% { transform: none; } }
+}
+@media (prefers-reduced-motion: reduce) { .m-tab-ind { transition: none; } .m-tab.on i { animation: none; } }
+
+/* ===== Lần 215: passkey (Face ID / vân tay) trong Cài đặt → Xác thực 2 lớp ===== */
+.pk-list { display: grid; gap: 6px; margin-top: 8px; }
+.pk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--b-f4f6fa); }
+.pk-row span { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .pk-row small { color: var(--t-64748b); }
+@media (max-width: 860px) { .pk-row { flex-wrap: wrap; } }

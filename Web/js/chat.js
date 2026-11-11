@@ -381,4 +381,4 @@ ChatPage.ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.zip,.jpg,.jpeg,.png,.gif,.webp';
 ChatPage.EMOJI = ['😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤔', '😐', '😴', '😢', '😭', '😡', '😱', '🥳', '👍', '👎', '👏', '🙏', '💪', '🤝', '👌', '✌️',
   '❤️', '🔥', '🎉', '✅', '❌', '⚠️', '📌', '📎', '📅', '⏰', '💡', '🚀'];
 
-window.PageInit = api => { const p = new ChatPage(api); window.__chat = p; p.init().catch(err => Utils.showError(err.message)); };
+window.PageInit = api => { const p = new ChatPage(api); window.__chat = p; return p.init().catch(err => Utils.showError(err.message)); };   // trả Promise: SPA theo dõi tài nguyên tới khi khởi tạo xong

@@ -53,11 +53,16 @@
     </div>
     </div>
 
-    <!-- Bước 2 (quản trị viên): token VGCA (máy có phần mềm ký số → toàn quyền) hoặc mã Google Authenticator / mã dự phòng (quyền hạn chế) -->
+    <!-- Bước 2 (quản trị viên): token VGCA (máy có phần mềm ký số → toàn quyền), passkey (Face ID / vân tay / Windows Hello của chính máy → toàn quyền,
+         Lần 215 — dùng khi không cắm được token, ví dụ điện thoại), hoặc mã Google Authenticator / mã dự phòng (quyền hạn chế) -->
     <div id="step2" hidden>
       <div id="tokPane" hidden>
         <p class="step2-note">Cắm <b>token</b> vào máy, bấm <b>Đăng nhập bằng token</b> rồi chọn chứng thư / nhập <b>PIN</b> trên hộp thoại của phần mềm ký số.</p>
         <p class="step2-hint" id="tokState"></p>
+      </div>
+      <div id="pkPane" hidden>
+        <p class="step2-note">Bấm <b>Xác thực bằng thiết bị</b> rồi dùng <b>Face ID / vân tay / mã PIN</b> của chính máy này.</p>
+        <p class="step2-hint" id="pkState"></p>
       </div>
       <div id="otpPane">
       <p class="step2-note">Mở ứng dụng <b>Google Authenticator</b> trên điện thoại và nhập mã 6 số của <b id="step2User"></b>.</p>
@@ -68,7 +73,11 @@
       </div>
       <p class="step2-hint">Mất điện thoại? Nhập một <b>mã dự phòng</b> (dạng XXXX-XXXX). Đăng nhập bằng mã chỉ có <b>quyền hạn chế</b>.</p>
       </div>
-      <div class="step2-switch"><a href="#" id="toOtp" hidden>Đăng nhập bằng mã OTP (quyền hạn chế)</a><a href="#" id="toTok" hidden>Đăng nhập bằng token (toàn quyền)</a></div>
+      <div class="step2-switch">
+        <a href="#" id="toOtp" hidden>Đăng nhập bằng mã OTP (quyền hạn chế)</a>
+        <a href="#" id="toTok" hidden>Đăng nhập bằng token (toàn quyền)</a>
+        <a href="#" id="toPk" hidden>Đăng nhập bằng thiết bị này (toàn quyền)</a>
+      </div>
     </div>
 
     <button class="btn" type="submit" id="submit">Đăng nhập</button>
@@ -81,6 +90,7 @@
 <script src="js/auth-bg.js"></script>
 <script src="js/config-web.js"></script>
 <script src="js/vgca.js"></script>
+<script src="js/webauthn.js"></script>
 <script src="js/login.js"></script>
 </body>
 </html>

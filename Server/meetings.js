@@ -66,7 +66,7 @@ const getMu = (u, id) => { const x = getM(id); return x && org.ok(u, x) ? x : nu
 
 /** Phiếu đề nghị gắn với cuộc họp (bảng proposals có thể chưa có cột meeting_id ở lần chạy đầu) */
 const hasPropCol = () => db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id');
-const propsOf = id => hasPropCol() ? db.prepare('SELECT id, status, type_name, title, duty_id, assignee_id FROM proposals WHERE meeting_id = ? ORDER BY id').all(id) : [];
+const propsOf = id => hasPropCol() ? db.prepare("SELECT id, status, type_name, title, duty_id, assignee_id FROM proposals WHERE meeting_id = ? AND status NOT IN ('draft', 'approval') AND (flow = 0 OR EXISTS (SELECT 1 FROM proposal_signs s WHERE s.proposal_id = proposals.id AND s.role = 'approve')) ORDER BY id").all(id) : [];
 
 /** Một cuộc họp gửi cho web (riêng tư mà không phải người trong cuộc: che chi tiết) */
 function view(u, m, mp = names(), full = canFull(u, m)) {

@@ -30,6 +30,7 @@
         <div class="toolbar">
           <input id="propSearch" type="search" placeholder="Tìm theo số phiếu, tiêu đề, nội dung, người đề nghị, người xử lý..." aria-label="Tìm phiếu" />
           <select id="propStatus" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option><option value="open">Chưa xong (đang mở)</option>
+            <option value="draft">Chờ người trình ký</option><option value="approval">Chờ trưởng phòng duyệt</option>
             <option value="sent">Đã gửi</option><option value="received">Đã tiếp nhận</option><option value="processing">Đang xử lý</option><option value="processed">Đã xử lý</option>
             <option value="done">Hoàn thành</option><option value="rejected">Từ chối</option><option value="cancelled">Đã hủy</option></select>
           <select id="propType" aria-label="Lọc loại phiếu"><option value="">Tất cả loại phiếu</option></select>
@@ -54,6 +55,7 @@
   <script src="js/utils.js"></script>
   <script src="js/mock.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/vgca.js"></script>
   <script src="js/minutes.js"></script>
   <script src="js/tasktracker.js"></script>
   <script src="js/cts.js"></script>

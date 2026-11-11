@@ -46,9 +46,10 @@
       try { await api.req(t ? 'PATCH' : 'POST', '/api/task-templates' + (t ? '/' + t.id : ''), d); await reload(); main(); Utils.toast('Đã lưu mẫu'); } catch (er) { Dlg.alert(er.message); }
     };
   }
-  document.addEventListener('DOMContentLoaded', () => {
-    const b = document.getElementById('taskTpl'); if (!b) return; api = new Api(); e = Utils.esc;
-    dlg = document.createElement('dialog'); dlg.id = 'tplDialog'; document.body.append(dlg);
+  const bind = () => {   // chạy lúc mở trang và mỗi lần đổi trang không tải lại (spa.js: sự kiện spa:page); nút mới thì gắn lại
+    const b = document.getElementById('taskTpl'); if (!b || b.dataset.bound) return; b.dataset.bound = 1; api = api || new Api(); e = Utils.esc;
+    if (!dlg || !dlg.isConnected) { dlg = document.createElement('dialog'); dlg.id = 'tplDialog'; document.body.append(dlg); }
     b.addEventListener('click', async () => { try { await reload(); } catch (er) { return Dlg.alert(er.message); } main(); dlg.showModal(); });
-  });
+  };
+  document.addEventListener('DOMContentLoaded', bind); window.addEventListener('spa:page', bind);
 })();

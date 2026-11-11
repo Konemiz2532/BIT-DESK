@@ -1,6 +1,6 @@
 // server/auth.js — đăng nhập, phiên, đổi mật khẩu, phân quyền. Không cần thư viện ngoài (dùng crypto có sẵn của Node).
 const crypto = require('crypto'), fs = require('fs'), path = require('path'), { promisify } = require('util');
-const cfg = require('./config-server'), open = require('./opendb'), twofa = require('./twofa'), vgca = require('./vgca');
+const cfg = require('./config-server'), open = require('./opendb'), twofa = require('./twofa'), vgca = require('./vgca'), webauthn = require('./webauthn');
 const scrypt = promisify(crypto.scrypt);
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
@@ -23,7 +23,8 @@ for (const [t, c, def] of [['users', 'phone', "TEXT NOT NULL DEFAULT ''"], ['use
   ['users', 'token_cert', 'TEXT'], ['users', 'token_fp', 'TEXT'], ['users', 'token_subject', 'TEXT'], ['users', 'token_until', 'INTEGER'], ['users', 'token_at', 'INTEGER'],
   ['login_pending', 'challenge', 'TEXT'], ['sessions', 'token_id', 'INTEGER'],
   // Lần 77 (tokenwatch.js): token bị thu hồi lúc nào (theo CRL), lần kiểm CRL gần nhất, mốc nhắc hạn đã báo (số ngày còn lại)
-  ['user_tokens', 'revoked_at', 'INTEGER'], ['user_tokens', 'crl_checked_at', 'INTEGER'], ['user_tokens', 'alert_days', 'INTEGER']])
+  ['user_tokens', 'revoked_at', 'INTEGER'], ['user_tokens', 'crl_checked_at', 'INTEGER'], ['user_tokens', 'alert_days', 'INTEGER'],
+  ['sessions', 'passkey_id', 'INTEGER']])   // Lần 215: đăng nhập bằng passkey (Face ID / vân tay của thiết bị) — gỡ passkey thì đóng phiên đã đăng nhập bằng nó
   if (!colsOf(t).includes(c)) adb.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 // Thời điểm cấp mật khẩu tạm (hết hạn sau cfg.TEMP_PASSWORD_HOURS). Lần đầu thêm cột: mật khẩu tạm đang chờ tính từ lúc nâng cấp
 // Hạn riêng của mật khẩu tạm (Lần 91: xuất Excel tài khoản chưa đăng nhập → hạn 10 giờ). NULL = theo cfg.TEMP_PASSWORD_HOURS
@@ -341,10 +342,10 @@ function sessionEnd(created, lastSeen) {
 const isActive = req => !String(req.url || '').startsWith('/api/') || req.headers['x-activity'] === '1';
 /** remember ("Ghi nhớ đăng nhập"): đóng trình duyệt mở lại vẫn còn đăng nhập; giới hạn phiên ở trên vẫn áp dụng.
  *  tier: 'pw' (chỉ mật khẩu — người không phải admin) | 'otp' | 'token' (quản trị viên, sau bước 2 — tier.js) */
-function createSession(user, req, res, remember, tier = 'pw', tokenId = null) {
+function createSession(user, req, res, remember, tier = 'pw', tokenId = null, passkeyId = null) {
   const token = crypto.randomBytes(32).toString('base64url'), now = Date.now(), forever = TIERS.includes(tier);
-  adb.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, remember, ip, user_agent, tier, token_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(sha(token), user.id, now, now, forever ? now + FOREVER_MS : sessionEnd(now, now).end, remember || forever ? 1 : 0, ipOf(req), String(req.headers['user-agent'] || '').slice(0, 200), tier, tokenId);
+  adb.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at, remember, ip, user_agent, tier, token_id, passkey_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(sha(token), user.id, now, now, forever ? now + FOREVER_MS : sessionEnd(now, now).end, remember || forever ? 1 : 0, ipOf(req), String(req.headers['user-agent'] || '').slice(0, 200), tier, tokenId, passkeyId);
   // không ghi nhớ: cookie phiên, đóng trình duyệt là mất. Quản trị viên (đã qua 2 lớp): cookie giữ tối đa trình duyệt cho phép (400 ngày)
   setCookie(req, res, token, forever ? 400 * 86400 : remember ? Math.ceil((MAX_MS + GRACE_MS) / 1000) : null);
 }
@@ -683,9 +684,50 @@ async function tokenCheck(u, challenge, signature, certIn) {
   }
   return { ok: false, error: 'Chữ ký token không đúng. Thử ký lại; vẫn lỗi thì đăng nhập bằng mã OTP.' };
 }
+
+// ===== Passkey (Lần 215): "token" gắn với một thiết bị (Face ID / vân tay / Windows Hello) — xem server/webauthn.js =====
+/** Passkey được phép của một tài khoản (live = chưa bị gỡ) */
+const passkeysOf = (userId, live) => adb.prepare(`SELECT * FROM user_passkeys WHERE user_id = ?${live ? ' AND revoked_at IS NULL' : ''} ORDER BY added_at DESC`).all(userId);
+/** Thêm passkey sau khi đã kiểm (registerInfo từ webauthn.parseAttestation). Trả id */
+function addPasskey(userId, { credId, jwk, alg, label }, addedBy) {
+  const cid = webauthn.b64u(credId);
+  if (adb.prepare('SELECT 1 FROM user_passkeys WHERE cred_id = ?').get(cid)) throw Object.assign(new Error('Thiết bị này đã được đăng ký.'), { expose: true, code: 409 });
+  return adb.prepare('INSERT INTO user_passkeys (user_id, cred_id, pub_jwk, alg, added_at, added_by, label) VALUES (?,?,?,?,?,?,?)')
+    .run(userId, cid, JSON.stringify(jwk), alg, Date.now(), addedBy || null, String(label || '').slice(0, 80)).lastInsertRowid;
+}
+/** Gỡ passkey: phiên đã đăng nhập bằng nó cũng bị đóng (như removeToken) */
+function removePasskey(id, userId) {
+  const r = adb.prepare('SELECT * FROM user_passkeys WHERE id = ? AND user_id = ?').get(id, userId); if (!r) return null;
+  const closed = adb.prepare('DELETE FROM sessions WHERE passkey_id = ?').run(id).changes;
+  adb.prepare('DELETE FROM user_passkeys WHERE id = ?').run(id);
+  return { ...r, closed };
+}
+/** Kiểm một lần xác thực passkey (bước 2 đăng nhập). rpId / expOrigin: tên miền + địa chỉ gốc máy chủ tính theo request (chống giả — khóa chỉ ký đúng khi
+ *  trình duyệt ở đúng trang này). credIdIn: thiết bị người dùng chọn. Bắt buộc cờ UV (đã xác thực sinh trắc / PIN trên máy, không chỉ chạm cảm biến).
+ *  Trả { ok, how, passkeyId } | { ok: false, error } */
+function passkeyCheck(u, rpId, expOrigin, { credId: credIdIn, authenticatorData, clientDataJSON, signature }) {
+  const row = adb.prepare('SELECT * FROM user_passkeys WHERE user_id = ? AND cred_id = ? AND revoked_at IS NULL').get(u.id, String(credIdIn || ''));
+  if (!row) return { ok: false, error: 'Thiết bị này không có trong danh sách của tài khoản (có thể đã bị gỡ).' };
+  let cd; try { cd = webauthn.parseClientData(clientDataJSON); } catch (e) { return { ok: false, error: e.message }; }
+  if (cd.json.type !== 'webauthn.get') return { ok: false, error: 'Phản hồi không đúng kiểu xác thực.' };
+  if (cd.json.origin !== expOrigin) return { ok: false, error: 'Địa chỉ trang không khớp (có thể đang mở trang giả).' };
+  let r; try { r = webauthn.verifyAssertion(JSON.parse(row.pub_jwk), row.alg, authenticatorData, cd.buf, signature); } catch (e) { return { ok: false, error: e.message }; }
+  if (!r.ok) return { ok: false, error: 'Chữ ký thiết bị không đúng.' };
+  if (!webauthn.sha256(Buffer.from(rpId)).equals(r.rpIdHash)) return { ok: false, error: 'Tên miền không khớp.' };
+  if (!r.flags.uv) return { ok: false, error: 'Thiết bị chưa xác thực Face ID / vân tay / mã PIN cho lần đăng nhập này.' };
+  if (r.signCount && row.sign_count && r.signCount <= row.sign_count) { // cả hai đều đếm (không phải khóa đồng bộ luôn báo 0) mà không tăng → có thể bị sao chép
+    twofaNotify(`CẢNH BÁO: thiết bị "${row.label || 'không tên'}" của tài khoản ${u.username} trả về bộ đếm chữ ký không tăng — có thể khóa đã bị sao chép sang máy khác. Đã CHẶN lần đăng nhập này; nếu nghi ngờ, hãy gỡ thiết bị (Cài đặt → Xác thực 2 lớp) rồi đăng ký lại.`);
+    return { ok: false, error: 'Không xác thực được (bộ đếm không hợp lệ). Hãy báo quản trị hệ thống.' };
+  }
+  adb.prepare('UPDATE user_passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?').run(r.signCount, Date.now(), row.id);
+  return { ok: true, how: `passkey "${row.label || row.id}"`, passkeyId: row.id };
+}
+
 /** Trạng thái xác thực 2 lớp của một tài khoản (trang Thông tin tài khoản) */
 const twofaStatus = r => ({ totp: !!r.totp_secret, totpAt: r.totp_at || null, backupLeft: r.totp_secret ? JSON.parse(r.totp_backup || '[]').length : 0,
-  tokens: tokensOf(r.id).map(t => ({ id: t.id, subject: t.subject, serial: t.serial, from: t.valid_from, until: t.valid_to, lastUsed: t.last_used_at, revoked: t.revoked_at })) });
+  tokens: tokensOf(r.id).map(t => ({ id: t.id, subject: t.subject, serial: t.serial, from: t.valid_from, until: t.valid_to, lastUsed: t.last_used_at, revoked: t.revoked_at })),
+  passkeys: passkeysOf(r.id).map(p => ({ id: p.id, label: p.label, addedAt: p.added_at, lastUsed: p.last_used_at, revoked: p.revoked_at }))  // Lần 215
+});
 // Đăng ký lại trong phiên token: khóa / mã thử thách chờ xác nhận, giữ trong bộ nhớ theo phiên (vài phút)
 const SETUP_MS = 10 * 60e3, setups = new Map();
 const setupOf = sid => { for (const [k, v] of setups) if (Date.now() - v.at > SETUP_MS) setups.delete(k); if (!setups.has(sid)) setups.set(sid, { at: Date.now() }); return setups.get(sid); };
@@ -719,7 +761,8 @@ async function handle(req, res, p, readBody, send) {
     const old = getCookie(req); if (old) adb.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(old)); // phiên mới cho mỗi lần đăng nhập
     // Quản trị viên: KHÔNG có cửa vào chỉ bằng mật khẩu → đăng nhập dở, chờ bước 2 (mã Google Authenticator; token VGCA: giai đoạn sau)
     if (isAdmin(u)) {
-      const methods = [...(tokensOf(u.id, true).length ? ['token'] : []), ...(u.totp_secret ? ['otp'] : [])]; // token: toàn quyền (máy tính có VGCA SignService); otp: hạn chế
+      // token: toàn quyền (máy tính có VGCA SignService); passkey: toàn quyền (Face ID / vân tay của CHÍNH thiết bị, Lần 215 — ẩn, không quảng cáo trên trang đăng nhập); otp: hạn chế
+      const methods = [...(tokensOf(u.id, true).length ? ['token'] : []), ...(passkeysOf(u.id, true).length ? ['passkey'] : []), ...(u.totp_secret ? ['otp'] : [])];
       if (!methods.length) { note(key, ip, 2, 'no_2fa'); return send(res, 403, { code: 'NO_2FA', error: (u.role === 'root' ? 'Tài khoản quản trị chưa đăng ký xác thực 2 lớp nên chưa đăng nhập được. Trên máy chủ, mở cửa sổ lệnh trong thư mục Server và chạy: node users.js totp ' + u.username
         : 'Tài khoản quản trị viên phòng / đơn vị phải đăng nhập 2 lớp nhưng chưa đăng ký. Nhờ quản trị hệ thống thêm chứng thư token VGCA của bạn (Quản trị → Token), hoặc đăng ký Google Authenticator trên máy chủ: node users.js totp ' + u.username) }), true; }
       note(key, ip, 1, 'password'); // đúng mật khẩu → đếm lại số lần sai mật khẩu; bước 2 đếm riêng (khóa '2fa:<tên>')
@@ -756,12 +799,12 @@ async function handle(req, res, p, readBody, send) {
     return send(res, 400, { error: msg }), true;
   };
   // Qua bước 2: bỏ lượt dở, tạo phiên theo hạng (otp | token) — phiên quản trị viên không giới hạn thời gian
-  const step2Done = (s, tier, how, detail, tokenId = null) => {
+  const step2Done = (s, tier, how, detail, tokenId = null, passkeyId = null) => {
     adb.prepare('DELETE FROM login_pending WHERE id = ?').run(s.pend.id);
     setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH);
     note(s.lk, s.ip, 1, how); note(s.key, s.ip, 1, 'login_' + tier);
     adb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(Date.now(), s.u.id);
-    createSession(s.u, req, res, false, tier, tokenId);
+    createSession(s.u, req, res, false, tier, tokenId, passkeyId);
     audit({ ...s.u, tier }, 'login_2fa', detail, req);
     log(`Đăng nhập: ${s.u.username} (${s.u.role}, ${tier === 'token' ? 'token VGCA' : 'OTP'}${how === 'backup' ? ' – mã dự phòng' : ''}) từ ${s.ip}`);
     return send(res, 200, { user: publicUser(s.u), mustChange: !!s.u.must_change_password, tier }), true;
@@ -794,6 +837,28 @@ async function handle(req, res, p, readBody, send) {
     if (!r.ok) return step2Fail(s, 'bad_token', r.error);
     adb.prepare('UPDATE user_tokens SET last_used_at = ? WHERE id = ?').run(Date.now(), r.tokenId);
     return step2Done(s, 'token', 'token', `Đăng nhập bằng mật khẩu + token VGCA serial ${r.cert.serialNumber} (${r.how})`, r.tokenId);
+  }
+
+  // ----- Bước 2 bằng passkey (Lần 215) → cũng phiên 'token' (toàn quyền): Face ID / vân tay / Windows Hello của CHÍNH thiết bị đang đăng nhập.
+  // Dùng khi máy không cắm được token VGCA (điện thoại) — mỗi thiết bị một khóa riêng, không phải mã dùng chung. Đăng ký thiết bị: xem khối /api/auth/2fa/* bên dưới (cần tier 'token' trước) -----
+  const rpIdOf = () => String(req.headers.host || '').split(':')[0];
+  const originOf = () => `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`;
+  if (p === '/api/auth/2fa/passkey-challenge' && m === 'POST') {
+    const s = step2(); if (!s) return true;
+    const mine = passkeysOf(s.u.id, true); if (!mine.length) return send(res, 400, { error: 'Tài khoản chưa đăng ký thiết bị nào.' }), true;
+    const ch = crypto.randomBytes(32);
+    adb.prepare('UPDATE login_pending SET challenge = ? WHERE id = ?').run(ch.toString('base64'), s.pend.id);
+    return send(res, 200, { challenge: webauthn.b64u(ch), rpId: rpIdOf(), allow: mine.map(p => p.cred_id) }), true;
+  }
+  if (p === '/api/auth/2fa/passkey' && m === 'POST') {
+    const d = await readBody(req), s = step2(); if (!s) return true;
+    const ch = s.pend.challenge; adb.prepare('UPDATE login_pending SET challenge = NULL WHERE id = ?').run(s.pend.id); // xóa ngay: chống dùng lại
+    if (!ch) return send(res, 400, { error: 'Mã xác thực đã hết hiệu lực, hãy bấm lại.' }), true;
+    let cd; try { cd = webauthn.parseClientData(d.clientDataJSON); } catch (e) { return step2Fail(s, 'bad_passkey', e.message); }
+    if (cd.json.challenge !== webauthn.b64u(Buffer.from(ch, 'base64'))) return step2Fail(s, 'bad_passkey', 'Mã xác thực không khớp, hãy bấm lại.');
+    const r = passkeyCheck(s.u, rpIdOf(), originOf(), d);
+    if (!r.ok) return step2Fail(s, 'bad_passkey', r.error);
+    return step2Done(s, 'token', r.how, `Đăng nhập bằng mật khẩu + ${r.how} trên thiết bị`, null, r.passkeyId);
   }
   if (p === '/api/auth/2fa/cancel' && m === 'POST') { // bỏ lượt đăng nhập dở (bấm "Quay lại")
     const pre = getCookie(req, PRE_COOKIE); if (pre) adb.prepare('DELETE FROM login_pending WHERE token_hash = ?').run(sha(pre));
@@ -902,6 +967,33 @@ async function handle(req, res, p, readBody, send) {
       adb.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(twofa.enrollRow(Buffer.alloc(20), backups).totp_backup, user.id);
       audit(user, 'totp_backups', 'Tạo 10 mã dự phòng mới (mã cũ hết hiệu lực)', req);
       return send(res, 200, { backups, status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
+    }
+    // ----- Passkey (Lần 215): đăng ký THIẾT BỊ ĐANG DÙNG thêm vào tài khoản — như thêm một token nữa, chỉ làm được trong phiên token thật -----
+    if (p === '/api/auth/2fa/passkey/register-challenge' && m === 'POST') {
+      const ch = crypto.randomBytes(32); mine.passkey = { challenge: ch, at: Date.now() };
+      return send(res, 200, { challenge: webauthn.b64u(ch), rpId: rpIdOf(), userId: webauthn.b64u(Buffer.from('u' + user.id)), userName: user.username, displayName: user.fullName || user.username,
+        exclude: passkeysOf(user.id, true).map(p => p.cred_id) }), true;
+    }
+    if (p === '/api/auth/2fa/passkey/register' && m === 'POST') {
+      const d = await readBody(req);
+      if (!mine.passkey || Date.now() - mine.passkey.at > SETUP_MS) return send(res, 400, { error: 'Hết thời gian, hãy bấm thêm thiết bị lại.' }), true;
+      let cd; try { cd = webauthn.parseClientData(d.clientDataJSON); } catch (e) { return send(res, 400, { error: e.message }), true; }
+      if (cd.json.type !== 'webauthn.create') return send(res, 400, { error: 'Phản hồi không đúng kiểu đăng ký.' }), true;
+      if (cd.json.origin !== originOf()) return send(res, 400, { error: 'Địa chỉ trang không khớp.' }), true;
+      if (cd.json.challenge !== webauthn.b64u(mine.passkey.challenge)) return send(res, 400, { error: 'Mã đăng ký không khớp, hãy thử lại.' }), true;
+      delete mine.passkey;
+      let info; try { info = webauthn.parseAttestation(d.attestationObject); } catch (e) { return send(res, 400, { error: e.message }), true; }
+      if (!webauthn.sha256(Buffer.from(rpIdOf())).equals(info.rpIdHash)) return send(res, 400, { error: 'Tên miền không khớp.' }), true;
+      if (!info.flags.uv) return send(res, 400, { error: 'Thiết bị chưa xác thực Face ID / vân tay / mã PIN khi đăng ký.' }), true;
+      let id; try { id = addPasskey(user.id, { ...info, label: d.label }, user.id); } catch (e) { return send(res, e.code || 400, { error: e.message }), true; }
+      audit(user, 'passkey_add', `Thêm thiết bị đăng nhập "${String(d.label || '').slice(0, 80)}" (passkey #${id})`, req);
+      return send(res, 201, { id, status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
+    }
+    const pkm = p.match(/^\/api\/auth\/2fa\/passkey\/(\d+)$/);
+    if (pkm && m === 'DELETE') {
+      const r = removePasskey(+pkm[1], user.id); if (!r) return send(res, 404, { error: 'Không tìm thấy thiết bị.' }), true;
+      audit(user, 'passkey_remove', `Gỡ thiết bị đăng nhập "${r.label || r.id}"${r.closed ? ` (đóng ${r.closed} phiên)` : ''}`, req);
+      return send(res, 200, { status: twofaStatus(adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) }), true;
     }
   }
 

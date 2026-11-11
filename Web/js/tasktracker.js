@@ -363,7 +363,7 @@ class TaskTracker {
   // ===== Nhiệm vụ nhập trên web (phòng không dùng Google Sheet) =====
   /** Quyền thêm nhiệm vụ của tài khoản đang dùng: hiện nút Thêm / Thùng rác, đổi dòng hướng dẫn */
   applyMeta(meta) {
-    this.meta = meta;
+    this.meta = meta; window.__canCreate = !!meta.canCreate;   // nút cộng nổi (Mobile.fab) dùng khi đã rời trang Nhiệm vụ (SPA)
     const add = document.getElementById('taskAdd'), trash = document.getElementById('taskTrashBtn'), note = document.getElementById('taskNote');
     add.hidden = trash.hidden = !meta.canCreate;
     if (meta.canCreate && meta.source === 'web' && !meta.seesAll) note.innerHTML = '<i class="fa-solid fa-circle-info"></i> Nhiệm vụ của phòng bạn <b>nhập trực tiếp trên web</b>: bấm <b>Thêm nhiệm vụ</b>; bấm vào ô <b>Trạng thái</b> để xem, sửa, xóa. Ưu tiên, Danh mục, Reject sửa ngay trong bảng. Nhiệm vụ đã xóa nằm trong <b>Thùng rác</b>, khôi phục được.';

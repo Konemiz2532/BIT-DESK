@@ -65,5 +65,5 @@
   const here = '<a href="' + page + '" class="sidebar-link"';
   let out = TPL.replace('__TITLE__', esc(document.body.dataset.title || '')).replace(here, here.slice(0, -1) + ' active"');
   if (page === 'messages.html') out = out.replace('id="btnChat" class="hdr-icon"', 'id="btnChat" class="hdr-icon active"');   // trang Tin nhắn: nút Tin nhắn sáng
-  document.write(out + '<script src="js/gsearch.js"></script>');
+  document.write(out + '<script src="js/gsearch.js"></script><script src="js/spa.js"></script>');   // Lần 211: spa.js = chuyển trang không tải lại
 })();

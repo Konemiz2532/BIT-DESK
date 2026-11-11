@@ -7,6 +7,8 @@ const DOW_LONG = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ n
 const HOUR_PX = 56; // chiều cao 1 giờ trên lưới
 
 class MeetingPage {
+  /** Lần 211 (SPA): rời trang → dừng bộ đếm, bỏ qua sự kiện cũ (không vẽ vào trang khác) */
+  dispose() { this.dead = true; clearInterval(this._iv); }
   constructor(api) {
     this.api = api; this.rows = []; this.meta = null; this.bound = false;
     let v = 'week'; try { v = localStorage.getItem('meetView') || 'week'; } catch { /* bỏ qua */ }
@@ -167,8 +169,8 @@ class MeetingPage {
     document.querySelector('#meetTable tbody').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) this.openDetail(+tr.dataset.id); });
     $('meetAdd').onclick = () => this.openForm(null, this.view === 'day' ? { day: MeetingPage.iso(this.date) } : null);
     $('meetRooms').onclick = () => this.openRooms();
-    matchMedia('(max-width: 860px)').addEventListener('change', () => this.render());
-    setInterval(() => { if (!document.hidden && (this.view === 'week' || this.view === 'day')) { const n = document.querySelector('.mg-now'); if (n) this.render(); } }, 60e3); // vạch giờ hiện tại
+    matchMedia('(max-width: 860px)').addEventListener('change', () => { if (!this.dead) this.render(); });
+    this._iv = setInterval(() => { if (!this.dead && !document.hidden && (this.view === 'week' || this.view === 'day')) { const n = document.querySelector('.mg-now'); if (n) this.render(); } }, 60e3); // vạch giờ hiện tại
   }
 
   // ===== Chi tiết =====

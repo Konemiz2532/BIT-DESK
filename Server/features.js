@@ -9,6 +9,7 @@ db.exec('CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, featu
 const FEATURES = [
   { key: 'proposals', label: 'Phiếu đề nghị', def: true, pages: ['proposals.html'], api: ['/api/proposals'] },
   { key: 'meetings', label: 'Lịch họp', def: true, pages: ['meetings.html'], api: ['/api/meetings'] },
+  { key: 'propsign', label: 'Ký số phiếu đề nghị (người trình + trưởng phòng, token VGCA)', def: false, pages: [], api: [] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },
   // Lần 195: bật QLTS (cfg.QLTS) → "Chứng thư số" thay bằng "Quản lý tài sản" (migrate-qlts.js chép bật / tắt của từng sở từ cts sang qlts)
   require('./config-server').QLTS

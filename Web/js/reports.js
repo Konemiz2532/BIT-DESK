@@ -25,12 +25,12 @@
     } catch (err) { Utils.showError('Không xuất được báo cáo: ' + err.message); }
   }
   function init() {
-    if (!$('rpBody')) return; api = new Api(); e = Utils.esc;
+    if (!$('rpBody') || $('rpBody').dataset.init) return; $('rpBody').dataset.init = 1; api = new Api(); e = Utils.esc;
     const t = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     $('rpFrom').value = iso(new Date(t.getFullYear(), t.getMonth(), 1)); $('rpTo').value = iso(t);
     $('rpPeriod').onchange = () => { const c = $('rpPeriod').value === 'custom'; $('rpCustom').hidden = !c; $('rpCustom').style.display = c ? 'inline-flex' : 'none'; load(); };
     ['rpFrom', 'rpTo'].forEach(id => { $(id).onchange = load; });
     $('rpXlsx').onclick = () => download('xlsx'); $('rpDocx').onclick = () => download('docx'); load();
   }
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', init); window.addEventListener('spa:page', init);
 })();

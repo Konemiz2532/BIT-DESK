@@ -7,11 +7,13 @@
 // Nhắc người tạo: Đã xử lý được REMIND_DAYS ngày mà chưa xác nhận → nhắc; bấm "Chưa xong" → SNOOZE_DAYS ngày sau nhắc lại;
 //   nhắc rồi mà AUTO_CLOSE_DAYS ngày không trả lời → tự Hoàn thành.
 // Ai xem được: admin (tất cả, chỉ xem), người tạo, người xử lý, mọi người thuộc phòng tạo phiếu và phòng xử lý (lãnh đạo Sở không xem phiếu của người khác).
-const { db, tx } = require('./db'), tier = require('./tier'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), org = require('./org'), { adb } = auth;
+const crypto = require('crypto'), features = require('./features'), { db, tx } = require('./db'), tier = require('./tier'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), org = require('./org'), { adb } = auth;
 
 const DAY = 864e5, REMIND_DAYS = 5, SNOOZE_DAYS = 3, AUTO_CLOSE_DAYS = 2;
-const ST = { sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành', rejected: 'Từ chối', cancelled: 'Đã hủy' };
+const ST = { draft: 'Chờ người trình ký', approval: 'Chờ trưởng phòng duyệt', sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành', rejected: 'Từ chối', cancelled: 'Đã hủy' };
 const CLOSED = ['done', 'rejected', 'cancelled'];
+const EARLY = ['draft', 'approval'];   // Lần 210: ký số hai cấp — chưa tới văn phòng, chỉ người trình + người duyệt thấy
+const SIGN_ROLE = { submit: 'Người trình ký', approve: 'Trưởng phòng ký duyệt' };
 const FORMS = { meeting: 'Hội nghị', repair: 'Sửa chữa', general: 'Chung' }; // mẫu phiếu: quyết định các ô riêng (EXTRA)
 const EXTRA = { meeting: ['time', 'place', 'people', 'equipment'], repair: ['place', 'asset'], general: [] };
 
@@ -56,7 +58,23 @@ CREATE TABLE IF NOT EXISTS proposal_log (
   action      TEXT NOT NULL,
   note        TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_proposal_log ON proposal_log(proposal_id);`);
+CREATE INDEX IF NOT EXISTS idx_proposal_log ON proposal_log(proposal_id);
+-- Lần 210: chữ ký số (token VGCA) của người trình và trưởng phòng; doc = đúng chuỗi byte đã ký (lưu để kiểm lại về sau)
+CREATE TABLE IF NOT EXISTS proposal_signs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  proposal_id INTEGER NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+  role        TEXT NOT NULL,                    -- submit | approve
+  user_id     INTEGER NOT NULL,
+  at          INTEGER NOT NULL,
+  doc         TEXT NOT NULL,
+  signature   TEXT NOT NULL,                    -- base64 do token trả về
+  cert        TEXT NOT NULL,                    -- chứng thư (base64 DER)
+  serial      TEXT NOT NULL DEFAULT '',
+  subject     TEXT NOT NULL DEFAULT '',
+  how         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_proposal_signs ON proposal_signs(proposal_id);`);
+if (!db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'flow')) db.exec('ALTER TABLE proposals ADD COLUMN flow INTEGER NOT NULL DEFAULT 0'); // 1 = tạo theo luồng ký số (Lần 210)
 if (!db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id')) db.exec('ALTER TABLE proposals ADD COLUMN meeting_id INTEGER'); // cuộc họp được chuẩn bị (Lịch họp)
 if (!db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'assign_note')) db.exec("ALTER TABLE proposals ADD COLUMN assign_note TEXT NOT NULL DEFAULT ''"); // nội dung giao việc (người nhận phiếu ghi khi giao)
 // Lần đầu: các loại phiếu thường gặp, gắn lĩnh vực CSVC nếu đã có
@@ -73,11 +91,22 @@ const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, or
 /** Người nhận phiếu của một lĩnh vực: lãnh đạo phòng (dept_lead / sub_lead) đang hoạt động được gán lĩnh vực đó */
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
   WHERE ud.duty_id = ? AND u.active = 1 AND u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
+/** Người ký duyệt: trưởng phòng (lãnh đạo phòng) của phòng người trình; phòng không có / người trình là trưởng phòng → lãnh đạo Sở cùng sở */
+const approversOf = p => {
+  const q = (where, ...a) => adb.prepare(`SELECT id, full_name, username FROM users WHERE active = 1 AND id <> ? AND ${where}`).all(p.created_by, ...a);
+  let r = p.creator_dept_id ? q(`department_id = ? AND role IN (${auth.DEPT_LEADS.map(() => '?').join(',')})`, p.creator_dept_id, ...auth.DEPT_LEADS) : [];
+  if (!r.length && p.org_id != null) r = q("org_id = ? AND role = 'unit_lead'", p.org_id);
+  return r;
+};
+const isApprover = (u, p) => !!u && p.status === 'approval' && approversOf(p).some(a => a.id === u.id);
+const signOn = oid => features.on(oid, 'propsign', org.defaultOrgId());
 const isHandler = (u, p) => handlersOf(p.duty_id).some(h => h.id === u.id);
 /** Người lãnh đạo u giao việc được: tài khoản đang hoạt động cùng phòng (trừ chính mình) */
 const staffOf = u => u.departmentId ? adb.prepare('SELECT id, full_name, username FROM users WHERE active = 1 AND department_id = ? AND id <> ? ORDER BY full_name').all(u.departmentId, u.id)
   .map(x => ({ id: x.id, name: x.full_name || x.username })) : [];
-const visible = (u, p) => org.ok(u, p) && (u.role === 'root' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p));   // Lần 139: phiếu riêng từng sở
+/** Phiếu đã tới văn phòng chưa: phiếu cũ (không theo luồng ký) luôn rồi; phiếu theo luồng ký phải đủ chữ ký trưởng phòng (bị từ chối / hủy trước đó thì không bao giờ tới) */
+const inOffice = p => !EARLY.includes(p.status) && (!p.flow || !!db.prepare("SELECT 1 FROM proposal_signs WHERE proposal_id = ? AND role = 'approve'").get(p.id));
+const visible = (u, p) => org.ok(u, p) && (!inOffice(p) ? u.role === 'root' || p.created_by === u.id || (p.status !== 'draft' && approversOf(p).some(a => a.id === u.id)) : u.role === 'root' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p));   // Lần 139: phiếu riêng từng sở
 
 // ===== Đọc / ghi =====
 const getP = id => db.prepare('SELECT * FROM proposals WHERE id = ?').get(id);
@@ -90,6 +119,8 @@ const tell = (ids, text, p, actor) => [...new Set(ids.filter(Boolean))].filter(i
 /** Những việc người u làm được với phiếu p (quyết định nút trên web, và kiểm tra lại khi thao tác) */
 function actions(u, p) {
   const mine = p.created_by === u.id, h = isHandler(u, p), a = [];
+  if (mine && p.status === 'draft') a.push('sign', 'cancel');
+  if (p.status === 'approval' && isApprover(u, p)) a.push('sign', 'reject');
   if (mine && ['sent', 'received'].includes(p.status)) a.push('cancel');
   if (h && ['sent', 'received'].includes(p.status)) a.push('assign', 'process', 'reject'); // giao việc HOẶC tự xử lý
   if (h && p.status === 'processing') a.push('assign'); // đã giao: phần của người nhận phiếu coi như xong, chỉ còn giao lại (giao nhầm, người được giao vắng)
@@ -104,7 +135,7 @@ function view(u, p, m = names(), files = attachments.listFor('proposal', [p.id])
     extra: JSON.parse(p.extra || '{}'), status: p.status, status_name: ST[p.status] || p.status, created_by: p.created_by, created_by_name: nameOf(p.created_by, m),
     creator_dept: auth.deptLabel(p.creator_dept_id), handler_dept: auth.deptLabel(p.handler_dept_id) || '(chưa rõ phòng)', handlers: hs.map(x => x.full_name || x.username),
     assignee_id: p.assignee_id, assignee_name: nameOf(p.assignee_id, m), created_at: p.created_at, updated_at: p.updated_at, processed_at: p.processed_at, closed_at: p.closed_at,
-    close_at: p.close_at, mine: p.created_by === u.id, todo: p.assignee_id === u.id && p.status === 'processing' || (isHandler(u, p) && ['sent', 'received'].includes(p.status)), assign_note: p.assign_note, meeting: meetingOf(u, p),
+    close_at: p.close_at, mine: p.created_by === u.id, todo: (p.status === 'draft' && p.created_by === u.id) || isApprover(u, p) || p.assignee_id === u.id && p.status === 'processing' || (isHandler(u, p) && ['sent', 'received'].includes(p.status)), assign_note: p.assign_note, meeting: meetingOf(u, p),
     actions: tier.restricted(u) ? [] : actions(u, p), files: files.get(p.id) || [] }; // quản trị viên phiên OTP: chỉ xem, tạo
 }
 
@@ -130,9 +161,19 @@ const typeView = t => { const d = dutyRow(t.duty_id), hs = handlersOf(t.duty_id)
 // Phiếu được tải file: người tạo, người nhận, người được giao — khi phiếu chưa đóng; ai xem được phiếu thì tải được file
 attachments.register('proposal', {
   canView: (u, id) => { const p = getP(id); return !!p && visible(u, p); },
-  canEdit: (u, id) => { const p = getP(id); return !!p && !CLOSED.includes(p.status) && auth.canWrite(u) && (p.created_by === u.id || p.assignee_id === u.id || isHandler(u, p)); },
+  canEdit: (u, id) => { const p = getP(id); if (p && p.status === 'approval') return false; if (p && p.status === 'draft') return p.created_by === u.id && auth.canWrite(u); return !!p && !CLOSED.includes(p.status) && auth.canWrite(u) && (p.created_by === u.id || p.assignee_id === u.id || isHandler(u, p)); },
   label: id => { const p = getP(id); return p ? label(p) : `phiếu #${id}`; }
 });
+
+/** Chuỗi byte được ký: nội dung phiếu + danh sách file + (người duyệt) chữ ký của người trình. Dựng lại y hệt khi kiểm → nội dung đổi là chữ ký sai */
+function docOf(p, role) {
+  const prior = role === 'approve' ? (db.prepare("SELECT signature FROM proposal_signs WHERE proposal_id = ? AND role = 'submit' ORDER BY id DESC").get(p.id) || {}).signature || '' : '';
+  const files = (attachments.listFor('proposal', [p.id]).get(p.id) || []).map(f => [f.id, f.name, f.size]);
+  return Buffer.from(JSON.stringify({ v: 1, so: p.id, loai: p.type_name, tieu_de: p.title, noi_dung: p.content, han: p.want_date, khan: !!p.urgent, them: JSON.parse(p.extra || '{}'),
+    nguoi_trinh: p.created_by, phong: p.creator_dept_id, files, buoc: role, chu_ky_nguoi_trinh: prior ? crypto.createHash('sha256').update(prior).digest('hex') : null }), 'utf8');
+}
+const signsOf = (id, m = names()) => db.prepare('SELECT * FROM proposal_signs WHERE proposal_id = ? ORDER BY id').all(id)
+  .map(g => ({ id: g.id, role: g.role, role_name: SIGN_ROLE[g.role], user_id: g.user_id, user: nameOf(g.user_id, m), at: g.at, serial: g.serial, subject: g.subject }));
 
 /** Nhắc / tự hoàn thành (chạy định kỳ) */
 function tick(now = Date.now()) {
@@ -205,13 +246,21 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     const now = Date.now(), v = { type_id: t.id, type_name: t.name, form: t.form, title, content: clean(d.content, 5000), urgent: d.urgent ? 1 : 0, want_date: want,
       extra: JSON.stringify(extra), created_by: u.id, creator_dept_id: u.departmentId || null, duty_id: t.duty_id, handler_dept_id: (duty && duty.department_id) || hs[0].department_id || null,
       status: 'sent', created_at: now, updated_at: now, meeting_id: null, org_id: org.mine(u) };
+    const signing = signOn(v.org_id);
+    if (signing) {   // Lần 210: phải có token + người duyệt có token thì mới trình được
+      if (!auth.tokensOf(u.id, true).length) return ok(400, { error: 'Phiếu đề nghị phải ký số bằng token. Tài khoản của bạn chưa đăng ký token còn hạn (Thông tin tài khoản → Bảo mật đăng nhập).' });
+      const ap = approversOf({ created_by: u.id, creator_dept_id: v.creator_dept_id, org_id: v.org_id });
+      if (!ap.length) return ok(400, { error: 'Chưa có trưởng phòng (hoặc lãnh đạo Sở) để ký duyệt phiếu của bạn. Hãy báo quản trị viên.' });
+      if (!ap.some(a => auth.tokensOf(a.id, true).length)) return ok(400, { error: `Người ký duyệt (${ap.map(a => a.full_name || a.username).join(', ')}) chưa đăng ký token còn hạn. Hãy báo quản trị viên.` });
+      v.status = 'draft'; v.flow = 1;
+    }
     if (d.meeting_id) { // chuẩn bị cho một cuộc họp trong Lịch họp
       const mt = meetings.getM(+d.meeting_id); if (!mt || mt.status !== 'active' || !meetings.canFull(u, mt)) return ok(400, { error: 'Cuộc họp không còn trong lịch (đã hủy?). Hãy chọn lại.' });
       v.meeting_id = mt.id;
     }
     let id; tx(() => { id = db.prepare(`INSERT INTO proposals (${Object.keys(v).join(',')}) VALUES (${Object.keys(v).map(k => '@' + k).join(',')})`).run(v).lastInsertRowid; log(id, u.id, 'create'); });
     const np = getP(id);
-    tell(hs.map(x => x.id), `${u.fullName}${u.departmentName ? ' (' + u.departmentName + ')' : ''} gửi ${v.urgent ? 'phiếu đề nghị KHẨN' : 'phiếu đề nghị'} #${id} — ${t.name}: "${title}".`, np, u);
+    if (!signing) tell(hs.map(x => x.id), `${u.fullName}${u.departmentName ? ' (' + u.departmentName + ')' : ''} gửi ${v.urgent ? 'phiếu đề nghị KHẨN' : 'phiếu đề nghị'} #${id} — ${t.name}: "${title}".`, np, u);
     auth.audit(u, 'proposal_create', label(np), req);
     return ok(201, view(u, np));
   }
@@ -235,19 +284,57 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
       x = getP(x.id); tell([x.created_by], `${u.fullName} đã tiếp nhận phiếu đề nghị #${x.id} "${x.title}".`, x, u);
     }
     const mp = names();
-    return ok(200, { ...view(u, x, mp), staff: isHandler(u, x) ? staffOf(u) : [],
+    return ok(200, { ...view(u, x, mp), staff: isHandler(u, x) ? staffOf(u) : [], signs: signsOf(x.id, mp), approvers: EARLY.includes(x.status) ? approversOf(x).map(a => a.full_name || a.username) : [],
       log: db.prepare('SELECT * FROM proposal_log WHERE proposal_id = ? ORDER BY id').all(x.id).map(l => ({ at: l.at, user: l.user_id ? nameOf(l.user_id, mp) : 'Hệ thống', action: l.action, note: l.note })) });
+  }
+  // ===== Ký số (Lần 210): bước 1 xin chuỗi cần ký (băm SHA-256), bước 2 gửi chữ ký token → máy chủ kiểm rồi chuyển bước =====
+  const sg = p.match(/^\/api\/proposals\/(\d+)\/sign(-challenge)?$/);
+  if (sg && m === 'POST') {
+    if (!auth.canWrite(u)) return ok(403, { error: 'Tài khoản của bạn chỉ có quyền xem.' });
+    const x = getP(+sg[1]); if (!x || !visible(u, x)) return ok(404, { error: 'Không tìm thấy phiếu' });
+    if (!actions(u, x).includes('sign')) return ok(409, { error: 'Phiếu không ở bước cần bạn ký. Hãy tải lại trang.' });
+    const role = x.status === 'draft' ? 'submit' : 'approve', doc = docOf(x, role);
+    if (sg[2]) return ok(200, { hash: crypto.createHash('sha256').update(doc).digest('base64'), role, role_name: SIGN_ROLE[role] });
+    const d = await readBody(req);
+    const r = await auth.tokenCheck(u, doc, d.signature, d.cert);
+    if (!r.ok) return ok(400, { error: r.error });
+    const now = Date.now(), cert = r.cert;
+    tx(() => {
+      db.prepare('INSERT INTO proposal_signs (proposal_id, role, user_id, at, doc, signature, cert, serial, subject, how) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(x.id, role, u.id, now, doc.toString('utf8'), String(d.signature), cert.raw.toString('base64'), cert.serialNumber, cert.subject.replace(/\n/g, ', '), r.how || '');
+      if (r.tokenId) adb.prepare('UPDATE user_tokens SET last_used_at = ? WHERE id = ?').run(now, r.tokenId);
+      setP(x.id, { status: role === 'submit' ? 'approval' : 'sent' });
+      log(x.id, u.id, role === 'submit' ? 'sign_submit' : 'sign_approve', `token serial ${cert.serialNumber}`);
+    });
+    const np = getP(x.id);
+    if (role === 'submit') tell(approversOf(np).map(a => a.id), `${u.fullName} đã ký và trình ${label(np)} — chờ bạn ký duyệt.`, np, u);
+    else {
+      tell(handlersOf(np.duty_id).map(h => h.id), `${nameOf(np.created_by)}${np.creator_dept_id ? ' (' + auth.deptLabel(np.creator_dept_id) + ')' : ''} gửi ${np.urgent ? 'phiếu đề nghị KHẨN' : 'phiếu đề nghị'} #${np.id} — ${np.type_name}: "${np.title}" (đã đủ 2 chữ ký số).`, np, u);
+      tell([np.created_by], `${u.fullName} đã ký duyệt ${label(np)}; phiếu đã chuyển tới ${auth.deptLabel(np.handler_dept_id) || 'văn phòng'}.`, np, u);
+    }
+    auth.audit(u, 'proposal_sign', `${label(np)} — ${SIGN_ROLE[role]} (serial ${cert.serialNumber})`, req);
+    return ok(200, view(u, np));
+  }
+  const pm = p.match(/^\/api\/proposals\/(\d+)\/proof$/);   // tải bằng chứng ký: nội dung đã ký + chữ ký + chứng thư (kiểm lại độc lập được)
+  if (pm && m === 'GET') {
+    const x = getP(+pm[1]); if (!x || !visible(u, x)) return ok(404, { error: 'Không tìm thấy phiếu' });
+    const rows = db.prepare('SELECT * FROM proposal_signs WHERE proposal_id = ? ORDER BY id').all(x.id), mp = names();
+    const body = JSON.stringify({ phieu: x.id, tieu_de: x.title, chu_ky: rows.map(g => ({ buoc: SIGN_ROLE[g.role], nguoi_ky: nameOf(g.user_id, mp), thoi_diem: new Date(g.at).toISOString(), serial: g.serial, chu_the: g.subject,
+      noi_dung_da_ky: g.doc, chu_ky_base64: g.signature, chung_thu_base64: g.cert })) }, null, 2);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="phieu-${x.id}-chu-ky-so.json"`, 'Cache-Control': 'no-store' });
+    return res.end(body), true;
   }
   const am = p.match(/^\/api\/proposals\/(\d+)\/act$/);
   if (am && m === 'POST') {
     if (!auth.canWrite(u)) return ok(403, { error: 'Tài khoản của bạn chỉ có quyền xem.' });
     const x = getP(+am[1]); if (!x || !visible(u, x)) return ok(404, { error: 'Không tìm thấy phiếu' });
     const d = await readBody(req), act = String(d.action || ''), note = clean(d.note, 2000), now = Date.now();
+    if (act === 'sign') return ok(400, { error: 'Ký số đi qua /sign (cần token).' });
     if (!actions(u, x).includes(act)) return ok(409, { error: 'Không thực hiện được thao tác này với phiếu ở trạng thái hiện tại. Hãy tải lại trang.' });
     const hs = handlersOf(x.duty_id).map(h => h.id), who = u.fullName, L = `phiếu đề nghị #${x.id} "${x.title}"`;
     let set, msg, to;
     switch (act) {
-      case 'cancel': set = { status: 'cancelled', closed_at: now }; msg = `${who} đã hủy ${L}.${note ? ' Lý do: ' + note : ''}`; to = hs; break;
+      case 'cancel': set = { status: 'cancelled', closed_at: now }; msg = `${who} đã hủy ${L}.${note ? ' Lý do: ' + note : ''}`; to = x.status === 'draft' ? [] : hs; break;
       case 'assign': {
         const a = staffOf(u).find(s => s.id === +d.assignee_id); if (!a) return ok(400, { error: 'Hãy chọn người được giao (người cùng phòng với bạn).' });
         if (!note) return ok(400, { error: 'Hãy ghi nội dung giao việc (giao làm việc gì).' });
@@ -272,7 +359,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   }
   if (p === '/api/proposals/meta' && m === 'GET') // loại phiếu tạo được (kèm người nhận), có phải người nhận phiếu không
     return ok(200, { types: types(false, u).map(typeView).map(t => ({ id: t.id, name: t.name, form: t.form, handlers: t.handlers, handler_dept: t.handler_dept })),
-      handler: types(true, u).some(t => handlersOf(t.duty_id).some(h => h.id === u.id)), admin, typeAdmin: admin || u.role === 'admin' });
+      handler: types(true, u).some(t => handlersOf(t.duty_id).some(h => h.id === u.id)), sign: signOn(org.mine(u)), admin, typeAdmin: admin || u.role === 'admin' });
   return ok(404, { error: 'Không có API này' });
 }
 

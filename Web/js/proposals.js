@@ -1,6 +1,7 @@
 // js/proposals.js — trang Phiếu đề nghị: tạo phiếu (hội nghị, sửa chữa, mua sắm...), theo dõi phiếu đang ở phòng nào / ai xử lý,
 // tiếp nhận – giao việc – xử lý – hoàn thành. Quy tắc nằm ở server/proposals.js; web chỉ hiện nút theo danh sách actions server trả về.
 const PROP_ST = { // trạng thái → [lớp màu, biểu tượng]
+  draft: ['st-cancel', 'fa-signature'], approval: ['st-eval', 'fa-user-check'],
   sent: ['st-prep', 'fa-paper-plane'], received: ['st-sched', 'fa-inbox'], processing: ['st-run', 'fa-person-digging'], processed: ['st-eval', 'fa-clipboard-check'],
   done: ['st-done', 'fa-circle-check'], rejected: ['st-late', 'fa-ban'], cancelled: ['st-cancel', 'fa-xmark']
 };
@@ -10,7 +11,7 @@ const PROP_EXTRA = { // ô riêng theo mẫu phiếu: [khóa, nhãn, kiểu]
   repair: [['place', 'Vị trí / phòng', 'text'], ['asset', 'Tài sản, thiết bị hư hỏng', 'text']],
   general: []
 };
-const PROP_LOG = { create: 'Gửi phiếu', receive: 'Tiếp nhận', assign: 'Giao xử lý', process: 'Đã xử lý', reject: 'Từ chối', cancel: 'Hủy phiếu', complete: 'Xác nhận hoàn thành',
+const PROP_LOG = { sign_submit: 'Người trình ký số', sign_approve: 'Trưởng phòng ký duyệt', create: 'Tạo phiếu', receive: 'Tiếp nhận', assign: 'Giao xử lý', process: 'Đã xử lý', reject: 'Từ chối', cancel: 'Hủy phiếu', complete: 'Xác nhận hoàn thành',
   more: 'Đề nghị bổ sung', notyet: 'Báo chưa xong', remind: 'Nhắc xác nhận', auto_done: 'Tự hoàn thành' };
 
 class ProposalPage {
@@ -104,9 +105,9 @@ class ProposalPage {
         <div class="wide att-box" data-slot=""></div>
         <label class="chk-line"><input type="checkbox" name="urgent"> Khẩn</label>
       </div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Phiếu gửi thẳng tới lãnh đạo phụ trách, không cần lãnh đạo phòng bạn duyệt. Bạn hủy được phiếu khi chưa có ai xử lý.
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> ${this.meta.sign ? 'Bạn <b>ký số bằng token</b> rồi trình trưởng phòng; trưởng phòng ký duyệt xong, phiếu mới chuyển sang văn phòng. <b>Đã ký thì không sửa được</b> — chỉ duyệt hoặc từ chối.' : 'Phiếu gửi thẳng tới lãnh đạo phụ trách, không cần lãnh đạo phòng bạn duyệt. Bạn hủy được phiếu khi chưa có ai xử lý.'}
         File đính kèm: Word, Excel, PDF, zip, ảnh; tối đa 20 MB mỗi file.</p>
-      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn"><i class="fa-solid fa-paper-plane"></i> Gửi phiếu</button></div></form>`;
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn"><i class="fa-solid ${this.meta.sign ? 'fa-signature' : 'fa-paper-plane'}"></i> ${this.meta.sign ? 'Ký và trình' : 'Gửi phiếu'}</button></div></form>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
     const f = d.querySelector('form'), att = this.attach(d), extra = d.querySelector('.prop-extra'), to = d.querySelector('.prop-to');
     const pick = () => { // đổi loại phiếu → ô riêng + người nhận
@@ -154,7 +155,10 @@ class ProposalPage {
       b.disabled = true;
       try {
         const r = await this.api.req('POST', '/api/proposals', body), bad = await att.save(r.id);
-        d.close(); Utils.toast(`Đã gửi phiếu #${r.id}`); this.tab = 'mine'; await this.load();
+        d.close(); this.tab = 'mine';
+        if (r.status === 'draft') { const okSign = await this.signFlow(r.id); if (!okSign) Utils.toast(`Phiếu #${r.id} chưa ký — mở phiếu để ký và trình`, 'err'); }
+        else Utils.toast(`Đã gửi phiếu #${r.id}`);
+        await this.load();
         if (bad.length) Dlg.alert('Phiếu đã gửi, nhưng có file chưa tải lên được:\n' + bad.join('\n'));
       } catch (err) { Dlg.alert(err.message); }
       b.disabled = false;
@@ -172,7 +176,8 @@ class ProposalPage {
     const i = this.rows.findIndex(r => r.id === x.id); if (i >= 0 && this.rows[i].status !== x.status) { this.rows[i] = { ...this.rows[i], ...x }; this.prepTabs(); this.render(); } // vừa tiếp nhận
     const when = t => t ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
     const card = (ico, k, v) => `<div class="td-card"><p class="td-k"><i class="fa-solid ${ico}"></i>${k}</p><p class="td-v">${v}</p></div>`;
-    const cur = PROP_FLOW.indexOf(x.status), closed = ['rejected', 'cancelled'].includes(x.status);
+    const early = x.status === 'draft' || x.status === 'approval', signed = early || (x.signs || []).length > 0;
+    const flow = signed ? ['draft', 'approval', ...PROP_FLOW] : PROP_FLOW, cur = flow.indexOf(x.status), closed = ['rejected', 'cancelled'].includes(x.status);
     const ex = PROP_EXTRA[x.form].filter(([k]) => x.extra[k]).map(([k, l, ty]) => `<span class="k"><i class="fa-solid fa-angle-right"></i>${l.split(' (')[0]}</span><span class="v">${e(ty === 'datetime-local' ? when(Date.parse(x.extra[k])) : x.extra[k])}</span>`).join('');
     const A = x.actions, btn = (a, cls, ico, t) => A.includes(a) ? `<button type="button" class="${cls}" data-a="${a}"><i class="fa-solid ${ico}"></i> ${t}</button>` : '';
     d.className = 'td-dlg prop-dlg';
@@ -186,7 +191,7 @@ class ProposalPage {
       <div class="dlg-scroll">
         <div class="td-body"><p class="td-lbl">Tiêu đề</p><p class="td-title">${e(x.title)}${x.urgent ? ' <span class="badge s-bad">Khẩn</span>' : ''}</p>
           ${x.meeting ? `<a class="prop-meet-link" href="meetings.html?id=${x.meeting.id}"><i class="fa-solid fa-calendar-days"></i> Cuộc họp: ${e(x.meeting.title)} — ${x.meeting.start}–${x.meeting.end} ${x.meeting.day.split('-').reverse().join('/')} · ${e(x.meeting.place)}${x.meeting.status === 'cancelled' ? ' <b>(đã hủy)</b>' : ''}</a>` : ''}</div>
-        <ol class="prop-flow${closed ? ' stop' : ''}">${PROP_FLOW.map((s, k) => `<li class="${closed ? '' : k < cur ? 'done' : k === cur ? 'now' : ''}">${e({ sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành' }[s])}</li>`).join('')}
+        <ol class="prop-flow${closed ? ' stop' : ''}">${flow.map((s, k) => `<li class="${closed ? '' : k < cur ? 'done' : k === cur ? 'now' : ''}">${e({ draft: 'Người trình ký', approval: 'Trưởng phòng duyệt', sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành' }[s])}</li>`).join('')}
           ${closed ? `<li class="now bad">${e(x.status_name)}</li>` : ''}</ol>
         <div class="td-info">
           ${card('fa-building', 'Phòng xử lý', e(x.handler_dept))}
@@ -201,6 +206,11 @@ class ProposalPage {
         </div>
         ${x.close_at && x.status === 'processed' && x.mine ? `<p class="prop-note"><i class="fa-solid fa-bell"></i> Phiếu sẽ tự chuyển <b>Hoàn thành</b> lúc ${when(x.close_at)} nếu bạn không phản hồi.</p>` : ''}
         ${x.assignee_id && x.assign_note ? `<div class="prop-assign-note"><i class="fa-solid fa-user-gear"></i><div><b>Giao ${e(x.assignee_name)}:</b> ${e(x.assign_note)}</div></div>` : ''}
+        ${signed ? `<h4 class="pkg-h"><i class="fa-solid fa-signature"></i> Chữ ký số</h4>
+          <ul class="prop-sign">${['submit', 'approve'].map(r => { const g = (x.signs || []).find(z => z.role === r), nm = r === 'submit' ? 'Người trình' : 'Trưởng phòng';
+            return g ? `<li class="ok"><i class="fa-solid fa-circle-check"></i><span><b>${nm}: ${e(g.user)}</b> đã ký lúc ${when(g.at)}<small>Chứng thư: ${e(g.subject)} · serial ${e(g.serial)}</small></span></li>`
+              : `<li><i class="fa-regular fa-circle"></i><span><b>${nm}</b> — ${x.status === 'draft' && r === 'submit' ? 'chờ ký' : x.status === 'approval' && r === 'approve' ? `chờ ${e((x.approvers || []).join(', ') || 'trưởng phòng')} ký` : closed ? 'không ký' : 'chưa ký'}</span></li>`; }).join('')}</ul>
+          ${(x.signs || []).length ? `<p class="muted-s"><a href="/api/proposals/${x.id}/proof" download><i class="fa-solid fa-download"></i> Tải bằng chứng chữ ký (nội dung đã ký + chữ ký + chứng thư)</a>. Đã ký thì phiếu không sửa được — chỉ duyệt hoặc từ chối.</p>` : ''}` : ''}
         <h4 class="pkg-h"><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử</h4>
         <ul class="prop-log">${x.log.map(l => `<li><span class="t">${when(l.at)}</span><span><b>${e(PROP_LOG[l.action] || l.action)}</b> · ${e(l.user)}${l.note ? `<span class="n">${e(l.note)}</span>` : ''}</span></li>`).join('')}</ul>
       </div>
@@ -208,6 +218,7 @@ class ProposalPage {
         ${this.meta.admin ? '<button type="button" class="b-ghost danger-text" data-del><i class="fa-solid fa-trash"></i> Xóa phiếu</button>' : ''}
         ${btn('cancel', 'b-ghost danger-text', 'fa-xmark', 'Hủy phiếu')}${btn('reject', 'b-ghost danger-text', 'fa-ban', 'Từ chối')}
         ${btn('notyet', 'b-ghost', 'fa-hourglass-half', 'Chưa xong')}${btn('more', 'b-ghost', 'fa-reply', 'Đề nghị bổ sung')}
+        ${btn('sign', 'b-primary', 'fa-signature', x.status === 'draft' ? 'Ký và trình' : 'Ký duyệt')}
         ${btn('assign', x.status === 'processing' ? 'b-ghost' : 'b-primary', 'fa-user-plus', x.status === 'processing' ? 'Giao lại' : 'Giao việc')}
         ${btn('process', 'b-primary', 'fa-clipboard-check', 'Đã xử lý')}${btn('complete', 'b-primary', 'fa-circle-check', 'Hoàn thành')}
         <button type="button" class="b-ghost" data-close>Đóng</button></div>`;
@@ -233,6 +244,7 @@ class ProposalPage {
       more: ['Nội dung cần bổ sung:', true], complete: ['Xác nhận phiếu đã hoàn thành?', null], notyet: ['Báo việc chưa xong? Hệ thống sẽ nhắc lại sau 3 ngày.', null], assign: [null]
     }[a];
     const body = { action: a };
+    if (a === 'sign') { if (await this.signFlow(x.id)) { await this.load(); this.openDetail(x.id); } return; }
     if (a === 'assign') { const v = await this.askAssign(x); if (!v) return; Object.assign(body, v); }
     else if (ask[1] === null) { if (!await Dlg.confirm(ask[0], { title: `Phiếu #${x.id}` })) return; }
     else {
@@ -246,6 +258,20 @@ class ProposalPage {
       Utils.toast({ assign: 'Đã giao việc', process: 'Đã chuyển Đã xử lý', reject: 'Đã từ chối phiếu', cancel: 'Đã hủy phiếu', complete: 'Phiếu đã hoàn thành', more: 'Đã gửi đề nghị bổ sung', notyet: 'Sẽ nhắc lại sau 3 ngày' }[a]);
       await this.load(); this.openDetail(x.id);
     } catch (err) { Dlg.alert(err.message); }
+  }
+
+  /** Ký số bằng token VGCA: xin chuỗi cần ký → token ký (nhập PIN) → máy chủ kiểm. Lệnh SignMsg / SignHash chưa chắc → lỗi "Chữ ký" thì thử lệnh còn lại một lần (như đăng nhập). true = đã ký */
+  async signFlow(id) {
+    if (!await VGCA.available()) { Dlg.alert('Không kết nối được phần mềm ký số VGCA SignService trên máy này. Mở phần mềm, cắm token rồi thử lại. Phiếu vẫn giữ nguyên, mở lại phiếu để ký sau.'); return false; }
+    const first = VGCA.pref();
+    for (const cmd of [first, first === 'SignMsg' ? 'SignHash' : 'SignMsg']) {
+      let c; try { c = await this.api.req('POST', `/api/proposals/${id}/sign-challenge`, {}); } catch (err) { Dlg.alert(err.message); return false; }
+      Utils.toast(`${c.role_name}: nhập PIN token để ký…`);
+      let sig; try { sig = await VGCA.sign(c.hash, cmd); } catch (err) { Dlg.alert(err.message + '\nPhiếu vẫn giữ nguyên, mở lại phiếu để ký sau.'); return false; }
+      try { await this.api.req('POST', `/api/proposals/${id}/sign`, sig); VGCA.remember(cmd); Utils.toast(c.role === 'submit' ? 'Đã ký và trình trưởng phòng' : 'Đã ký duyệt, phiếu chuyển sang văn phòng'); return true; }
+      catch (err) { if (cmd !== first || !/Chữ ký/.test(err.message)) { Dlg.alert(err.message); return false; } }
+    }
+    return false;
   }
 
   /** Admin xóa hẳn phiếu (phiếu sai, gửi nhầm...) bất kể trạng thái: cả lịch sử và file đính kèm; báo người tạo / người đang giữ phiếu */

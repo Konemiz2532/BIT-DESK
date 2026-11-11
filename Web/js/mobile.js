@@ -50,6 +50,13 @@ const Mobile = {
       return item(h, this.LABEL[h] || this.LABEL_QLVB, this.iconOf(a), h === this.page, ext); }).join('')
       + `<button type="button" class="m-tab${inMore ? ' on' : ''}" data-more><i class="fa-solid fa-bars"></i><span>Thêm</span></button>`;
     bar.querySelector('[data-more]').onclick = () => this.sheet(more);
+    // Lần 214: vạch báo mục đang mở TRƯỢT sang mục mới khi đổi trang (SPA) — giữ nguyên một phần tử qua các lần dựng lại thanh dưới để có chuyển động
+    const ind = this._ind || (this._ind = Object.assign(document.createElement('div'), { className: 'm-tab-ind', ariaHidden: 'true' }));
+    bar.append(ind);
+    const place = () => { const on = bar.querySelector('.m-tab.on'); if (!on || !on.offsetWidth) { ind.style.opacity = '0'; return; } ind.style.opacity = '1'; ind.style.width = Math.round(on.offsetWidth * .48) + 'px'; ind.style.transform = `translateX(${Math.round(on.offsetLeft + on.offsetWidth * .26)}px)`; };
+    this._place = place;
+    if (!this._indInit) { this._indInit = true; ind.style.transition = 'none'; place(); void ind.offsetWidth; ind.style.transition = ''; window.addEventListener('resize', () => { ind.style.transition = 'none'; this._place(); void ind.offsetWidth; ind.style.transition = ''; }); }
+    else place();
   },
   /** Mục cho bảng "Thêm": các trang còn lại tài khoản được xem + Tin nhắn, Tài khoản, Quản trị (admin), Import / SIMPKI (CTS) */
   moreItems(fixed) {
@@ -169,7 +176,7 @@ const Mobile = {
     const set = on => { wrap.classList.toggle('open', on); btn.setAttribute('aria-expanded', on); };
     btn.addEventListener('click', () => {
       const add = document.getElementById('taskAdd');
-      task.hidden = !(can === null ? add && !add.hidden : can);
+      task.hidden = !(can === null ? (add ? !add.hidden : !!window.__canCreate) : can);
       set(!wrap.classList.contains('open'));
     });
     wrap.querySelector('.m-fab-scrim').addEventListener('click', () => set(false));

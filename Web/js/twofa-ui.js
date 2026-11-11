@@ -4,6 +4,7 @@ const TwofaUI = {
   init() {
     if (CONFIG.DEMO) return;
     // account.js phát 'account-ready' khi đã biết tài khoản (script này nạp trước app.js nên Account.ready chưa có lúc chạy)
+    const p = document.getElementById('tfaPanel'); if (!p || p.dataset.init) return; p.dataset.init = 1;   // một lần cho mỗi lần dựng trang (SPA: chạy lại khi spa:page)
     window.addEventListener('account-ready', e => { const u = e.detail; if (isAdminRole(u.role)) { this.u = u; document.getElementById('tfaPanel').hidden = false; this.load(); } }, { once: true });
   },
   async load() {
@@ -22,6 +23,13 @@ const TwofaUI = {
             : 'Chưa có token: chỉ đăng nhập được bằng Google Authenticator (quyền hạn chế). Thêm trên máy chủ: node users.js token &lt;tên&gt; &lt;file.crt&gt;.'}</div></div>
         ${full ? '<a class="btn ghost small" href="admin.html#tokens"><i class="fa-solid fa-gear"></i> Quản lý token</a>' : ''}
       </div>
+      <div class="key-box" style="margin-top:10px; align-items:flex-start">
+        <div class="grow"><b><i class="fa-solid fa-fingerprint"></i> Thiết bị (Face ID / vân tay)</b> ${st.passkeys.length ? `<span class="badge s-ok">${st.passkeys.length} thiết bị</span>` : '<span class="badge s-warn">Chưa có</span>'}
+          <div class="muted-s">Dùng để đăng nhập toàn quyền trên máy không cắm được token (vd điện thoại) bằng Face ID / vân tay / mã PIN của chính máy đó. Thêm ngay trên điện thoại,
+            hoặc bấm "Thêm thiết bị này" ở đây rồi chọn <b>Dùng thiết bị khác</b> → quét mã QR bằng điện thoại để đăng ký điện thoại từ máy đang mở trang này.</div>
+          ${st.passkeys.length ? `<div class="pk-list">${st.passkeys.map(p => `<div class="pk-row" data-pk="${p.id}"><span><i class="fa-solid fa-mobile-screen-button"></i> ${esc(p.label || 'Thiết bị #' + p.id)}<small>Thêm ${day(p.addedAt)}${p.lastUsed ? ` · dùng gần nhất ${day(p.lastUsed)}` : ''}</small></span>${full ? '<button type="button" class="btn ghost small danger-text" data-pk-del><i class="fa-solid fa-trash"></i> Gỡ</button>' : ''}</div>`).join('')}</div>` : ''}</div>
+        ${full ? '<button type="button" class="btn ghost small" data-tfa="passkey"><i class="fa-solid fa-plus"></i> Thêm thiết bị này</button>' : ''}
+      </div>
       <div class="key-box" style="margin-top:10px">
         <div class="grow"><b><i class="fa-solid fa-mobile-screen"></i> Google Authenticator</b> ${st.totp ? '<span class="badge s-ok">Đã đăng ký</span>' : '<span class="badge s-warn">Chưa đăng ký</span>'}
           <div class="muted-s">${st.totp ? `Đăng ký ${day(st.totpAt)}. Mã dự phòng còn <b${st.backupLeft <= 2 ? ' style="color:#dc2626"' : ''}>${st.backupLeft}</b>/10. Đăng nhập bằng mã = quyền hạn chế (dùng trên điện thoại).` : 'Chưa đăng ký.'}</div></div>
@@ -29,6 +37,7 @@ const TwofaUI = {
           ${st.totp ? '<button type="button" class="btn ghost small" data-tfa="backups"><i class="fa-solid fa-list-ol"></i> Mã dự phòng mới</button>' : ''}` : ''}
       </div>`;
     el.querySelectorAll('[data-tfa]').forEach(b => { b.onclick = () => this[b.dataset.tfa](b); });
+    el.querySelectorAll('[data-pk-del]').forEach(b => { b.onclick = () => this.removePasskey(+b.closest('[data-pk]').dataset.pk); });
   },
   /** Hộp thoại chung (kiểu hộp admin_key). html = nội dung; trả { d, body, close } */
   dialog(title, html) {
@@ -71,6 +80,21 @@ const TwofaUI = {
       catch (e) { err.textContent = e.message; err.hidden = false; input.select(); }
     };
     input.focus();
+  },
+  /** Thêm thiết bị ĐANG DÙNG (Lần 215): xin mã thử thách → navigator.credentials.create (Face ID / vân tay / mã PIN) → máy chủ kiểm rồi lưu. Đặt tên thiết bị trước (gợi ý theo trình duyệt) */
+  async passkey() {
+    if (typeof Passkey === 'undefined' || !Passkey.supported()) return Utils.toast('Trình duyệt này chưa hỗ trợ passkey.', 'err');
+    const guess = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Điện thoại Android' : /Mac/.test(navigator.userAgent) ? 'Máy Mac' : 'Máy tính';
+    const label = await Dlg.prompt('Đặt tên cho thiết bị này (để dễ nhận ra khi cần gỡ):', { title: 'Thêm thiết bị', ok: 'Tiếp tục', value: guess });
+    if (label === null) return; if (!label.trim()) return Utils.toast('Hãy đặt tên thiết bị.', 'err');
+    let c; try { c = await Account.api.req('POST', '/api/auth/2fa/passkey/register-challenge', {}); } catch (e) { return Utils.toast(e.message, 'err'); }
+    let reg; try { reg = await Passkey.register(c.challenge, c.rpId, c.userId, c.userName, c.displayName, c.exclude); } catch (e) { return Utils.toast(e.message, 'err'); }
+    try { const r = await Account.api.req('POST', '/api/auth/2fa/passkey/register', { ...reg, label: label.trim() }); this.render(r.status); Utils.toast('Đã thêm thiết bị — lần sau đăng nhập trên máy này dùng được Face ID / vân tay.'); }
+    catch (e) { Utils.toast(e.message, 'err'); }
+  },
+  async removePasskey(id) {
+    if (!await Dlg.confirm('Gỡ thiết bị này? Máy đó sẽ không đăng nhập toàn quyền bằng Face ID / vân tay được nữa (vẫn đăng nhập bằng mã OTP nếu có, quyền hạn chế).', { title: 'Gỡ thiết bị', danger: true })) return;
+    try { const r = await Account.api.req('DELETE', '/api/auth/2fa/passkey/' + id); this.render(r.status); Utils.toast('Đã gỡ thiết bị'); } catch (e) { Utils.toast(e.message, 'err'); }
   }
 };
-TwofaUI.init();
+TwofaUI.init(); window.addEventListener('spa:page', () => TwofaUI.init());
