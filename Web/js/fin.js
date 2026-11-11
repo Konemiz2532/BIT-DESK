@@ -637,12 +637,20 @@
     if (v === 'welcome' || v === 'settings') return `<div class="fx-sk-wrap"><div class="fx-card fx-sk-card">${row()}${row()}${row()}</div></div>`;
     return `<div class="fx-sk-wrap"><div class="fx-sk-stats">${card}${card}${card}</div><div class="fx-card fx-sk-card">${row()}${row()}${row()}${row()}${row()}</div></div>`;
   };
+  /** Vạch "đang chọn" của thanh bên (máy tính): một khối nằm sau các mục, di chuyển bằng biến CSS --ind-t / --ind-h (skin.css: #fxNav::before); lần đầu đặt thẳng chỗ, từ lần sau trượt có hiệu ứng */
+  function moveNavInd() {
+    const nav = document.getElementById('fxNav'), a = nav && nav.querySelector('a.on'); if (!nav || !a || !a.offsetHeight) return;
+    nav.style.setProperty('--ind-t', a.offsetTop + 'px'); nav.style.setProperty('--ind-h', a.offsetHeight + 'px'); nav.classList.add('ind');
+    if (!nav.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => nav.classList.add('ready')));
+  }
+  window.addEventListener('resize', moveNavInd);
   async function render() {
     let v = location.hash.slice(1) || 'overview'; if (!V[v] || v === 'welcome') v = 'overview';
     if (!D.accounts.length) v = 'welcome';
     S.view = v; document.title = TITLES[v] + ' · Quản lý chi tiêu';
     $('fxTitle').textContent = TITLES[v];
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+    moveNavInd();   // Lần 190: vạch "đang chọn" ở thanh bên TRƯỢT sang mục mới (như chuyển trang ở QLCV)
     document.body.classList.toggle('fx-welcome-on', v === 'welcome');
     $('fxAdd').hidden = v === 'welcome'; $('fxFind').closest('label').hidden = v === 'welcome';
     $('fxSub').textContent = D.accounts.length ? `${D.accounts.length} tài khoản` : ''; // Lần 105: bỏ câu "chỉ mình bạn xem được"

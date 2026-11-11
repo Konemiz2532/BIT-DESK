@@ -159,8 +159,8 @@ window.PageInit = api => {
     const head = [mk({ key: 'admin', name: 'Quản trị hệ thống', icon: 'fa-user-shield' }), mk({ key: 'prov', name: 'Lãnh đạo cấp tỉnh', icon: 'fa-flag' })].filter(g => g.users.length), tail = [mk({ key: 'fin', name: 'Chỉ dùng Quản lý chi tiêu', icon: 'fa-wallet' })].filter(g => g.users.length);
     // Nhóm thu gọn mặc định (nhớ nhóm đang mở); đang tìm / lọc thì mở hết để thấy kết quả
     const filtering = !!(q || r || st || du), open = key => filtering || S.openGroups.has(String(key));
-    const userRow = u => `<tr data-id="${u.id}">
-      <td>${userCell(u)}</td>
+    const userRow = (u, last, d, anc) => `<tr data-id="${u.id}" class="u-row tr-tree${last ? ' u-last' : ''}" style="--d:${d}">
+      <td>${tg(anc, last, d)}${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
       <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' || u.finOnly ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
       <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role, u)}</td><td>${dutyChips(u.duties)}</td>
@@ -168,16 +168,31 @@ window.PageInit = api => {
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
       <td>${actCell(u)}</td></tr>`;
-    const grp = g => `<tr class="grp-row${open(g.key) ? ' open' : ''}${g.sub ? ' grp-sub' : ''}${g.inOrg && withOrg ? ' grp-in' : ''}${g.inOrg && withBranch ? ' grp-deep' : ''}" data-grp="${g.key}"><td colspan="9">
-        <i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid ${g.icon}"></i> ${e(g.name)} <span class="grp-n">${g.users.length}</span></td></tr>` + (open(g.key) ? g.users.map(userRow).join('') : '');
-    const orgHead = b => `<tr class="grp-row grp-org${withBranch ? ' grp-under' : ''}${open('org' + b.org.id) ? ' open' : ''}" data-grp="org${b.org.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-landmark"></i> ${e(b.org.name)} <span class="grp-n">${b.total}</span></td></tr>`;
-    const blockHtml = b => withOrg ? orgHead(b) + (open('org' + b.org.id) ? b.subs.map(grp).join('') : '') : b.subs.map(grp).join('');
-    const branchHtml = br => {   // Lần 160: tầng cơ quan cấp 1 (bấm để gập / mở) chứa các sở của nó
+    // Lần 194: cây có đường nối. d = độ sâu (0 = gốc, không có nhánh); anc[i] = tổ tiên ở cột i còn anh em phía sau (vẽ thanh dọc đi tiếp); last = nút cuối cùng của cha (nhánh thành góc └)
+    const RX = d => 14 + d * 22 + 8;   // cột đường nối của cấp d (tâm mũi tên / biểu tượng của nút cha); khớp CSS --d × 22px trong skin.css
+    const tg = (anc, last, d) => d < 1 ? '' : anc.map((c, i) => c ? `<span class="tg-v" style="left:${RX(i)}px"></span>` : '').join('') + `<span class="tg-c${last ? ' last' : ''}" style="left:${RX(d - 1)}px"></span>`;
+    const nest = subs => { const out = []; for (const g of subs) { if (g.sub && out.length) out[out.length - 1].subs.push({ g, subs: [] }); else out.push({ g, subs: [] }); } return out; };   // nhóm con (g.sub) nằm dưới đơn vị đứng trước nó
+    const emitGroup = (n, d, anc, last) => {
+      const g = n.g, users = open(g.key) ? g.users : [], total = users.length + n.subs.length, cAnc = d >= 1 ? [...anc, !last] : [];
+      let k = 0;
+      return `<tr class="grp-row tr-tree${open(g.key) ? ' open' : ''}${g.sub ? ' grp-sub' : ''}${g.inOrg && withOrg ? ' grp-in' : ''}${g.inOrg && withBranch ? ' grp-deep' : ''}" style="--d:${d}" data-grp="${g.key}"><td colspan="9">${tg(anc, last, d)}
+        <i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid ${g.icon}"></i> ${e(g.name)} <span class="grp-n">${g.users.length}</span></td></tr>`
+        + users.map(u => userRow(u, ++k === total, d + 1, cAnc)).join('') + n.subs.map(c => emitGroup(c, d + 1, cAnc, ++k === total)).join('');
+    };
+    const emitOrg = (b, d, anc, last) => {
+      const o = open('org' + b.org.id), nodes = nest(b.subs), cAnc = d >= 1 ? [...anc, !last] : [];
+      return `<tr class="grp-row grp-org tr-tree${withBranch ? ' grp-under' : ''}${o ? ' open' : ''}" style="--d:${d}" data-grp="org${b.org.id}"><td colspan="9">${tg(anc, last, d)}<i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-landmark"></i> ${e(b.org.name)} <span class="grp-n">${b.total}</span></td></tr>`
+        + (o ? nodes.map((n, i) => emitGroup(n, d + 1, cAnc, i === nodes.length - 1)).join('') : '');
+    };
+    const emitBlock = b => withOrg ? emitOrg(b, 0, [], false) : nest(b.subs).map(n => emitGroup(n, 0, [], false)).join('');
+    const emitBranch = br => {   // Lần 160: tầng cơ quan cấp 1 (bấm để gập / mở) chứa các sở của nó
       const bl = blocks.filter(b => b.org.parent_id === br.id); if (!bl.length) return '';
       const n = bl.reduce((t, b) => t + b.total, 0), o = open('br' + br.id);
-      return `<tr class="grp-row grp-branch${o ? ' open' : ''}" data-grp="br${br.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-flag"></i> ${e(br.name)} <span class="grp-n">${n}</span></td></tr>` + (o ? bl.map(blockHtml).join('') : '');
+      return `<tr class="grp-row grp-branch tr-tree${o ? ' open' : ''}" style="--d:0" data-grp="br${br.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-flag"></i> ${e(br.name)} <span class="grp-n">${n}</span></td></tr>`
+        + (o ? bl.map((b, i) => emitOrg(b, 1, [], i === bl.length - 1)).join('') : '');
     };
-    $('uTable').querySelector('tbody').innerHTML = [...head.map(grp), ...(withBranch ? branches.map(branchHtml) : blocks.map(blockHtml)), ...tail.map(grp)].join('')
+    const top = g => emitGroup({ g, subs: [] }, 0, [], false);
+    $('uTable').querySelector('tbody').innerHTML = [...head.map(top), ...(withBranch ? branches.map(emitBranch) : blocks.map(emitBlock)), ...tail.map(top)].join('')
       || '<tr><td colspan="9" class="empty">Không có tài khoản phù hợp</td></tr>';
   }
   // ===== Lần 157: danh sách tài khoản kiểu VGCA (một dòng một tài khoản, sắp xếp, phân trang, lọc tổ chức) — nút chuyển với kiểu gom nhóm =====

@@ -1,10 +1,19 @@
-/* css/skin.css — giao diện mới (Lần 162–163): khung bo tròn, thanh bên nổi, thẻ trắng mờ, nhãn pastel. Giữ TÔNG XANH TỐI của QLCV (màu chủ đạo #1a3a6b như cũ).
-   Chỉ là lớp hình khối + biến --sk-*; KHÔNG đổi biến màu của theme.css. Nạp SAU layout.css. */
-:root{--sk-page:#E9EEF8;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-zebra:#F5F8FD;--sk-ink:#1e293b;--sk-mut:#64748b;--sk-line:#E1E8F4;--sk-acc:#1a3a6b;--sk-accd:#1a3a6b;--sk-acct:#E3EAF7;--sk-blob1:#8FB0F0;--sk-blob2:#BBAEF0;--sk-blobo:.7;--sk-shadow:0 6px 24px #1a2b4a1a}
-html[data-theme="dark"]{--sk-page:#1c2740;--sk-card:#2a3858d9;--sk-solid:#2c3a5c;--sk-zebra:#31416a;--sk-ink:#eef2fb;--sk-mut:#a9b6d0;--sk-line:#3f5079;--sk-acc:#4a78e0;--sk-accd:#a9c6ff;--sk-acct:#38497a;--sk-blob1:#3a64b8;--sk-blob2:#5a4ab4;--sk-blobo:.55;--sk-shadow:0 6px 24px #0a122a80;
-  /* nâng các mặt phẳng tối của theme.css cho khớp, để chi tiết không bị chìm */
-  --b-ffffff:#2c3a5c;--b-f4f6fa:#1c2740;--b-f4f7fc:#1c2740;--b-eef1f6:#26335a;--b-f3f5f9:#31416a;--b-f9fbff:#2f3f68;--l-e5e7eb:#3f5079;--l-eef1f6:#3a4a72;--l-dfe4ea:#46587f}
+/* css/skin.css — MỘT phong cách giao diện cho mọi chức năng lớn (Lần 189; trước đây là skin.css của QLCV + fin-skin.css của QLCT): khung nền có mảng màu mờ,
+   thanh bên nổi, thanh trên thẻ trắng mờ, thẻ / bảng / hộp thoại bo tròn, nhãn pastel. Các chức năng CHỈ KHÁC MÀU CHỦ ĐẠO — khai báo ở khối "MÀU CHỦ ĐẠO" ngay dưới.
+   Thêm chức năng mới (QLTS…): thêm MỘT khối màu (sáng + tối) cho trang của nó (chọn bằng lớp trên <body>, như body.fin của QLCT), phần còn lại dùng chung.
+   Chỉ là lớp hình khối + biến --sk-*; KHÔNG đổi biến màu của theme.css. QLCV nạp sau layout.css; QLCT nạp sau fin.css. */
 
+/* ===== MÀU CHỦ ĐẠO (mỗi chức năng một khối) ===== */
+/* QLCV — xanh tối #1a3a6b (mặc định) */
+:root{--sk-page:#E9EEF8;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-zebra:#F5F8FD;--sk-ink:#1e293b;--sk-mut:#56627a;--sk-line:#E1E8F4;--sk-acc:#1a3a6b;--sk-accd:#1a3a6b;--sk-acct:#E3EAF7;--sk-blob1:#8FB0F0;--sk-blob2:#BBAEF0;--sk-blobo:.7;--sk-shadow:0 6px 24px #1a2b4a1a}
+html[data-theme="dark"]{--sk-page:#1c2740;--sk-card:#2a3858d9;--sk-solid:#2c3a5c;--sk-zebra:#31416a;--sk-ink:#eef2fb;--sk-mut:#b4c0d8;--sk-line:#3f5079;--sk-acc:#3a64c9;--sk-accd:#a9c6ff;--sk-acct:#38497a;--sk-blob1:#3a64b8;--sk-blob2:#5a4ab4;--sk-blobo:.55;--sk-shadow:0 6px 24px #0a122a80}
+/* nâng các mặt phẳng tối của theme.css cho khớp (chỉ QLCV; QLCT giữ bảng màu tối của fin.css) */
+html[data-theme="dark"] body:not(.fin){--b-ffffff:#2c3a5c;--b-f4f6fa:#1c2740;--b-f4f7fc:#1c2740;--b-eef1f6:#26335a;--b-f3f5f9:#31416a;--b-f9fbff:#2f3f68;--l-e5e7eb:#3f5079;--l-eef1f6:#3a4a72;--l-dfe4ea:#46587f}
+/* QLCT — xanh ngọc #0F766E (nhấn chính dùng biến --pri của fin.css) */
+body.fin{--sk-page:#E8F0F0;--sk-card:#ffffffd9;--sk-solid:#ffffff;--sk-ink:#14161A;--sk-mut:#5D6578;--sk-line:#E1E8EA;--sk-acct:#E3F4F1;--sk-blob1:#8FD4CB;--sk-blob2:#B7C9F0;--sk-blobo:.6;--sk-shadow:0 6px 24px #123a3a1a}
+html[data-theme="dark"] body.fin{--sk-page:#162226;--sk-card:#1f3138d9;--sk-solid:#22363d;--sk-ink:#e8f1f1;--sk-mut:#a3b8bb;--sk-line:#345058;--sk-acct:#24454a;--sk-blob1:#1f6a62;--sk-blob2:#2a3f7a;--sk-blobo:.5;--sk-shadow:0 6px 24px #06121680}
+
+/* ===== KHUNG CHUNG + QLCV ===== */
 body{background:var(--sk-page);color:var(--sk-ink)}
 body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}
 body::before{right:-120px;top:-140px;width:760px;height:540px;background:var(--sk-blob1)}
@@ -137,3 +146,103 @@ dialog.td-dlg,dialog.imp-dlg{border-radius:24px}
 .table-foot .pager button{min-width:32px;height:32px;padding:0 8px;border:1px solid var(--sk-line)}
 .table-foot .pager button.active{border-color:var(--sk-acc)}
 @media (max-width:860px){.table-foot .pager{justify-content:center}}
+
+/* Lần 189: nút làm mới (30px) mở rộng vùng chạm ≥ 44px như các nút tròn khác (.hdr-icon::before) */
+#btnRefresh { position: relative; } #btnRefresh::before { content: ""; position: absolute; inset: -8px; }
+
+/* ===== KHUNG QLCT (.fx-*) — máy tính ≥ 861px; điện thoại giữ bố cục riêng của fin.css ===== */
+body.fin{background:var(--sk-page);color:var(--sk-ink)}
+.fx-app{position:relative;z-index:1}
+
+@media (min-width:861px){
+  /* Thanh bên: thẻ nổi sáng, mục đang chọn có vạch xanh ngọc */
+  .fx-side{margin:16px 0 16px 16px;height:calc(100vh - 32px);top:0;border-radius:24px;padding:20px 0 14px;background:var(--sk-card);backdrop-filter:blur(10px);box-shadow:var(--sk-shadow);color:var(--sk-ink)}
+  .fx-brand{margin:0 16px 12px;padding:0 4px 18px;border-bottom:1px solid var(--sk-line)}
+  .fx-brand b{color:var(--sk-ink)}
+  .fx-nav a{color:var(--sk-mut);border-radius:0;border-left:3px solid transparent;padding:0 20px;min-height:44px;text-transform:uppercase;font-size:12.5px;letter-spacing:.04em}
+  .fx-nav a:hover{background:none;color:var(--sk-ink)}
+  .fx-nav a.on{background:linear-gradient(90deg,var(--sk-acct),transparent);color:var(--pri);border-left-color:var(--pri);font-weight:700}
+  .fx-side-foot{padding:0 14px}
+  .fx-back,.fx-me{background:var(--sk-acct);color:var(--sk-ink)}
+  .fx-back:hover{background:var(--sk-acct);filter:brightness(.97);color:var(--sk-ink)}
+  .fx-me small{color:var(--sk-mut)}
+  /* Thanh trên: thẻ nổi */
+  .fx-top{top:16px;height:68px;margin:16px 16px 0;padding:0 22px;border:0;border-radius:20px;background:var(--sk-card);backdrop-filter:blur(10px);box-shadow:var(--sk-shadow)}
+  .fx-body{padding:18px 16px 28px}
+}
+
+/* Thẻ, khung, nút, ô nhập */
+.fx-card,.fx-panel,.fx-sidepanel,.fx-acc{background:var(--sk-card);backdrop-filter:blur(10px);border:0;border-radius:20px;box-shadow:var(--sk-shadow)}
+.fx-search,.fx-sel,.fx-in,.fx-amt{border-color:var(--sk-line);background:var(--sk-solid);color:var(--sk-ink)}
+.fx-btn,.fx-ibtn{border-color:var(--sk-line);background:var(--sk-solid);color:var(--sk-ink);box-shadow:var(--sk-shadow)}
+.fx-btn.pri{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:none}
+.fx-btn.dark{background:var(--sk-ink);border-color:var(--sk-ink);color:var(--sk-solid)}
+.fx-tabs button{border-color:var(--sk-line);background:var(--sk-solid)}
+.fx-tabs button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+dialog.fx-dlg{border-radius:24px;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 20px 60px #0004}
+dialog.fx-dlg::backdrop{background:#0b1a1c66;backdrop-filter:blur(3px)}
+.fx-dlg-h{background:var(--sk-solid)}
+.fx-top h1{color:var(--sk-ink)}.fx-top small{color:var(--sk-mut)}
+html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{color:#04302b}
+
+/* Lần 171: giới hạn khung như QLCV (máy tính ≥ 861px) — trang không cuộn, chỉ vùng nội dung cuộn; thanh bên đứng yên; chân trang hiện số phiên bản */
+.fx-footer{display:none}
+@media (min-width:861px){
+  html,body.fin{height:100%;overflow:hidden}
+  .fx-app{height:100vh;min-height:0}
+  .fx-side{position:relative;top:auto;flex-shrink:0}
+  .fx-main{display:flex;flex-direction:column;height:100vh;min-width:0}
+  .fx-top{position:relative;top:auto;flex:none}
+  .fx-body{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 10px;scrollbar-width:thin}
+  .fx-footer{display:block;flex:none;padding:6px 22px 12px;text-align:right;font:12px ui-monospace,Consolas,monospace;color:var(--sk-mut)}
+  .fx-footer i{margin-right:4px}
+}
+
+/* Lần 190: QLCT — vạch "đang chọn" ở thanh bên trượt sang mục mới (máy tính). JS (fin.js moveNavInd) đặt --ind-t / --ind-h; nhóm menu cũ (.on) chỉ còn vai trò màu chữ. */
+@media (min-width:861px){
+  #fxNav{position:relative}
+  #fxNav a{position:relative;z-index:1}
+  #fxNav::before{content:"";position:absolute;left:0;right:0;top:var(--ind-t,0);height:var(--ind-h,0);background:linear-gradient(90deg,var(--sk-acct),transparent);border-left:3px solid var(--pri);opacity:0}
+  #fxNav.ind::before{opacity:1}
+  #fxNav.ready::before{transition:top .4s cubic-bezier(.3,1.25,.5,1),height .3s ease}
+  #fxNav.ind a.on{background:none;border-left-color:transparent}
+}
+@media (prefers-reduced-motion:reduce){#fxNav.ready::before{transition:none}}
+
+/* Lần 191: trang Tài khoản QLCT — thẻ "Chuyển tiền / Thêm thu nhập" bên phải có lề âm (-40px phải) để tràn tới mép cũ của vùng nội dung; vùng nội dung mới chỉ đệm 16px nên làm cả trang tràn ngang → bỏ lề âm, thành thẻ nổi dính đầu vùng cuộn */
+@media (min-width:861px){
+  .fx-sidepanel{margin:0;top:0;min-height:0;border:0;border-radius:20px}
+}
+
+/* Lần 192: Quản trị → Tài khoản → "Theo nhóm": phân biệt rõ CẤP TRÊN / CẤP DƯỚI — cấp càng cao càng đậm (nền + vạch trái + cỡ chữ), cấp dưới nhạt dần và thụt vào.
+   Cấp 1 (cơ quan: UBND tỉnh, Khối DN) = nền màu chủ đạo, chữ trắng · Cấp 2 (sở) = nền nhấn đậm + vạch dày · Cấp 3 (phòng / đơn vị) = nền nhạt + vạch vừa · Cấp 4 (phòng của đơn vị) = nền thẻ + vạch mảnh */
+#uTable tr.grp-row.grp-branch td{background:var(--sk-acc);color:#fff;box-shadow:none;border-radius:12px}
+#uTable tr.grp-row.grp-branch i{color:#fff}
+#uTable tr.grp-row.grp-branch .grp-n{background:#fff;color:var(--sk-acc)}
+#uTable tr.grp-row.grp-branch:hover td{background:var(--sk-acc);filter:brightness(1.08)}
+#uTable tr.grp-row.grp-org td{background:var(--sk-acct);color:var(--sk-accd);box-shadow:inset 6px 0 0 var(--sk-acc);border-radius:10px}
+#uTable tr.grp-row.grp-org:hover td{background:var(--sk-acct);filter:brightness(.96)}
+#uTable tr.grp-row.grp-org i{color:var(--sk-accd)}
+#uTable tr.grp-row:not(.grp-branch):not(.grp-org):not(.grp-sub) td{background:var(--sk-zebra);background:color-mix(in srgb,var(--sk-acct) 40%,var(--sk-solid));color:var(--sk-ink);font-size:13.5px;box-shadow:inset 4px 0 0 color-mix(in srgb,var(--sk-acc) 55%,transparent)}
+#uTable tr.grp-row.grp-sub td{background:var(--sk-solid);color:var(--sk-ink);font-size:13px;font-weight:600;box-shadow:inset 2px 0 0 color-mix(in srgb,var(--sk-acc) 35%,transparent)}
+#uTable tr.grp-row:not(.grp-branch):not(.grp-org) i{color:var(--sk-accd)}
+#uTable tr.grp-row:not(.grp-branch):not(.grp-org) .grp-n{background:var(--sk-acc);color:#fff}
+#uTable tr.grp-row:not(.grp-branch):not(.grp-org):hover td{filter:brightness(.97)}
+
+/* Lần 194 (thay khối Lần 193): Quản trị → Tài khoản → "Theo nhóm" là CÂY có đường nối như VGCA: cơ quan cấp 1 → sở → phòng / đơn vị → phòng con → tài khoản.
+   admin.js đặt --d (độ sâu) cho từng dòng và chèn .tg-v (thanh dọc của tổ tiên còn nhánh phía sau) + .tg-c (nhánh ngang + thanh dọc của chính nó; .last = góc └).
+   Cột đường nối của cấp d nằm ở 14 + d × 22 + 8 px (khớp RX() trong admin.js); nội dung dòng thụt = 14 + d × 22 px. Dòng cấp ≥ 1 sát nhau (bỏ khoảng hở) để thanh dọc liền mạch. Chỉ máy tính; điện thoại giữ thẻ cũ. */
+#uTable .tg-v, #uTable .tg-c { display: none; }
+@media (min-width:861px){
+  #uTable { --rail: var(--sk-line); --rail: color-mix(in srgb, var(--sk-acc) 50%, transparent); }
+  #uTable tr.tr-tree > td:first-child { position: relative; }
+  #uTable tr.grp-row.tr-tree > td { padding-left: calc(14px + var(--d) * 22px) !important; }
+  #uTable tr.u-row.tr-tree > td:first-child { padding-left: calc(14px + var(--d) * 22px); }
+  #uTable tr.tr-tree:not([style*="--d:0"]) > td { border-top-width: 0 !important; }
+  #uTable .tg-v, #uTable .tg-c { display: block; position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
+  #uTable .tg-v { width: 2px; background: var(--rail); }
+  #uTable .tg-c { width: 20px; }
+  #uTable .tg-c::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--rail); }
+  #uTable .tg-c.last::before { bottom: 50%; }
+  #uTable .tg-c::after { content: ""; position: absolute; left: 0; top: calc(50% - 1px); width: 100%; height: 2px; background: var(--rail); }
+}
