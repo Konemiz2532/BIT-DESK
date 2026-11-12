@@ -35,7 +35,7 @@
     const cl = brand.cloneNode(true), sub = cl.querySelector('h1 span');   // QLCV: dòng nhỏ dưới tên → "Chuyển chức năng"; QLCT / QLTS: thêm dòng đó dưới tên
     if (sub) sub.textContent = 'Chuyển chức năng'; else { const t = cl.querySelector('b'); if (t) t.outerHTML = '<span class="sw-tx">' + t.outerHTML + '<small>Chuyển chức năng</small></span>'; }
     const inner = cl.innerHTML;
-    A = document.createElement('div'); A.className = 'sw-a sw-f-' + cur + (side.classList.contains('fx-side') ? '' : ' sw-dk'); A.dataset.cur = cur;   // thanh bên QLCV luôn tối; QLCT / QLTS theo chế độ sáng / tối
+    A = document.createElement('div'); A.className = 'sw-a sw-f-' + cur; A.dataset.cur = cur;   // màu theo chế độ sáng / tối như QLCT và QLTS
     A.innerHTML = `<button type="button" class="sw-a-btn ${esc(brand.className)}" aria-haspopup="menu" aria-expanded="false" aria-label="Chuyển chức năng">${inner}${SV.chev}</button>
       <div class="sw-a-pop" role="menu">${list.map(f => `<a class="sw-a-it sw-f-${f.id}${f.id === cur ? ' cur' : ''}" role="menuitem" href="${f.href}" data-f="${f.id}"${f.id === cur ? ' aria-current="page"' : ''}><span class="sw-tile">${SV[f.id]}</span><span class="sw-tx"><b>${esc(f.name)}</b><small>${esc(f.sub)}</small></span>${f.id === cur ? SV.ck : `<kbd>Alt ${f.key}</kbd>`}</a>`).join('')}
         <div class="sw-a-soon">Sắp có: Quản lý hệ thống thông tin</div></div>`;
