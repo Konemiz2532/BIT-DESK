@@ -1,3 +1,5 @@
+/* Lần 234b: layout.css (nạp cho topbar dùng chung, Lần 233) đặt body = flex → khung .fx-app bị co theo nội dung; QLCT / QLTS dựng khung bằng .fx-app nên body phải là block */
+body.fin { display: block; }
 /* css/fin.css — Quản lý chi tiêu cá nhân (chitieu.html, Lần 92). Giao diện riêng, KHÔNG dùng style.css / layout.css của QLCV.
    Theo template "ChiTiêu+" (Update/template new): nền xám nhạt, thanh bên xanh đậm, màu chủ đạo xanh ngọc. Bản web trước, điện thoại làm sau. */
 :root {

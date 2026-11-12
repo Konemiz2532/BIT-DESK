@@ -56,7 +56,7 @@
     // vị trí: trước ô Tin nhắn nếu có; QLCT: trước nút bánh răng điện thoại; không thì đầu nhóm nút bên phải
     const before = bar.querySelector('#btnChat') || bar.querySelector('#fxGearWrap');
     before ? before.before(B) : bar.prepend(B);
-    pop = document.createElement('div'); pop.className = 'sw-b-pop'; pop.setAttribute('role', 'menu'); pop.style.setProperty('--n', Math.min(3, list.length));
+    pop = document.createElement('div'); pop.className = 'sw-b-pop sw-f-' + cur; pop.dataset.cur = cur;   // popup nằm ngoài khung topbar → tự mang màu chức năng đang mở pop.setAttribute('role', 'menu'); pop.style.setProperty('--n', Math.min(3, list.length));
     pop.innerHTML = list.map(f => `<a class="sw-b-it sw-f-${f.id}${f.id === cur ? ' cur' : ''}" role="menuitem" href="${f.href}" data-f="${f.id}"${f.id === cur ? ' aria-current="page"' : ''}><span class="sw-tile">${SV[f.id]}</span>${esc(f.name)}</a>`).join('');
     document.body.append(pop);
     const btn = B.firstElementChild;
