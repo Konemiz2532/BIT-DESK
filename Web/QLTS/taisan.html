@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="css/fin.css" />
   <link rel="stylesheet" href="css/layout.css" />   <!-- chỉ để dùng lại danh sách Tin nhắn / Thông báo / hộp chat của QLCV; khung QLTS đặt lại ở ats.css -->
   <link rel="stylesheet" href="css/skin.css" />
+  <link rel="stylesheet" href="css/fx-top.css" />
   <link rel="stylesheet" href="css/ats.css" />
 </head>
 <body class="fin ats">
@@ -24,8 +25,6 @@
       <nav class="fx-nav" id="fxNav" aria-label="Menu Quản lý tài sản"></nav>
       <div class="fx-side-foot">
         <a class="fx-back as-simpki" id="asSimpki" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener" hidden><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI <i class="fa-solid fa-arrow-up-right-from-square ext"></i></a>
-        <a class="fx-back" href="index.html"><i class="fa-solid fa-arrow-left"></i> Về Quản lý công việc</a>
-        <a class="fx-back" id="asToFin" href="chitieu.html" hidden><i class="fa-solid fa-sack-dollar"></i> Về Quản lý chi tiêu</a>
         <div class="fx-me"><span class="av" id="fxAv">?</span><div><b id="fxName">…</b><small id="fxSub"></small></div></div>
       </div>
     </aside>
@@ -53,6 +52,7 @@
   <dialog class="fx-dlg" id="fxDlg"></dialog>
   <div class="fx-toast" id="fxToast" role="status"></div>
   <script src="js/config-web.js"></script>
+  <script src="js/switcher.js"></script>
   <script src="js/fin-footer.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/mock.js"></script>

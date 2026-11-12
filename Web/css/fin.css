@@ -632,3 +632,23 @@ main:focus { outline: none; }
 .fx-goal .gh { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .fx-goal .gh b { font-size: 14.5px; }
 .fx-goal .gv { font-size: 12.5px; color: var(--mute); } .fx-goal .gv span { color: var(--ink); font-weight: 800; font-size: 15px; }
 .fx-goal small { line-height: 1.5; } .fx-goal .fx-btn { align-self: flex-start; }
+
+/* Lần 224: khoản vay + so sánh tháng / năm */
+.fx-tag { padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; background: var(--bg); color: var(--ink2); }
+.fx-tag.owe { color: var(--red); } .fx-tag.owed { color: var(--pri); }
+.fx-loan .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; } .fx-loan.done { opacity: .6; }
+.fx-cmp-r { display: grid; grid-template-columns: minmax(0, 1.5fr) 1fr 1fr .8fr; gap: 8px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line2); font-size: 13px; }
+.fx-cmp-r b { font-weight: 800; text-align: right; } .fx-cmp-r em { font-style: normal; text-align: right; color: var(--mute); } .fx-cmp-r > :last-child { text-align: right; font-weight: 700; }
+.fx-cmp-r.h { border-bottom-width: 2px; font-size: 12px; color: var(--mute); } .fx-cmp-r.b > span:first-child { font-weight: 700; }
+.fx-cmp-r > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-cmp-sub { margin: 16px 0 2px; font-size: 12px; font-weight: 700; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 860px) { .fx-cmp-r { gap: 6px; font-size: 12px; } }
+
+/* Lần 226: điện thoại — nút "Thêm" ở thanh dưới (thay Thống kê) bung 4 lựa chọn như nút + */
+@media (max-width: 860px) {
+  .fx-bnav .fx-more-b { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 58px; padding: 0; border: 0; background: none; font: inherit; font-size: 10.5px; font-weight: 600; color: var(--t-9aa1ae); cursor: pointer; }
+  .fx-bnav .fx-more-b i { font-size: 18px; transition: transform .28s cubic-bezier(.3,1.4,.5,1); } .fx-bnav .fx-more-b.on, .fx-bnav .fx-more-b.open { color: var(--pri); } .fx-bnav .fx-more-b.open i { transform: rotate(90deg); }
+  .fx-morem .fx-fabm-list { align-items: flex-end; padding-right: 14px; }
+  .fx-fact.more { background: var(--pri); text-decoration: none; } .fx-fact.more i { color: var(--pri); }
+  .fx-fabm.open .fx-fact.more { opacity: 1; transform: none; }
+}

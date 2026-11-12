@@ -24,7 +24,7 @@
   const COLORS = ['#0D9488', '#2563EB', '#7C3AED', '#DC2626', '#D97706', '#DB2777', '#0891B2', '#65A30D', '#475569'];
   const ICONS = ['utensils', 'car', 'bag-shopping', 'bolt', 'tv', 'house', 'heart-pulse', 'graduation-cap', 'gift', 'shirt', 'mug-hot', 'baby', 'plane', 'paw', 'mobile-screen', 'gas-pump',
     'briefcase', 'sack-dollar', 'laptop-code', 'chart-line', 'hand-holding-dollar', 'coins', 'piggy-bank', 'ellipsis'];
-  const TITLES = { overview: 'Tổng quan', accounts: 'Tài khoản', tx: 'Giao dịch', stats: 'Thống kê', settings: 'Cài đặt', welcome: 'Bắt đầu' };
+  const TITLES = { overview: 'Tổng quan', accounts: 'Tài khoản', tx: 'Giao dịch', stats: 'Thống kê', settings: 'Cài đặt', welcome: 'Bắt đầu', budget: 'Ngân sách', savings: 'Tiết kiệm', loans: 'Khoản vay' };
 
   // ===== Gọi máy chủ =====
   async function req(method, url, body) {
@@ -110,7 +110,7 @@
         <div class="fx-spent m-only"><div class="fx-bar" style="--c:${a.color}"><i style="width:${pct(a.monthOut, a.monthOut + Math.max(a.balance, 0))}%"></i></div><small>Đã chi tháng này ${vnd(a.monthOut)}</small></div></a>`; }).join('')}</div>
     <div class="fx-quick m-only">${n > 1 ? '<button type="button" class="q-move" data-q="move"><i class="fa-solid fa-arrow-right-arrow-left"></i>Chuyển tiền</button>' : ''}
       <button type="button" class="q-in" data-q="in"><i class="fa-solid fa-arrow-up"></i>Thêm thu nhập</button><button type="button" class="q-out" data-q="out"><i class="fa-solid fa-arrow-down"></i>Thêm chi tiêu</button></div>
-    ${recPanel(d)}${budgetPanel(d, 5, false)}${goalPanel(d)}
+    ${recPanel(d)}${budgetPanel(d, 5, false)}${goalPanel(d)}${loanPanel(d)}
     <div class="fx-two">
       <section class="fx-panel"><h3><span>Chi tiêu theo mục · ${n > 1 ? `<select data-act="ov-acc" aria-label="Chọn tài khoản">${d.accounts.map(a => `<option value="${a.id}"${a.id === S.ovAcc ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : esc(d.accounts[0].name)}</span></h3>
         ${catRows(S.ovAcc)}<a class="fx-more" href="#accounts" data-acc="${S.ovAcc}">Xem tài khoản →</a></section>
@@ -143,7 +143,6 @@
           <div class="lg">${top.length ? top.map(x => { const c = catOf(x.categoryId) || { name: 'Chưa phân loại', color: '#94A3B8' }; return `<span style="--c:${c.color}"><i></i><em>${esc(c.name)}</em><b>${pct(x.total, a.monthOut)}%</b></span>`; }).join('') + (rest ? `<span style="--c:#CBD5E1"><i></i><em>Khác</em><b>${pct(rest, a.monthOut)}%</b></span>` : '')
             : '<span class="mut">Chưa có khoản chi trong tháng</span>'}</div></div>
       </div>
-      ${goalSection(d)}
       <div class="fx-h"><span>Chi tiêu theo mục</span><button type="button" class="fx-link" data-act="add-cat">+ Thêm mục</button></div>
       <div class="fx-cats">${cats.map(card).join('')}${unc ? `<div class="fx-cat" data-cat="0"><div class="h"><span class="fx-cic" style="--c:#94A3B8"><i class="fa-solid fa-receipt"></i></span><div><b>Chưa phân loại</b><small>${unc.count} giao dịch</small></div><strong>${short(unc.total)}</strong></div><div class="fx-bar" style="--c:#94A3B8"><i style="width:${pct(unc.total, a.monthOut)}%"></i></div></div>` : ''}
         <button type="button" class="fx-cat add" data-act="add-cat"><i class="fa-solid fa-plus"></i> Thêm mục chi tiêu</button></div>
@@ -209,6 +208,7 @@
   V.stats = async () => {
     const d = await sum(S.month), out = d.monthOut, g = new Map();
     const top = (await req('GET', '/api/fin/top' + (S.topAll ? '' : '?month=' + S.month))).items, topMax = top.length ? top[0].count : 1;
+    const cmp = await req('GET', `/api/fin/compare?mode=${S.cmp || 'month'}&p=${S.cmp === 'year' ? S.month.slice(0, 4) : S.month}`);
     const pl = await req('GET', '/api/fin/places' + (S.placeAll ? '' : '?month=' + S.month)), plMax = pl.items.length ? pl.items[0].total : 1;   // Lần 129: chi tiêu theo nơi mua
     d.byCat.forEach(x => { const k = x.categoryId || 0, y = g.get(k) || { categoryId: x.categoryId, total: 0, count: 0 }; y.total += x.total; y.count += x.count; g.set(k, y); }); // cùng mục ở nhiều tài khoản → cộng chung
     const list = [...g.values()].sort((x, y) => y.total - x.total);
@@ -220,7 +220,7 @@
         <div class="fx-card"><div class="fx-stat-l"><span class="fx-arrow down"><i class="fa-solid fa-arrow-down"></i></span>Chi tiêu</div><div class="fx-stat-v neg">${sg(out, "-")}</div><div class="fx-stat-s">${d.countOut} giao dịch</div></div>
         <div class="fx-card dark"><div class="fx-stat-l">Chênh lệch thu – chi</div><div class="fx-stat-v">${d.monthIn - out > 0 ? '+' : ''}${vnd(d.monthIn - out)}</div><div class="fx-stat-s">${mLabel(S.month)}</div></div>
       </div>
-      ${budgetPanel(d, 99, true)}
+      ${cmpPanel(cmp)}
       <div class="fx-statgrid">
         <section class="fx-panel"><h3>Chi tiêu theo mục</h3>
           ${list.length ? `<div style="display:flex;justify-content:center">${donut(list.slice(0, 8).map(x => ({ v: x.total, c: col(x) })).concat(list.length > 8 ? [{ v: list.slice(8).reduce((s, x) => s + x.total, 0), c: '#CBD5E1' }] : []), 190, short(out), 'tổng chi')}</div>
@@ -243,6 +243,37 @@
         <p class="fx-note-s">Tính theo nơi mua đã ghi, cùng tên là cùng một nơi${pl.places > pl.items.length ? ` — hiện ${pl.items.length}/${pl.places} nơi chi nhiều nhất` : ''}. Hóa đơn nhiều món tính là một lần mua.</p></section>`;
   };
 
+  // ===== Ngân sách / Tiết kiệm / Khoản vay: mỗi chức năng một mục riêng ở thanh bên (Lần 225) =====
+  V.budget = async () => {
+    const d = await sum(S.month), rows = [...budgetMap(d)].map(([id, limit]) => ({ c: catOf(id), limit, spent: spentCat(d, id) })).filter(x => x.c && x.limit > 0);
+    const tot = rows.reduce((t, x) => t + x.limit, 0), spent = rows.reduce((t, x) => t + x.spent, 0), over = rows.filter(x => x.spent > x.limit).length;
+    return `<div class="fx-filters">${monthNav(S.month, 'budget')}</div>
+      <div class="fx-stats fx-stats3">
+        <div class="fx-card"><div class="fx-stat-l">Tổng ngân sách</div><div class="fx-stat-v">${vnd(tot)}</div><div class="fx-stat-s">${rows.length} mục có ngân sách</div></div>
+        <div class="fx-card"><div class="fx-stat-l">Đã chi (các mục có ngân sách)</div><div class="fx-stat-v neg">${vnd(spent)}</div><div class="fx-stat-s">${tot ? pct(spent, tot) + '% hạn mức' : 'Chưa đặt ngân sách'}</div></div>
+        <div class="fx-card dark"><div class="fx-stat-l">Còn lại</div><div class="fx-stat-v">${vnd(tot - spent)}</div><div class="fx-stat-s">${over ? over + ' mục đã vượt' : mLabel(S.month)}</div></div>
+      </div>${budgetPanel(d, 99, true)}`;
+  };
+  V.savings = async () => {
+    const d = await sum(), spendable = d.accounts.reduce((t, a) => t + a.spendable, 0), goals = d.goals || [], reached = goals.filter(g => g.saved >= g.target).length, moves = (d.saveMoves || []).slice(0, 10);
+    return `<div class="fx-stats fx-stats3">
+        <div class="fx-card dark"><div class="fx-stat-l">Tổng tiết kiệm</div><div class="fx-stat-v">${vnd(d.savedTotal)}</div><div class="fx-stat-s">trong ${d.accounts.length} tài khoản</div></div>
+        <div class="fx-card"><div class="fx-stat-l">Phần chi tiêu</div><div class="fx-stat-v">${vnd(spendable)}</div><div class="fx-stat-s">số dư trừ tiết kiệm</div></div>
+        <div class="fx-card"><div class="fx-stat-l">Mục tiêu</div><div class="fx-stat-v">${goals.length}</div><div class="fx-stat-s">${reached ? reached + ' đã đạt' : 'tùy chọn'}</div></div>
+      </div>
+      <section class="fx-panel" style="margin-top:20px"><h3>Theo tài khoản</h3><div class="fx-list">${d.accounts.map(a => `<div>${bank(a, true)}<span class="t"><b>${esc(a.name)}</b><small>Chi tiêu ${vnd(a.spendable)} · Tiết kiệm ${vnd(a.saved)}</small></span><span class="acts"><button type="button" class="fx-btn sm" data-save-acc="${a.id}"><i class="fa-solid fa-piggy-bank"></i> Gửi / rút</button></span></div>`).join('')}</div></section>
+      <div style="margin-top:20px">${goalSection(d)}</div>
+      ${moves.length ? `<section class="fx-panel" style="margin-top:12px"><h3>Lịch sử gần đây</h3><div class="fx-list">${moves.map(x => { const a = accOf(x.accountId), g = goals.find(y => y.id === x.goalId);
+        return `<div><span class="fx-cic" style="--c:${x.amount > 0 ? '#6366F1' : '#64748B'}"><i class="fa-solid fa-piggy-bank"></i></span><span class="t"><b>${x.amount > 0 ? 'Gửi vào' : 'Rút về'} ${vnd(Math.abs(x.amount))}</b><small>${esc(a ? a.name : '')} · ${dmy(x.day)}${g ? ' · ' + esc(g.name) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span></div>`; }).join('')}</div></section>` : ''}`;
+  };
+  V.loans = async () => {
+    const d = await sum(), t = loanTotals(d);
+    return `<div class="fx-stats fx-stats3">
+        <div class="fx-card"><div class="fx-stat-l">Tôi nợ</div><div class="fx-stat-v neg">${vnd(t.owe)}</div><div class="fx-stat-s">${t.open.filter(l => l.dir === 'owe').length} khoản còn lại</div></div>
+        <div class="fx-card"><div class="fx-stat-l">Nợ tôi</div><div class="fx-stat-v pos">${vnd(t.owed)}</div><div class="fx-stat-s">${t.open.filter(l => l.dir === 'owed').length} khoản còn lại</div></div>
+        <div class="fx-card dark"><div class="fx-stat-l">Chênh lệch (nợ tôi − tôi nợ)</div><div class="fx-stat-v">${t.owed - t.owe > 0 ? '+' : ''}${vnd(t.owed - t.owe)}</div><div class="fx-stat-s">${(d.loans || []).length} khoản đã ghi</div></div>
+      </div><div style="margin-top:20px">${loanSection(d)}</div>`;
+  };
   // Cài đặt (Lần 96): máy tính — Tài khoản trải ngang ở đầu, bên dưới Nguồn thu nhập | Mục chi tiêu song song 2 cột, cuối là Xóa dữ liệu
   /** "Dùng cho: tất cả tài khoản" / tên các tài khoản */
   const accLabel = c => { const n = c.accounts.filter(id => accOf(id)); return !n.length ? 'Chưa dùng cho tài khoản nào' : n.length === D.accounts.length && D.accounts.length > 1 ? 'Dùng cho tất cả tài khoản' : 'Dùng cho ' + n.map(id => esc(accOf(id).name)).join(', '); };
@@ -635,10 +666,10 @@
       const pc = Math.round(x.spent / x.limit * 100), st = x.spent > x.limit ? 'over' : pc >= 80 ? 'warn' : '';
       return `<div class="fx-catrow fx-bud"><div><b>${esc(x.c.name)}</b><span>${vnd(x.spent)} / ${vnd(x.limit)} · ${pc}%</span></div><div class="fx-bar" style="--c:${BCOL[st] || x.c.color}"><i style="width:${Math.min(100, pc)}%"></i></div>${st === 'over' ? `<small class="fx-bud-n neg">Vượt ${vnd(x.spent - x.limit)}</small>` : ''}</div>`; }).join('');
   const budgetPanel = (d, max, always) => { const rows = budRows(d, max); if (!rows && !always) return '';
-    return `<section class="fx-panel fx-budp"><h3>Ngân sách ${esc(mLabel(d.month))} <button type="button" class="fx-btn sm" data-act="budget"><i class="fa-solid fa-sliders"></i> Đặt ngân sách</button></h3>
+    return `<section class="fx-panel fx-budp"><h3>Ngân sách ${esc(mLabel(d.month))} ${always ? '<button type="button" class="fx-btn sm" data-act="budget"><i class="fa-solid fa-sliders"></i> Đặt ngân sách</button>' : '<a class="fx-link" href="#budget">Xem chi tiết</a>'}</h3>
       ${rows || '<div class="fx-empty"><i class="fa-solid fa-gauge-high"></i>Chưa đặt ngân sách cho mục nào. Bấm “Đặt ngân sách” để theo dõi những mục bạn muốn kiểm soát — mục không đặt thì không bị theo dõi.</div>'}</section>`; };
   async function budgetDialog() {
-    const mo = S.view === 'stats' ? S.month : thisMonth(), d = await sum(mo), eff = budgetMap(d), base = new Map((d.budgets || []).filter(b => !b.month).map(b => [b.categoryId, b.amount]));
+    const mo = S.view === 'budget' ? S.month : thisMonth(), d = await sum(mo), eff = budgetMap(d), base = new Map((d.budgets || []).filter(b => !b.month).map(b => [b.categoryId, b.amount]));
     if (!d.categories.length) return ask('Chưa có mục chi nào. Hãy thêm mục chi ở Cài đặt trước.', { alert: true });
     let scope = 'all';
     const list = () => { const src = scope === 'all' ? base : eff; return d.categories.map(c => `<div class="fx-bud-row"><span class="fx-cic" style="--c:${c.color}"><i class="fa-solid fa-${c.icon}"></i></span><em>${esc(c.name)}</em><div class="fx-amt"><input data-bc="${c.id}" inputmode="numeric" autocomplete="off" placeholder="Không đặt" value="${src.get(c.id) ? num(src.get(c.id)) : ''}" aria-label="Ngân sách ${esc(c.name)}"><span>₫</span></div></div>`).join(''); };
@@ -731,7 +762,7 @@
   };
   const goalSection = d => `<div class="fx-h"><span>Mục tiêu tiết kiệm</span><button type="button" class="fx-link" data-act="add-goal">+ Thêm mục tiêu</button></div>
     ${(d.goals || []).length ? `<div class="fx-goals">${d.goals.map(goalCard).join('')}</div>` : '<p class="mut" style="font-size:12.5px;margin:0 0 6px">Tùy chọn: đặt mục tiêu (mua laptop, du lịch…) rồi gửi tiền vào để theo dõi tiến độ. Không có mục tiêu vẫn tiết kiệm được — bấm “Tiết kiệm” ở thẻ số dư.</p>'}`;
-  const goalPanel = d => (d.goals || []).length ? `<section class="fx-panel"><h3>Mục tiêu tiết kiệm <a class="fx-link" href="#accounts">Xem chi tiết</a></h3>${d.goals.slice(0, 4).map(g => { const pc = Math.min(100, Math.round(g.saved / g.target * 100));
+  const goalPanel = d => (d.goals || []).length ? `<section class="fx-panel"><h3>Mục tiêu tiết kiệm <a class="fx-link" href="#savings">Xem chi tiết</a></h3>${d.goals.slice(0, 4).map(g => { const pc = Math.min(100, Math.round(g.saved / g.target * 100));
     return `<div class="fx-catrow"><div><b>${esc(g.name)}</b><span>${vnd(g.saved)} / ${vnd(g.target)} · ${pc}%</span></div><div class="fx-bar" style="--c:${g.saved >= g.target ? '#0D9488' : '#6366F1'}"><i style="width:${pc}%"></i></div></div>`; }).join('')}</section>` : '';
   function savingsDialog(a, mode, goalId) {
     mode = mode || 'in'; const goals = D.goals || [], moves = (D.saveMoves || []).filter(x => x.accountId === a.id).slice(0, 5);
@@ -774,6 +805,89 @@
       try { await req('DELETE', '/api/fin/goals/' + g.id); toast('Đã xóa mục tiêu'); dlg.close(); await reload(); } catch (e) { b.querySelector('[data-err]').textContent = e.message; }
     };
   }
+  // ===== Khoản vay cả hai chiều (Lần 224) =====
+  const LDIR = { owe: 'Tôi nợ', owed: 'Nợ tôi' };
+  const loanTotals = d => { const o = (d.loans || []).filter(l => l.remaining > 0); return { owe: o.filter(l => l.dir === 'owe').reduce((t, l) => t + l.remaining, 0), owed: o.filter(l => l.dir === 'owed').reduce((t, l) => t + l.remaining, 0), open: o }; };
+  const loanCard = l => {
+    const pc = Math.round(l.paid / l.principal * 100), done = l.remaining <= 0, over = !done && l.due && l.due < today();
+    return `<div class="fx-card fx-goal fx-loan${done ? ' done' : ''}"><div class="gh"><b>${esc(l.person)}</b><span class="fx-tag ${l.dir}">${LDIR[l.dir]}</span></div>
+      <div class="gv"><span>${done ? 'Đã tất toán' : vnd(l.remaining) + ' còn lại'}</span> / ${vnd(l.principal)} · ${pc}%</div><div class="fx-bar" style="--c:${l.dir === 'owe' ? '#DC2626' : '#0D9488'}"><i style="width:${pc}%"></i></div>
+      <small class="mut${over ? ' neg' : ''}">${[`Vay ngày ${dmy(l.day)}`, l.due ? (over ? 'Quá hạn ' : 'Hẹn ') + dmy(l.due) : '', l.note ? esc(l.note) : ''].filter(Boolean).join(' · ')}</small>
+      <div class="acts">${done ? '' : `<button type="button" class="fx-btn sm" data-loan-pay="${l.id}">${l.dir === 'owe' ? 'Trả nợ' : 'Thu nợ'}</button>`}<button type="button" class="fx-btn sm" data-edit-loan="${l.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-loan="${l.id}">Xóa</button></div></div>`;
+  };
+  const loanSection = d => { const t = loanTotals(d), all = d.loans || [];
+    return `<div class="fx-h"><span>Khoản vay${t.open.length ? ` <small class="mut" style="font-weight:500;font-size:12.5px">· Tôi nợ ${vnd(t.owe)} · Nợ tôi ${vnd(t.owed)}</small>` : ''}</span><button type="button" class="fx-link" data-act="add-loan">+ Thêm khoản vay</button></div>
+      ${all.length ? `<div class="fx-goals">${all.slice().sort((x, y) => (x.remaining <= 0) - (y.remaining <= 0)).map(loanCard).join('')}</div>` : '<p class="mut" style="font-size:12.5px;margin:0 0 6px">Tùy chọn: ghi lại tiền bạn đi vay hoặc cho người khác vay, theo dõi đã trả bao nhiêu và hạn hẹn. Tiền vay / trả nợ không tính là thu hay chi tiêu.</p>'}`; };
+  const loanPanel = d => { const t = loanTotals(d); if (!t.open.length) return '';
+    const soon = t.open.filter(l => l.due).sort((x, y) => x.due.localeCompare(y.due)).slice(0, 3);
+    return `<section class="fx-panel"><h3>Khoản vay <a class="fx-link" href="#loans">Xem chi tiết</a></h3><div class="fx-list">
+      <div><span class="t"><b>Tôi nợ</b></span><span class="fx-ramt neg">${vnd(t.owe)}</span></div><div><span class="t"><b>Nợ tôi</b></span><span class="fx-ramt pos">${vnd(t.owed)}</span></div>
+      ${soon.map(l => `<div><span class="t"><b>${esc(l.person)}</b><small>${LDIR[l.dir]} · hẹn ${dmy(l.due)}${l.due < today() ? ' · quá hạn' : ''}</small></span><span class="fx-ramt">${vnd(l.remaining)}</span></div>`).join('')}</div></section>`; };
+  /** Dòng "Ghi vào tài khoản?" + chọn tài khoản (dùng chung cho vay mới và trả / thu nợ) */
+  const recBox = hint => `<label class="fx-lbl">Ghi vào tài khoản?</label><div class="fx-seg fx-seg-w" data-seg="rec"><button type="button" data-v="1" class="on">Có, ghi vào tài khoản</button><button type="button" data-v="0">Chỉ theo dõi</button></div>
+    <div data-recbox>${accPick('account_id', (accOf(S.accId) || D.accounts[0]).id)}<p class="fx-hint" data-hint>${hint}</p></div>`;
+  const bindRec = (b, hints) => b.addEventListener('click', ev => {
+    const sg = ev.target.closest('[data-seg] button'); if (sg) { const g = sg.closest('[data-seg]'); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === sg)); if (g.dataset.seg === 'rec') b.querySelector('[data-recbox]').hidden = sg.dataset.v === '0'; if (g.dataset.seg === 'dir' && hints) { b.querySelector('[data-hint]').textContent = hints[sg.dataset.v]; b.querySelector('[data-plbl]').textContent = sg.dataset.v === 'owe' ? 'Người cho bạn vay' : 'Người vay của bạn'; } return; }
+    const pk = ev.target.closest('[data-pick] button'); if (pk) pk.closest('[data-pick]').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === pk));
+  });
+  const recAcc = b => (b.querySelector('[data-seg="rec"] .on') || {}).dataset?.v === '1' ? picked(b, 'account_id') : null;
+  function loanDialog() {
+    const HINT = { owe: 'Tiền vay được cộng vào số dư tài khoản; không tính là thu nhập.', owed: 'Tiền cho vay được trừ khỏi số dư tài khoản; không tính là chi tiêu.' };
+    const b = openDlg('Thêm khoản vay', `<label class="fx-lbl">Loại</label><div class="fx-seg fx-seg-w" data-seg="dir"><button type="button" data-v="owe" class="on">Tôi đi vay (tôi nợ)</button><button type="button" data-v="owed">Tôi cho vay (nợ tôi)</button></div>
+      <label class="fx-lbl" data-plbl>Người cho bạn vay</label><input class="fx-in" name="person" maxlength="60" placeholder="Ví dụ: Anh Nam, Ngân hàng X">
+      <label class="fx-lbl">Số tiền</label><div class="fx-amt"><input name="amount" inputmode="numeric" autocomplete="off" placeholder="0"><span>₫</span></div>
+      <div class="fx-dt"><div><label class="fx-lbl">Ngày vay</label><input class="fx-in" type="date" name="day" value="${today()}" required></div><div><label class="fx-lbl">Hẹn trả (tùy chọn)</label><input class="fx-in" type="date" name="due"></div></div>
+      <label class="fx-lbl">Ghi chú (tùy chọn)</label><input class="fx-in" name="note" maxlength="200" placeholder="Ví dụ: Vay mua xe, lãi 0%">
+      ${recBox(HINT.owe)}<div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>Thêm khoản vay</button></div>`);
+    moneyIn(b.querySelector('[name="amount"]')); bindRec(b, HINT); setTimeout(() => b.querySelector('[name="person"]').focus());
+    b.querySelector('[data-save]').onclick = async () => {
+      try { await req('POST', '/api/fin/loans', { dir: (b.querySelector('[data-seg="dir"] .on') || {}).dataset?.v, person: b.querySelector('[name="person"]').value, amount: digits(b.querySelector('[name="amount"]').value), day: b.querySelector('[name="day"]').value, due: b.querySelector('[name="due"]').value, note: b.querySelector('[name="note"]').value, account_id: recAcc(b) }); toast('Đã thêm khoản vay'); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
+  function loanEditDialog(l) {
+    const b = openDlg('Sửa khoản vay', `<p class="mut">Số gốc ${vnd(l.principal)} không sửa được — muốn đổi thì xóa rồi thêm lại.</p>
+      <label class="fx-lbl">${l.dir === 'owe' ? 'Người cho bạn vay' : 'Người vay của bạn'}</label><input class="fx-in" name="person" maxlength="60" value="${esc(l.person)}">
+      <label class="fx-lbl">Hẹn trả (tùy chọn)</label><input class="fx-in" type="date" name="due" value="${l.due}">
+      <label class="fx-lbl">Ghi chú (tùy chọn)</label><input class="fx-in" name="note" maxlength="200" value="${esc(l.note)}">
+      <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>Lưu</button></div>`);
+    b.querySelector('[data-save]').onclick = async () => {
+      try { await req('PATCH', '/api/fin/loans/' + l.id, { person: b.querySelector('[name="person"]').value, due: b.querySelector('[name="due"]').value, note: b.querySelector('[name="note"]').value }); toast('Đã lưu'); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
+  function loanPayDialog(l) {
+    const owe = l.dir === 'owe', pays = (D.loanPays || []).filter(x => x.loanId === l.id).slice(0, 5);
+    const b = openDlg((owe ? 'Trả nợ · ' : 'Thu nợ · ') + l.person, `<div class="fx-sv-box"><div><small>Còn lại</small><b>${vnd(l.remaining)}</b></div><div><small>Đã ${owe ? 'trả' : 'thu'}</small><b>${vnd(l.paid)}</b></div></div>
+      <label class="fx-lbl">Số tiền ${owe ? 'trả lần này' : 'thu lần này'}</label><div class="fx-amt"><input name="amount" inputmode="numeric" autocomplete="off" value="${num(l.remaining)}"><span>₫</span></div>
+      <label class="fx-lbl">Ngày</label><input class="fx-in" type="date" name="day" value="${today()}" required>
+      ${recBox(owe ? 'Tiền trả được trừ khỏi số dư tài khoản; không tính là chi tiêu.' : 'Tiền thu được cộng vào số dư tài khoản; không tính là thu nhập.')}
+      <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${owe ? 'Ghi trả nợ' : 'Ghi thu nợ'}</button></div>
+      ${pays.length ? `<div class="fx-lbl" style="margin-top:20px">Gần đây</div><div class="fx-list">${pays.map(x => `<div><span class="t"><b>${vnd(x.amount)}</b><small>${dmy(x.day)}</small></span><span class="acts"><button type="button" class="fx-btn sm" data-undo-pay="${x.id}">Hoàn tác</button></span></div>`).join('')}</div>` : ''}`);
+    const amt = b.querySelector('[name="amount"]'); moneyIn(amt); setTimeout(() => amt.select());
+    bindRec(b);
+    b.addEventListener('click', async ev => { const un = ev.target.closest('[data-undo-pay]'); if (!un) return;
+      if (!await ask('Hoàn tác lần này? Giao dịch đã ghi vào tài khoản (nếu có) cũng bị xóa.', { ok: 'Hoàn tác' })) return;
+      try { await req('DELETE', '/api/fin/loans/pay/' + un.dataset.undoPay); toast('Đã hoàn tác'); dlg.close(); await reload(); } catch (e) { b.querySelector('[data-err]').textContent = e.message; } });
+    b.querySelector('[data-save]').onclick = async () => {
+      try { await req('POST', `/api/fin/loans/${l.id}/pay`, { amount: digits(amt.value), day: b.querySelector('[name="day"]').value, account_id: recAcc(b) }); toast(owe ? 'Đã ghi trả nợ' : 'Đã ghi thu nợ'); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
+  // ===== So sánh tháng / năm (Lần 224) =====
+  const cmpPanel = c => {
+    const lab = x => c.mode === 'year' ? 'Năm ' + x : mLabel(x);
+    const delta = (a, b, upGood) => { if (!a && !b) return '<span class="mut">–</span>'; if (!b) return '<span class="mut">mới</span>'; const pc = Math.round((a - b) / b * 100); if (!pc) return '<span class="mut">0%</span>';
+      return `<span class="${(pc > 0) === upGood ? 'pos' : 'neg'}">${pc > 0 ? '+' : ''}${pc}%</span>`; };
+    const row = (name, a, b, upGood, bold) => `<div class="fx-cmp-r${bold ? ' b' : ''}"><span>${name}</span><b>${short(a)}</b><em>${short(b)}</em>${delta(a, b, upGood)}</div>`;
+    const m = new Map(); c.a.byCat.forEach(x => m.set(x.categoryId, { a: x.total, b: 0 })); c.b.byCat.forEach(x => { const y = m.get(x.categoryId) || { a: 0, b: 0 }; y.b = x.total; m.set(x.categoryId, y); });
+    const cats = [...m].sort((x, y) => Math.max(y[1].a, y[1].b) - Math.max(x[1].a, x[1].b)).slice(0, 12);
+    return `<section class="fx-panel fx-cmp"><h3>So sánh <span class="fx-seg"><button type="button" data-act="cmp" data-v="month"${c.mode === 'month' ? ' class="on"' : ''}>Tháng</button><button type="button" data-act="cmp" data-v="year"${c.mode === 'year' ? ' class="on"' : ''}>Năm</button></span></h3>
+      <div class="fx-cmp-r h"><span></span><b>${esc(lab(c.cur))}</b><em>${esc(lab(c.prev))}</em><span>Chênh</span></div>
+      ${row('Thu nhập', c.a.in, c.b.in, true, true)}${row('Chi tiêu', c.a.out, c.b.out, false, true)}${row('Thu – chi', c.a.in - c.a.out, c.b.in - c.b.out, true, true)}
+      ${cats.length ? `<div class="fx-cmp-sub">Chi tiêu theo mục</div>${cats.map(([id, v]) => row(esc((catOf(id) || { name: 'Chưa phân loại' }).name), v.a, v.b, false, false)).join('')}` : ''}
+      <p class="fx-note-s">Chênh lệch tính so với ${esc(lab(c.prev))}. Với chi tiêu, giảm là tốt (xanh); với thu nhập, tăng là tốt. Tiền vay / trả nợ và tiết kiệm không nằm trong thu – chi.</p></section>`;
+  };
   function adjustDialog(a) {
     const b = openDlg('Điều chỉnh số dư · ' + a.name, `<p>Nhập số dư thực tế (ví dụ theo ứng dụng ngân hàng). Phần chênh lệch được ghi thành giao dịch “Điều chỉnh số dư”, không tính vào thu hay chi.</p>
       <label class="fx-lbl" style="margin-top:16px">Số dư hiện tại trong phần mềm</label><div class="fx-in" style="display:flex;align-items:center;font-weight:700">${vnd(a.balance)}</div>
@@ -810,6 +924,7 @@
     S.view = v; document.title = TITLES[v] + ' · Quản lý chi tiêu';
     $('fxTitle').textContent = TITLES[v];
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+    $('fxMore').classList.toggle('on', ['budget', 'savings', 'loans', 'stats'].includes(v));   // điện thoại: nút "Thêm" sáng khi đang ở một trong 4 trang nằm trong menu
     moveNavInd();   // Lần 190: vạch "đang chọn" ở thanh bên TRƯỢT sang mục mới (như chuyển trang ở QLCV)
     document.body.classList.toggle('fx-welcome-on', v === 'welcome');
     $('fxAdd').hidden = v === 'welcome'; $('fxFind').closest('label').hidden = v === 'welcome';
@@ -827,7 +942,7 @@
   window.addEventListener('hashchange', () => { gearMenu(false); render(); });
   // Điện thoại (Lần 98): bánh răng xổ menu Về QLCV / Cài đặt (đang ở màn chào — chưa có tài khoản — thì chỉ còn Về QLCV)
   const gw = $('fxGearWrap'), gearOpen = () => gw.classList.contains('open');
-  const gearMenu = on => { gw.classList.toggle('open', on); $('fxGear').setAttribute('aria-expanded', on); if (on) gw.querySelector('[data-gm]').hidden = S.view === 'welcome'; };
+  const gearMenu = on => { gw.classList.toggle('open', on); $('fxGear').setAttribute('aria-expanded', on); if (on) gw.querySelectorAll('[data-gm]').forEach(x => { x.hidden = S.view === 'welcome'; }); };
   $('fxGear').onclick = () => gearMenu(!gearOpen());
   gw.querySelector('.fx-gscrim').onclick = () => gearMenu(false);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape') gearMenu(false); });
@@ -842,6 +957,17 @@
   fabBox.querySelector('.fx-fabm-scrim').onclick = () => fabSet(false);
   fabBox.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { fabSet(false); txDialog(null, b.dataset.k, S.view === 'accounts' ? S.accId : 0); }; });
   window.addEventListener('hashchange', () => fabSet(false));
+  // Điện thoại (Lần 226): nút "Thêm" ở thanh dưới → nhảy lên 4 lựa chọn Ngân sách / Tiết kiệm / Khoản vay / Thống kê (cùng kiểu với nút +)
+  const moreBox = document.createElement('div'); moreBox.className = 'fx-fabm fx-morem';
+  moreBox.innerHTML = '<div class="fx-fabm-scrim"></div><div class="fx-fabm-list" role="menu">' + [['budget', 'gauge-high', 'Ngân sách'], ['savings', 'piggy-bank', 'Tiết kiệm'], ['loans', 'hand-holding-dollar', 'Khoản vay'], ['stats', 'chart-column', 'Thống kê']]
+    .map(([k, ic, l], i) => `<a class="fx-fact more" href="#${k}" role="menuitem" style="transition-delay:${(3 - i) * .04}s"><i class="fa-solid fa-${ic}"></i><span>${l}</span></a>`).join('') + '</div>';
+  document.body.append(moreBox);
+  const moreSet = on => { moreBox.classList.toggle('open', on); $('fxMore').classList.toggle('open', on); $('fxMore').setAttribute('aria-expanded', on); if (on) fabSet(false); };
+  $('fxMore').onclick = () => moreSet(!moreBox.classList.contains('open'));
+  moreBox.querySelector('.fx-fabm-scrim').onclick = () => moreSet(false);
+  window.addEventListener('hashchange', () => moreSet(false));
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') moreSet(false); });
+  $('fxFab').addEventListener('click', () => moreSet(false));
   $('fxFind').addEventListener('keydown', ev => { if (ev.key === 'Enter') { S.tx.q = ev.target.value.trim(); S.tx.month = S.tx.month || thisMonth(); if (location.hash === '#tx') render(); else location.hash = 'tx'; } });
 
   view.addEventListener('click', async ev => {
@@ -858,6 +984,12 @@
     const da = x('[data-del-acc]'); if (da) { const a = accOf(+da.dataset.delAcc);
       if (!await ask(`Xóa tài khoản "${a.name}"?\nMọi mục chi và giao dịch của tài khoản này (kể cả các lần chuyển tiền đến / đi) sẽ bị xóa vĩnh viễn.`, { ok: 'Xóa tài khoản', danger: true })) return;
       try { await req('DELETE', '/api/fin/accounts/' + a.id); toast('Đã xóa tài khoản'); await reload(); } catch (e) { ask(e.message, { alert: true }); } return; }
+    const lp = x('[data-loan-pay]'); if (lp) return loanPayDialog((D.loans || []).find(y => y.id === +lp.dataset.loanPay));
+    const le = x('[data-edit-loan]'); if (le) return loanEditDialog((D.loans || []).find(y => y.id === +le.dataset.editLoan));
+    const ld = x('[data-del-loan]'); if (ld) { const l = (D.loans || []).find(y => y.id === +ld.dataset.delLoan);
+      if (!await ask(`Xóa khoản vay "${l.person}"?\nCác giao dịch đã ghi vào tài khoản cho khoản này (nếu có) cũng bị xóa và số dư được tính lại.`, { ok: 'Xóa', danger: true })) return;
+      try { await req('DELETE', '/api/fin/loans/' + l.id); toast('Đã xóa khoản vay'); await reload(); } catch (e) { ask(e.message, { alert: true }); } return; }
+    const sa = x('[data-save-acc]'); if (sa) { S.accId = +sa.dataset.saveAcc; return savingsDialog(accOf(S.accId), 'in', 0); }
     const eg = x('[data-edit-goal]'); if (eg) return goalDialog((D.goals || []).find(y => y.id === +eg.dataset.editGoal));
     const gs = x('[data-goal-save]'); if (gs) return savingsDialog(accOf(S.accId) || D.accounts[0], 'in', +gs.dataset.goalSave);
     const er = x('[data-edit-rec]'); if (er) return recDialog((D.recurring || []).find(y => y.id === +er.dataset.editRec));
@@ -879,6 +1011,8 @@
     if (a === 'add-acc') accDialog(null, act.dataset.kind);
     if (a === 'edit-acc') accDialog(accOf(S.accId));
     if (a === 'adjust') adjustDialog(accOf(S.accId));
+    if (a === 'cmp') { S.cmp = act.dataset.v; S.keepScroll = true; return render(); }
+    if (a === 'add-loan') loanDialog();
     if (a === 'save') savingsDialog(accOf(S.accId) || D.accounts[0], 'in', 0);
     if (a === 'add-goal') goalDialog(null);
     if (a === 'budget') budgetDialog();
@@ -942,12 +1076,15 @@
   // ===== Khởi động =====
   const d0 = new Date(); $('fxDate').textContent = `${WD[d0.getDay()]}, ${two(d0.getDate())} tháng ${d0.getMonth() + 1}, ${d0.getFullYear()}`;
   const meP = req('GET', '/api/auth/me').then(r => {
-    const u = r.user || {}; if (u.qlts && !u.finOnly) { $('fxToAssets').hidden = false; $('fxGactAssets').hidden = false; }   // Lần 203: có quyền Quản lý tài sản → nút về QLTS dưới nút về QLCV
+    const u = r.user || {}; if (u.qlts && !u.finOnly) $('fxGactAssets').hidden = false;   // điện thoại: menu bánh răng có thêm nút về QLTS
+    if (window.Switcher) Switcher.mount('qlct', u);   // Lần 228: nút chuyển chức năng
+    if (u.finOnly) document.querySelectorAll('.fx-x').forEach(x => { x.hidden = true; });   // Lần 233: tài khoản chỉ-QLCT không có Tin nhắn / Thông báo của QLCV
+    else if (typeof Account !== 'undefined') Account.init(new Api());   // (const toàn cục không nằm trên window)   // Tin nhắn + Thông báo + ảnh đại diện + menu tài khoản: đúng mã của QLCV (như QLTS)
     $('fxName').textContent = u.fullName || u.username || ''; $('fxAv').textContent = (u.fullName || u.username || '?').trim().split(/\s+/).pop().charAt(0).toUpperCase();
     // Lần 135: tài khoản CHỈ dùng QLCT không có Quản lý công việc → bỏ các nút "Về Quản lý công việc", thay bằng Đăng xuất (đổi mật khẩu nằm ở Cài đặt)
     if (u.finOnly) {
       S.finOnly = true;
-      const b = document.querySelector('.fx-back'); if (b) { b.href = '#'; b.setAttribute('data-logout', ''); b.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i> Đăng xuất'; }
+      const b = $('fxLogout'); if (b) { b.hidden = false; b.href = '#'; b.setAttribute('data-logout', ''); b.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i> Đăng xuất'; }
       const g = document.querySelector('.fx-gact.qlcv'); if (g) { g.href = '#'; g.setAttribute('data-logout', ''); g.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i><span>Đăng xuất</span>'; }
     }
   }).catch(() => {});

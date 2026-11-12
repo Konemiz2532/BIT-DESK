@@ -134,7 +134,6 @@ const Account = {
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Trang cá nhân', 'profile.html'),
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
-        ...(u.fin ? [item('fa-sack-dollar', 'Quản lý chi tiêu', 'chitieu.html')] : []), // chức năng cá nhân hóa: root + người đã được root duyệt (Lần 92)
         item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
@@ -209,7 +208,7 @@ const Account = {
     const show = !!u.qltsOn && !!u.qlts; n.style.display = show ? '' : 'none'; if (show) delete n.dataset.off; else n.dataset.off = '1';
   },
   set(u) {
-    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.qlts(u); this.navGroups(u);
+    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); this.brand(u); this.qlts(u); this.navGroups(u); if (window.Switcher && !document.querySelector('.fx-side')) Switcher.mount('qlcv', u);   // QLTS cũng nạp account.js → nó tự gọi mount('qlts')   // Lần 228: nút chuyển chức năng
     document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); document.body.classList.toggle('is-so-admin', u.role === 'admin' && !u.departmentId); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa

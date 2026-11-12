@@ -12,8 +12,10 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/theme.css" />
+  <link rel="stylesheet" href="css/layout.css" />   <!-- chỉ để dùng lại danh sách Tin nhắn / Thông báo / menu tài khoản của QLCV (Lần 233); khung QLCT do fin.css đặt lại -->
   <link rel="stylesheet" href="css/fin.css" />
   <link rel="stylesheet" href="css/skin.css" />
+  <link rel="stylesheet" href="css/fx-top.css" />
 </head>
 <body class="fin">
   <div class="fx-app">
@@ -23,12 +25,14 @@
         <a href="#overview" data-v="overview"><i class="fa-solid fa-house"></i> Tổng quan</a>
         <a href="#accounts" data-v="accounts"><i class="fa-regular fa-credit-card"></i> Tài khoản</a>
         <a href="#tx" data-v="tx"><i class="fa-solid fa-arrow-right-arrow-left"></i> Giao dịch</a>
+        <a href="#budget" data-v="budget"><i class="fa-solid fa-gauge-high"></i> Ngân sách</a>
+        <a href="#savings" data-v="savings"><i class="fa-solid fa-piggy-bank"></i> Tiết kiệm</a>
+        <a href="#loans" data-v="loans"><i class="fa-solid fa-hand-holding-dollar"></i> Khoản vay</a>
         <a href="#stats" data-v="stats"><i class="fa-solid fa-chart-column"></i> Thống kê</a>
         <a href="#settings" data-v="settings"><i class="fa-solid fa-gear"></i> Cài đặt</a>
       </nav>
       <div class="fx-side-foot">
-        <a class="fx-back" href="index.html"><i class="fa-solid fa-arrow-left"></i> Về Quản lý công việc</a>
-        <a class="fx-back" id="fxToAssets" href="taisan.html" hidden><i class="fa-solid fa-boxes-stacked"></i> Về Quản lý tài sản</a>
+        <a class="fx-back" id="fxLogout" href="#" hidden></a>   <!-- chỉ tài khoản chỉ-QLCT: nút Đăng xuất (fin.js); chuyển chức năng dùng nút ở đầu thanh bên (Lần 229) -->
         <div class="fx-me"><span class="av" id="fxAv">?</span><div><b id="fxName">…</b><small id="fxSub"></small></div></div>
       </div>
     </aside>
@@ -38,6 +42,13 @@
         <div class="fx-top-r">
           <label class="fx-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="fxFind" placeholder="Tìm giao dịch..." aria-label="Tìm giao dịch theo ghi chú"></label>
           <button type="button" class="fx-btn pri" id="fxAdd"><i class="fa-solid fa-plus"></i> Thêm giao dịch</button>
+          <!-- Tin nhắn / Thông báo / tài khoản (Lần 233): CÙNG mã với QLCV và QLTS (account.js Account.init, minichat.js); tài khoản chỉ-QLCT không có QLCV nên ẩn -->
+          <button type="button" id="btnChat" class="hdr-icon as-ic fx-x" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon as-ic fx-x" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <button id="btnAccount" class="account-btn fx-x" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden><div class="muted">Đang tải thông tin tài khoản…</div></div>
           <!-- Điện thoại (Lần 98; Lần 101 kiểu nút cộng QLCV mobile.js fab): bánh răng bung xuống 2 nút viên thuốc Về QLCV / Cài đặt, bánh răng thành X trên nền trắng, nền mờ phía sau -->
           <div class="fx-gearwrap m-only" id="fxGearWrap">
             <div class="fx-gscrim"></div>
@@ -60,12 +71,22 @@
     <a href="#accounts" data-v="accounts"><i class="fa-regular fa-credit-card"></i>Tài khoản</a>
     <button type="button" class="fx-fab" id="fxFab" aria-label="Thêm giao dịch"><i class="fa-solid fa-plus"></i></button>
     <a href="#tx" data-v="tx"><i class="fa-solid fa-arrow-right-arrow-left"></i>Giao dịch</a>
-    <a href="#stats" data-v="stats"><i class="fa-solid fa-chart-column"></i>Thống kê</a>
+    <button type="button" class="fx-more-b" id="fxMore" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-ellipsis"></i>Thêm</button>
   </nav>
   <dialog class="fx-dlg" id="fxDlg"></dialog>
   <div class="fx-toast" id="fxToast" role="status"></div>
   <script src="js/config-web.js"></script>
+  <script src="js/switcher.js"></script>
   <script src="js/fin-footer.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/bit.js"></script>
+  <script src="js/chat.js"></script>
   <script src="js/fin.js"></script>
 </body>
 </html>

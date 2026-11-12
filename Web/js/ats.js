@@ -35,7 +35,7 @@
   }
   const initials = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase().slice(0, 2) || '?';
   function header() {
-    const n = ME.fullName || ME.username; $('fxAv').textContent = initials(n); $('asToFin').hidden = !ME.fin; $('fxName').textContent = n;
+    const n = ME.fullName || ME.username; $('fxAv').textContent = initials(n); if (window.Switcher) Switcher.mount('qlts', ME); $('fxName').textContent = n;
     $('fxSub').textContent = A.assetCode ? `Mã tài sản: ${A.assetCode}` : ''; $('fxDate').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
     // Sáng / Tối: cùng nút huy hiệu BIT như QLCV (app.js); Tin nhắn + Thông báo: dùng lại Inbox (account.js) và MiniChat (minichat.js)
     const tb = document.createElement('button'); tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon as-ic';
@@ -148,13 +148,11 @@
     $('ctsTable').querySelector('tbody').innerHTML = items.length ? items.map(x => {
       const on = C.sel.has(x.id), pw = x.password ? `<td class="as-pw" data-l="Mật khẩu">${e(x.password)}</td>` : `<td class="as-pw masked" data-l="Mật khẩu">${x.hasPassword ? '******' : ''}</td>`;
       return `<tr data-id="${x.id}"${on ? ' class="sel"' : ''}><td class="as-c"><input type="checkbox" class="as-cb row-cb" aria-label="Chọn chứng thư"${on ? ' checked' : ''}${x.minutes ? '' : ' disabled title="Chưa có mã biên bản (thiếu số văn bản, đơn vị quản lý, loại thiết bị, hoặc thiết bị đang chờ / đã thu hồi)"'}></td>
-        <td data-l="TT">${C.noOf.get(x.id)}</td><td class="as-name" data-l="Tên" data-open>${e(x.name)}</td><td data-l="Mã TB" class="as-code">${e(x.device)}</td><td data-l="Loại">${cell('type', x.type, D.type)}</td>
-        <td data-l="Đơn vị">${e(x.manager)}</td><td data-l="Văn bản">${e(x.doc)}</td><td data-l="Ngày nhận">${fd(x.received)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td>
+        <td data-l="TT">${C.noOf.get(x.id)}</td><td class="as-name" data-l="Tên" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.name)}</td><td data-l="Mã TB" class="as-code">${e(x.device)}</td><td data-l="Loại">${cell('type', x.type, D.type)}</td>
+        <td data-l="Đơn vị" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.manager)}</td><td data-l="Văn bản" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.doc)}</td><td data-l="Ngày nhận">${fd(x.received)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td>
         <td data-l="Mã biên bản"${x.pending ? ' class="pend" title="Mã tạm theo ngày hôm nay: chưa có ngày bàn giao, sẽ tự điền khi xuất biên bản"' : ''}>${e(x.minutes)}</td>${pw}
         <td data-l="Tình trạng">${cell('state', x.state, D.state)}</td><td data-l="Bàn giao">${cell('hstate', x.hstate, D.hstate)}</td>
-        <td class="as-acts" data-l=""><button type="button" class="as-ia" data-act="detail" title="Xem chi tiết" aria-label="Xem chi tiết"><i class="fa-solid fa-eye"></i></button>
-          <button type="button" class="as-ia" data-act="export" title="${x.minutes ? 'Xuất biên bản ' + e(x.minutes) + ' (cả nhóm)' : 'Chưa có mã biên bản'}" aria-label="Xuất biên bản"${x.minutes && !A.adminNoSecret ? '' : ' disabled'}><i class="fa-solid fa-file-word"></i></button>
-          <button type="button" class="as-ia" data-act="edit" title="Sửa" aria-label="Sửa"><i class="fa-solid fa-pen"></i></button><button type="button" class="as-ia d" data-act="del" title="Xóa" aria-label="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`;
+        <td class="as-acts" data-l=""><button type="button" class="as-ia" data-act="edit" title="Sửa" aria-label="Sửa"><i class="fa-solid fa-pen"></i></button><button type="button" class="as-ia d" data-act="del" title="Xóa" aria-label="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`;
     }).join('') : `<tr><td colspan="14">${empty('magnifying-glass', 'Không tìm thấy chứng thư phù hợp', C.rows.length ? 'Thử bỏ bớt bộ lọc.' : 'Bấm "Thêm chứng thư" để nhập chứng thư đầu tiên.')}</td></tr>`;
     enhance($('ctsTable')); $('ctsTotal').textContent = `Tổng: ${f.length}` + (f.length !== C.rows.length ? ` (lọc từ ${C.rows.length})` : '');
     pager($('ctsPager'), C.page, pages, p => { C.page = p; drawCts(); });
@@ -184,11 +182,11 @@
       const s = ev.target.closest('.as-cell'); if (s) patchCks(rowOf(s), { [s.dataset.f]: s.value });
     });
     tb.addEventListener('click', ev => {
-      if (matchMedia('(max-width: 860px)').matches && ev.target.closest('td[data-open]')) return ctsDetail(rowOf(ev.target));
+      const o = ev.target.closest('td[data-open]'); if (o) return ctsDetail(rowOf(o));
       const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return; const r = rowOf(b);
-      if (b.dataset.act === 'detail') ctsDetail(r); else if (b.dataset.act === 'edit') ctsForm(r); else if (b.dataset.act === 'del') delCks(r);
-      else { C.sel = new Set(C.rows.filter(x => x.minutes === r.minutes).map(x => x.id)); drawCts(); exportSel(); }
+      if (b.dataset.act === 'edit') ctsForm(r); else if (b.dataset.act === 'del') delCks(r);
     });
+    tb.addEventListener('keydown', ev => { const o = ev.target.closest && ev.target.closest('td[data-open]'); if (o && o === ev.target && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ctsDetail(rowOf(o)); } });
     $('ctsAdd').onclick = () => ctsForm(); $('ctsImp').onclick = () => importDlg(); $('ctsExp').onclick = exportSel; $('ctsClr').onclick = () => { C.sel.clear(); drawCts(); };
     $('pwHead').onclick = async () => { try { if (A.secret) await Gate.lock(); else await Gate.prompt(); } catch (e) { toast(e.message, 'err'); } };
   }
@@ -212,11 +210,19 @@
   }
   function exportSel() { const rows = C.rows.filter(r => C.sel.has(r.id)); if (!rows.length) return toast('Chưa chọn thiết bị nào: tick vào một thiết bị của biên bản cần xuất.', 'err'); exportDoc(rows[0].minutes, rows); }
 
+  /** Chi tiết chứng thư số (Lần 227, theo mẫu thiết kế người dùng gửi): đầu hộp thoại = tên + tình trạng + loại thiết bị, thân = 4 khối thông tin + ghi chú */
   function ctsDetail(row) {
-    const val = ([k, , t]) => k === 'password' ? (row.password || (row.hasPassword ? '******' : '')) : t === 'date' ? fd(row[k]) : row[k];
-    const items = [['TT', C.noOf.get(row.id)], ...CKS_FORM.slice(0, 7).map(f => [f[1].replace(' *', ''), val(f)]), ['Mã biên bản', row.minutes], ...CKS_FORM.slice(7).map(f => [f[1].replace(' *', ''), val(f)])];
-    const b = openDlg('Chi tiết chứng thư số', `<dl class="as-dl">${items.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ? esc(v) : '<span class="mut">—</span>'}</dd>`).join('')}</dl>
-      <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" data-edit><i class="fa-solid fa-pen"></i> Sửa</button></div>`, { wide: true });
+    const no = C.noOf.get(row.id), pw = row.password || (row.hasPassword ? '******' : '');
+    const f = (label, v) => `<div class="as-cd-f"><span class="as-cd-l">${label}</span>${v ? `<span class="as-cd-v">${typeof v === 'object' ? v.html : esc(v)}</span>` : '<span class="as-cd-v empty">Chưa cập nhật</span>'}</div>`;
+    const sec = (title, body, cls = '') => `<section class="as-cd-s${cls}"><h2>${title}</h2><div class="as-cd-sg">${body}</div></section>`;
+    const b = openDlg(row.name, `<div class="as-cd-g">
+        ${sec('Định danh', f('Mã CTS', row.code) + f('Mã thiết bị', row.device) + f('Loại thiết bị', row.type))}
+        ${sec('Đơn vị', f('Đơn vị cấp', row.issuer) + f('Đơn vị quản lý CTS', row.manager))}
+        ${sec('Văn bản &amp; biên bản', f('Số văn bản đề nghị', row.doc) + f('Mã biên bản', row.minutes))}
+        ${sec('Bàn giao', f('Thời gian nhận', fd(row.received)) + f('Thời gian bàn giao', fd(row.handover)) + f('Thay đổi về bàn giao', row.hstate ? { html: pill(row.hstate) } : '') + f('Mật khẩu thiết bị', pw))}
+        ${sec('Ghi chú', f('Nội dung ghi chú', row.note), ' full')}
+      </div><div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" data-edit><i class="fa-solid fa-pen"></i> Sửa</button></div>`, { wide: true, cls: 'as-cd-dlg' });
+    dlg.querySelector('.fx-dlg-h h3').innerHTML = `<span class="as-cd-eb">Chi tiết chứng thư số · TT ${no}</span><span class="as-cd-t">${esc(row.name)}</span><span class="as-cd-chips">${row.state ? pill(row.state) : ''}${row.type ? `<span class="as-chip">${esc(row.type)}</span>` : ''}</span>`;
     b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); }); b.querySelector('[data-edit]').onclick = () => ctsForm(row);
   }
   function ctsForm(row) {

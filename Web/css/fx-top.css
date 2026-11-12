@@ -1,0 +1,16 @@
+/* css/fx-top.css — nút trên thanh topbar DÙNG CHUNG QLTS + QLCT (Lần 233): Tin nhắn, Thông báo, ảnh đại diện + menu tài khoản (mã của QLCV: account.js, minichat.js). Nạp sau skin.css. Chuyển từ ats.css. */
+.fx-top .notice-menu { top: calc(100% + 8px); }
+.as-badge { display: none; }
+.as-ic { position: relative; width: 44px; height: 44px; border: 0; border-radius: 50%; display: inline-grid; place-items: center; background: none; color: var(--sk-ink); font-size: 17px; cursor: pointer; }
+.as-ic:hover { background: var(--sk-acct); color: var(--sk-accd); }
+.as-badge { position: absolute; top: 5px; right: 3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--pri); color: var(--sk-solid); font-size: 10.5px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--sk-solid); }
+.fx-top .account-btn { display: inline-flex !important; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px 4px 6px !important; border: 0; border-radius: 999px; background: var(--sk-solid); color: var(--sk-ink); box-shadow: var(--sk-shadow); font: inherit; font-size: 13.5px !important; font-weight: 600; cursor: pointer; }
+.fx-top .account-btn:hover { background: var(--sk-acct); }
+.fx-top .account-menu { top: calc(100% + 8px); border-radius: 18px; background: var(--sk-solid); color: var(--sk-ink); box-shadow: 0 18px 50px color-mix(in srgb, var(--sk-ink) 25%, transparent); }
+@media (max-width: 860px) { .fx-top .account-btn .acc-btn-name { display: none; } .fx-top .account-btn { padding: 4px !important; } .fx-top .account-menu { position: fixed; left: 8px; right: 8px; top: calc(64px + env(safe-area-inset-top)); width: auto; } }
+
+/* QLCT điện thoại (Lần 233): topbar nổi chật → nút Tin nhắn / Thông báo gọn lại, ảnh đại diện ẩn (đã có bánh răng: Cài đặt / Về…) */
+@media (max-width: 860px) {
+  body.fin:not(.ats) .fx-top-r { gap: 2px; } body.fin:not(.ats) .fx-top .as-ic { width: 38px; height: 38px; font-size: 16px; }
+  body.fin:not(.ats) .fx-top #btnAccount { display: none !important; }
+}
