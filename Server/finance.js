@@ -46,6 +46,9 @@ CREATE INDEX IF NOT EXISTS fin_inv_user_day ON fin_invoices (user_id, day);
 
 /** Chuẩn hóa tên để so trùng: bỏ khoảng trắng thừa, không phân biệt hoa / thường ("Ăn đêm" = "ăn  đêm") */
 // Lần 106: CSDL cũ chưa có cột số lượng / nơi mua → thêm (không mất dữ liệu; giao dịch cũ = số lượng 1, không nơi mua)
+// Lần 220: loại tài khoản — 'bank' (thẻ / ngân hàng, tối đa 3) hoặc 'cash' (ví tiền mặt, tối đa 1, không tính vào 3); tài khoản cũ = bank
+{ const ac = fdb.prepare('PRAGMA table_info(fin_accounts)').all().map(c => c.name);
+  if (!ac.includes('kind')) fdb.exec("ALTER TABLE fin_accounts ADD COLUMN kind TEXT NOT NULL DEFAULT 'bank'"); }
 { const cols = fdb.prepare('PRAGMA table_info(fin_tx)').all().map(c => c.name);
   if (!cols.includes('quantity')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN quantity REAL NOT NULL DEFAULT 1');
   if (!cols.includes('place')) fdb.exec("ALTER TABLE fin_tx ADD COLUMN place TEXT NOT NULL DEFAULT ''");
@@ -174,7 +177,7 @@ function summary(uid, month) {
   const inMonth = fdb.prepare('SELECT * FROM fin_tx WHERE user_id = ? AND day >= ? AND day < ?').all(uid, from, to);
   const acc = accounts.map(a => {
     const mine = inMonth.filter(t => t.account_id === a.id);
-    return { id: a.id, name: a.name, last4: a.last4, color: a.color, opening: a.opening, balance: bal.get(a.id) || 0,
+    return { id: a.id, name: a.name, kind: a.kind, last4: a.last4, color: a.color, opening: a.opening, balance: bal.get(a.id) || 0,
       monthIn: mine.filter(t => t.kind === 'in').reduce((s, t) => s + t.amount, 0), monthOut: mine.filter(t => t.kind === 'out').reduce((s, t) => s + t.amount, 0) };
   });
   const byCat = new Map();
@@ -387,14 +390,15 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (m === 'DELETE') { fdb.prepare('DELETE FROM fin_tx WHERE id = ? AND user_id = ?').run(cur.id, uid); pruneInvoices(uid); return ok(200, { deleted: cur.id }); }
   }
 
-  // ----- Tài khoản (1–3) -----
+  // ----- Tài khoản (ngân hàng 1–3 + ví tiền mặt 0–1) -----
   if (p === '/api/fin/accounts' && m === 'POST') {
     const d = await readBody(req), n = fdb.prepare('SELECT COUNT(*) AS c FROM fin_accounts WHERE user_id = ?').get(uid).c;
-    if (n >= MAX_ACCOUNTS) return ok(400, { error: `Tối đa ${MAX_ACCOUNTS} tài khoản.` });
-    const name = clean(d.name, 40); if (!name) return ok(400, { error: 'Hãy ghi tên tài khoản (VD: Vietcombank)' });
-    const last4 = clean(d.last4, 4); if (last4 && !/^\d{4}$/.test(last4)) return ok(400, { error: '4 số cuối phải là 4 chữ số' });
-    const id = fdb.prepare('INSERT INTO fin_accounts (user_id, name, last4, color, opening, sort, created_at) VALUES (?,?,?,?,?,?,?)')
-      .run(uid, name, last4, pick(d.color, COLORS, COLORS[n % COLORS.length]), money(d.opening ?? 0, { signed: true, zero: true }), n, Date.now()).lastInsertRowid;
+    const kind = d.kind === 'cash' ? 'cash' : 'bank', nk = fdb.prepare('SELECT COUNT(*) AS c FROM fin_accounts WHERE user_id = ? AND kind = ?').get(uid, kind).c;
+    if (kind === 'cash' ? nk >= 1 : nk >= MAX_ACCOUNTS) return ok(400, { error: kind === 'cash' ? 'Bạn đã có ví tiền mặt.' : `Tối đa ${MAX_ACCOUNTS} tài khoản ngân hàng.` });
+    const name = clean(d.name, 40); if (!name) return ok(400, { error: kind === 'cash' ? 'Hãy ghi tên ví (VD: Tiền mặt)' : 'Hãy ghi tên tài khoản (VD: Vietcombank)' });
+    const last4 = kind === 'cash' ? '' : clean(d.last4, 4); if (last4 && !/^\d{4}$/.test(last4)) return ok(400, { error: '4 số cuối phải là 4 chữ số' });
+    const id = fdb.prepare('INSERT INTO fin_accounts (user_id, name, last4, color, opening, sort, created_at, kind) VALUES (?,?,?,?,?,?,?,?)')
+      .run(uid, name, last4, pick(d.color, COLORS, COLORS[n % COLORS.length]), money(d.opening ?? 0, { signed: true, zero: true }), n, Date.now(), kind).lastInsertRowid;
     // Mục chi mặc định: đã có mục cùng tên (từ tài khoản khác) → chỉ bật mục đó cho tài khoản mới; chưa có → tạo. Lần đầu (tài khoản thứ nhất) mới tạo đủ 5 mục
     const mine = fdb.prepare('SELECT id, name FROM fin_categories WHERE user_id = ?').all(uid);
     if (!mine.length) DEF_CATS.forEach(([c, i, col], k) => mine.push({ id: fdb.prepare('INSERT INTO fin_categories (user_id, account_id, name, icon, color, sort) VALUES (?, 0, ?, ?, ?, ?)').run(uid, c, i, col, k).lastInsertRowid, name: c }));
@@ -414,7 +418,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (m === 'PATCH') {
       const d = await readBody(req), v = { name: a.name, last4: a.last4, color: a.color, opening: a.opening, sort: a.sort };
       if ('name' in d) { v.name = clean(d.name, 40); if (!v.name) return ok(400, { error: 'Hãy ghi tên tài khoản' }); }
-      if ('last4' in d) { v.last4 = clean(d.last4, 4); if (v.last4 && !/^\d{4}$/.test(v.last4)) return ok(400, { error: '4 số cuối phải là 4 chữ số' }); }
+      if ('last4' in d && a.kind !== 'cash') { v.last4 = clean(d.last4, 4); if (v.last4 && !/^\d{4}$/.test(v.last4)) return ok(400, { error: '4 số cuối phải là 4 chữ số' }); }
       if ('color' in d) v.color = pick(d.color, COLORS, a.color);
       if ('opening' in d) v.opening = money(d.opening, { signed: true, zero: true });
       if ('sort' in d) v.sort = Math.max(0, Math.min(99, +d.sort | 0));

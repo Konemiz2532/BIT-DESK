@@ -47,8 +47,8 @@
 
   const toast = msg => { const t = $('fxToast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400); };
   const qtyTxt = n => (+n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
-  const bank = (a, sm) => `<span class="fx-bank${sm ? ' sm' : ''}" style="--c:${a.color}"><i class="fa-solid fa-building-columns"></i></span>`;
-  const last4 = a => a.last4 ? '•••• ' + esc(a.last4) : 'Tài khoản';
+  const bank = (a, sm) => `<span class="fx-bank${sm ? ' sm' : ''}" style="--c:${a.color}"><i class="fa-solid ${a.kind === 'cash' ? 'fa-wallet' : 'fa-building-columns'}"></i></span>`;
+  const last4 = a => a.kind === 'cash' ? 'Tiền mặt' : a.last4 ? '•••• ' + esc(a.last4) : 'Tài khoản';
 
   /** Một dòng giao dịch: biểu tượng, tên (ghi chú hoặc mục / nguồn), mô tả, số tiền có dấu */
   function txRow(t, withDay) {
@@ -85,7 +85,7 @@
   // ===== Màn hình =====
   const V = {};
   V.welcome = () => `<div class="fx-welcome"><div class="fx-card"><h2>Chào mừng bạn đến với Quản lý chi tiêu</h2>
-    <p>Bắt đầu bằng việc thêm tài khoản đầu tiên (tối đa 3 tài khoản). Mọi số liệu do bạn tự nhập, phần mềm không liên kết với ngân hàng, và chỉ mình bạn xem được.</p>
+    <p>Bắt đầu bằng việc thêm tài khoản đầu tiên (tối đa 3 tài khoản ngân hàng, thêm được 1 ví tiền mặt sau đó). Mọi số liệu do bạn tự nhập, phần mềm không liên kết với ngân hàng, và chỉ mình bạn xem được.</p>
     ${accFields({})}<div class="fx-err" id="fxErr"></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-act="first-acc">Tạo tài khoản</button></div></div></div>`;
 
   V.overview = async () => {
@@ -131,7 +131,7 @@
     return `<div class="fx-accpage"><div>
       <div class="fx-h" style="margin-top:0"><span></span>${monthNav(S.month, 'acc')}</div>
       <div class="fx-pills">${d.accounts.map(x => `<button type="button" class="fx-pill${x.id === a.id ? ' on' : ''}" data-pill="${x.id}" style="--c:${x.color}"><i class="dot"></i>${esc(x.name)}${x.last4 ? ' · •••• ' + esc(x.last4) : ''}</button>`).join('')}
-        ${d.accounts.length < 3 ? '<button type="button" class="fx-pill add" data-act="add-acc"><i class="fa-solid fa-plus"></i> Thêm tài khoản</button>' : ''}</div>
+        ${(() => { const nb = d.accounts.filter(x => x.kind !== 'cash').length, hasCash = d.accounts.some(x => x.kind === 'cash'); return (nb < 3 ? '<button type="button" class="fx-pill add" data-act="add-acc"><i class="fa-solid fa-plus"></i> Thêm tài khoản</button>' : '') + (hasCash ? '' : '<button type="button" class="fx-pill add" data-act="add-acc" data-kind="cash"><i class="fa-solid fa-wallet"></i> Thêm tiền mặt</button>'); })()}</div>
       <div class="fx-accrow">
         <div class="fx-card navy fx-balcard"><div class="l">Số dư hiện tại · ${esc(a.name)}</div><div class="v">${vnd(a.balance)}</div>
           <div class="row"><div>Thu trong tháng<b>${sg(a.monthIn, "+")}</b></div><div>Chi trong tháng<b>${sg(a.monthOut, "-")}</b></div></div>
@@ -248,7 +248,7 @@
       <section class="fx-panel wide"><h3>Tài khoản <span class="mut" style="font-size:12.5px;font-weight:500">${d.accounts.length}/3</span></h3><div class="fx-list">
         ${d.accounts.map(a => `<div>${bank(a, true)}<span class="t"><b>${esc(a.name)}${a.last4 ? ' · •••• ' + esc(a.last4) : ''}</b><small>Số dư ban đầu ${vnd(a.opening)} · hiện tại ${vnd(a.balance)}</small></span>
           <span class="acts"><button type="button" class="fx-btn sm" data-edit-acc="${a.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-acc="${a.id}">Xóa</button></span></div>`).join('')}</div>
-        ${d.accounts.length < 3 ? '<button type="button" class="fx-btn" style="margin-top:12px" data-act="add-acc"><i class="fa-solid fa-plus"></i> Thêm tài khoản</button>' : ''}</section>
+        ${(() => { const nb = d.accounts.filter(x => x.kind !== 'cash').length, hasCash = d.accounts.some(x => x.kind === 'cash'); return (nb < 3 ? '<button type="button" class="fx-btn" style="margin:12px 8px 0 0" data-act="add-acc"><i class="fa-solid fa-plus"></i> Thêm tài khoản</button>' : '') + (hasCash ? '' : '<button type="button" class="fx-btn" style="margin-top:12px" data-act="add-acc" data-kind="cash"><i class="fa-solid fa-wallet"></i> Thêm tiền mặt</button>'); })()}</section>
       <section class="fx-panel"><h3>Nguồn thu nhập</h3><div class="fx-list">
         ${d.sources.map(s => `<div><span class="fx-cic" style="--c:#0D9488"><i class="fa-solid fa-${s.icon}"></i></span><span class="t"><b>${esc(s.name)}</b></span>
           <span class="acts"><button type="button" class="fx-btn sm" data-edit-src="${s.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-src="${s.id}">Xóa</button></span></div>`).join('') || '<div class="mut">Chưa có nguồn thu</div>'}</div>
@@ -576,15 +576,17 @@
     };
     draw(t ? t.kind : kind);
   }
-  const accFields = a => `<label class="fx-lbl">Tên tài khoản</label><input class="fx-in" name="name" maxlength="40" value="${esc(a.name || '')}" placeholder="Ví dụ: Vietcombank, Tiền mặt">
-    <label class="fx-lbl">4 số cuối (không bắt buộc)</label><input class="fx-in" name="last4" maxlength="4" inputmode="numeric" value="${esc(a.last4 || '')}" placeholder="Ví dụ: 4821">
+  const accFields = a => `<label class="fx-lbl">${a.kind === 'cash' ? 'Tên ví' : 'Tên tài khoản'}</label><input class="fx-in" name="name" maxlength="40" value="${esc(a.name || '')}" placeholder="${a.kind === 'cash' ? 'Ví dụ: Tiền mặt, Ví nhỏ' : 'Ví dụ: Vietcombank'}">
+    ${a.kind === 'cash' ? '' : `<label class="fx-lbl">4 số cuối (không bắt buộc)</label><input class="fx-in" name="last4" maxlength="4" inputmode="numeric" value="${esc(a.last4 || '')}" placeholder="Ví dụ: 4821">`}
     <label class="fx-lbl">Số dư ban đầu</label><div class="fx-amt"><input name="opening" inputmode="numeric" value="${a.opening ? (a.opening < 0 ? '-' : '') + num(a.opening) : ''}" placeholder="0"><span>₫</span></div>
     <label class="fx-lbl">Màu</label><div class="fx-swatches" data-swatch>${COLORS.map(c => `<button type="button" data-c="${c}" style="--c:${c}"${c === (a.color || COLORS[(D ? D.accounts.length : 0) % COLORS.length]) ? ' class="on"' : ''} aria-label="Màu ${c}"></button>`).join('')}</div>`;
   const moneyIn = el => el.addEventListener('input', () => { const neg = el.value.trim().startsWith('-'), n = digits(el.value); el.value = (neg ? '-' : '') + (n ? n.toLocaleString('vi-VN') : ''); });
   const swatches = box => box.querySelectorAll('[data-swatch], [data-icons]').forEach(g => g.addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }));
-  const readAcc = box => { const q = n => box.querySelector(`[name="${n}"]`); const o = q('opening').value.trim(); return { name: q('name').value, last4: q('last4').value.trim(), opening: (o.startsWith('-') ? -1 : 1) * digits(o), color: (box.querySelector('[data-swatch] .on') || {}).dataset?.c }; };
-  function accDialog(a) {
-    const b = openDlg(a ? 'Sửa tài khoản' : 'Thêm tài khoản', accFields(a || {}) + `<div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${a ? 'Lưu' : 'Thêm tài khoản'}</button></div>`);
+  const readAcc = box => { const q = n => box.querySelector(`[name="${n}"]`); const o = q('opening').value.trim(); return { name: q('name').value, last4: q('last4') ? q('last4').value.trim() : '', kind: box.dataset.kind || undefined, opening: (o.startsWith('-') ? -1 : 1) * digits(o), color: (box.querySelector('[data-swatch] .on') || {}).dataset?.c }; };
+  function accDialog(a, kind) {
+    kind = a ? a.kind : kind;
+    const b = openDlg(a ? (kind === 'cash' ? 'Sửa ví tiền mặt' : 'Sửa tài khoản') : kind === 'cash' ? 'Thêm tiền mặt' : 'Thêm tài khoản', accFields(a || (kind === 'cash' ? { kind, name: 'Tiền mặt' } : {})) + `<div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${a ? 'Lưu' : kind === 'cash' ? 'Thêm tiền mặt' : 'Thêm tài khoản'}</button></div>`);
+    if (kind === 'cash') b.dataset.kind = 'cash';
     moneyIn(b.querySelector('[name="opening"]')); swatches(b);
     b.querySelector('[data-save]').onclick = async () => {
       try { const r = await req(a ? 'PATCH' : 'POST', '/api/fin/accounts' + (a ? '/' + a.id : ''), readAcc(b)); if (!a) S.accId = r.id; toast(a ? 'Đã lưu tài khoản' : 'Đã thêm tài khoản'); dlg.close(); await reload(); }
@@ -708,7 +710,7 @@
     if (a === 'first-acc') { const b = view.querySelector('.fx-card'); try { const r = await req('POST', '/api/fin/accounts', readAcc(b)); S.accId = r.id; toast('Đã tạo tài khoản'); location.hash = 'overview'; await reload(); } catch (e) { b.querySelector('#fxErr').textContent = e.message; } }
     if (a === 'top') { S.topAll = act.dataset.v === 'all'; S.keepScroll = true; return render(); }
     if (a === 'place') { S.placeAll = act.dataset.v === 'all'; S.keepScroll = true; return render(); }
-    if (a === 'add-acc') accDialog(null);
+    if (a === 'add-acc') accDialog(null, act.dataset.kind);
     if (a === 'edit-acc') accDialog(accOf(S.accId));
     if (a === 'adjust') adjustDialog(accOf(S.accId));
     if (a === 'add-cat') itemDialog(true, null);
