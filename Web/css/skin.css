@@ -256,3 +256,13 @@ html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{c
   #uTable .tg-c.last::before { bottom: 50%; }
   #uTable .tg-c::after { content: ""; position: absolute; left: 0; top: calc(50% - 1px); width: 100%; height: 2px; background: var(--rail); }
 }
+
+/* Lần 218: QLCT điện thoại — thanh trên thành thẻ nổi bo tròn cùng tông thẻ của trang (trước là khối vuông màu --bg lệch tông với nền); thanh nút Lưu / Xóa trong hộp thoại cùng màu hộp, không còn ô vuông tối + lề âm lệch khung */
+@media (max-width:860px){
+  body.fin .fx-top{top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;height:64px;padding:0 10px 0 20px;border:0;border-radius:22px;background:var(--sk-card);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:var(--sk-shadow)}
+  body.fin.fx-scrolled .fx-top{border:0;box-shadow:var(--sk-shadow)}
+  body.fin .fx-main{padding-top:calc(env(safe-area-inset-top) + 84px)}
+  body.fin .fx-top h1{font-size:20px;margin-top:1px}
+  body.fin .fx-gear{width:44px;height:44px;border:0;background:var(--sk-acct);color:var(--sk-ink)}
+  body.fin .fx-dlg-b .fx-form-acts{margin:auto 0 0;width:auto;max-width:100%;padding:16px 0 calc(16px + env(safe-area-inset-bottom));border-radius:0;background:linear-gradient(to top,var(--sk-solid) 78%,transparent)}
+}

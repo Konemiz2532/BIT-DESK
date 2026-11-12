@@ -59,7 +59,7 @@ function buildDigest(now = new Date()) {
       const dl = parseDay(p.want_date); if (!dl) continue;
       const days = Math.round((dl - today) / DAY); if (days > SOON_DAYS) continue;
       const holders = p.status === 'processing' && p.assignee_id ? [p.assignee_id]
-        : adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id WHERE ud.duty_id = ? AND u.active = 1 AND u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')})`).all(p.duty_id, ...auth.DEPT_LEADS).map(x => x.id);
+        : adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3))`).all(p.duty_id, ...auth.DEPT_LEADS).map(x => x.id);
       const text = `#${p.id} ${short(p.title, 80)} — ${days < 0 ? `quá thời hạn ${-days} ngày` : days === 0 ? 'thời hạn hôm nay' : `còn ${days} ngày`}`;
       holders.forEach(id => byId.has(id) && get(id).props.push({ days, text }));
     }

@@ -119,7 +119,7 @@ function tell(m, u, text, extra = []) {
   const props = propsOf(m.id).filter(p => ['sent', 'received', 'processing'].includes(p.status)), ids = new Set([...insiders(m), ...extra]);
   for (const p of props) {
     if (p.assignee_id && p.status === 'processing') ids.add(p.assignee_id);
-    else adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id WHERE ud.duty_id = ? AND u.active = 1 AND u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')})`)
+    else adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3))`)
       .all(p.duty_id, ...auth.DEPT_LEADS).forEach(x => ids.add(x.id));
   }
   const pnote = props.length ? ` (liên quan phiếu đề nghị ${props.map(p => '#' + p.id).join(', ')})` : '';

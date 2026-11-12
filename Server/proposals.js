@@ -88,9 +88,11 @@ const userRow = id => id ? adb.prepare('SELECT id, full_name, username, role, de
 const nameOf = (id, m) => { if (!id) return ''; if (m && m.has(id)) return m.get(id); const r = userRow(id); return r ? r.full_name || r.username : '(Không rõ)'; };
 const names = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
 const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, org_id FROM duties WHERE id = ?').get(id) : null;
-/** Người nhận phiếu của một lĩnh vực: lãnh đạo phòng (dept_lead / sub_lead) đang hoạt động được gán lĩnh vực đó */
+/** Người nhận phiếu của một lĩnh vực: lãnh đạo phòng (dept_lead / sub_lead) đang hoạt động được gán lĩnh vực đó;
+ *  quản trị viên phòng (admin) cũng được nếu thuộc nút cấp 3 (phòng thuộc sở) — người dùng chốt 11/11/2026 */
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
-  WHERE ud.duty_id = ? AND u.active = 1 AND u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
+  LEFT JOIN departments dp ON dp.id = u.department_id
+  WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3)) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
 /** Người ký duyệt: trưởng phòng (lãnh đạo phòng) của phòng người trình; phòng không có / người trình là trưởng phòng → lãnh đạo Sở cùng sở */
 const approversOf = p => {
   const q = (where, ...a) => adb.prepare(`SELECT id, full_name, username FROM users WHERE active = 1 AND id <> ? AND ${where}`).all(p.created_by, ...a);
