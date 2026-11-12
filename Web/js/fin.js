@@ -45,7 +45,7 @@
   const accOf = id => D.accounts.find(a => a.id === id), catOf = id => D.categories.find(c => c.id === id), srcOf = id => D.sources.find(s => s.id === id);
   const catsOf = accId => D.categories.filter(c => c.accounts.includes(accId)); // mục chi dùng chung (Lần 97): mục hiện ở những tài khoản đã chọn
 
-  const toast = msg => { const t = $('fxToast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2400); };
+  const toast = (msg, ms) => { const t = $('fxToast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms || 2400); };
   const qtyTxt = n => (+n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
   const bank = (a, sm) => `<span class="fx-bank${sm ? ' sm' : ''}" style="--c:${a.color}"><i class="fa-solid ${a.kind === 'cash' ? 'fa-wallet' : 'fa-building-columns'}"></i></span>`;
   const last4 = a => a.kind === 'cash' ? 'Tiền mặt' : a.last4 ? '•••• ' + esc(a.last4) : 'Tài khoản';
@@ -110,6 +110,7 @@
         <div class="fx-spent m-only"><div class="fx-bar" style="--c:${a.color}"><i style="width:${pct(a.monthOut, a.monthOut + Math.max(a.balance, 0))}%"></i></div><small>Đã chi tháng này ${vnd(a.monthOut)}</small></div></a>`; }).join('')}</div>
     <div class="fx-quick m-only">${n > 1 ? '<button type="button" class="q-move" data-q="move"><i class="fa-solid fa-arrow-right-arrow-left"></i>Chuyển tiền</button>' : ''}
       <button type="button" class="q-in" data-q="in"><i class="fa-solid fa-arrow-up"></i>Thêm thu nhập</button><button type="button" class="q-out" data-q="out"><i class="fa-solid fa-arrow-down"></i>Thêm chi tiêu</button></div>
+    ${recPanel(d)}${budgetPanel(d, 5, false)}
     <div class="fx-two">
       <section class="fx-panel"><h3><span>Chi tiêu theo mục · ${n > 1 ? `<select data-act="ov-acc" aria-label="Chọn tài khoản">${d.accounts.map(a => `<option value="${a.id}"${a.id === S.ovAcc ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : esc(d.accounts[0].name)}</span></h3>
         ${catRows(S.ovAcc)}<a class="fx-more" href="#accounts" data-acc="${S.ovAcc}">Xem tài khoản →</a></section>
@@ -217,6 +218,7 @@
         <div class="fx-card"><div class="fx-stat-l"><span class="fx-arrow down"><i class="fa-solid fa-arrow-down"></i></span>Chi tiêu</div><div class="fx-stat-v neg">${sg(out, "-")}</div><div class="fx-stat-s">${d.countOut} giao dịch</div></div>
         <div class="fx-card dark"><div class="fx-stat-l">Chênh lệch thu – chi</div><div class="fx-stat-v">${d.monthIn - out > 0 ? '+' : ''}${vnd(d.monthIn - out)}</div><div class="fx-stat-s">${mLabel(S.month)}</div></div>
       </div>
+      ${budgetPanel(d, 99, true)}
       <div class="fx-statgrid">
         <section class="fx-panel"><h3>Chi tiêu theo mục</h3>
           ${list.length ? `<div style="display:flex;justify-content:center">${donut(list.slice(0, 8).map(x => ({ v: x.total, c: col(x) })).concat(list.length > 8 ? [{ v: list.slice(8).reduce((s, x) => s + x.total, 0), c: '#CBD5E1' }] : []), 190, short(out), 'tổng chi')}</div>
@@ -257,6 +259,7 @@
         <div class="fx-list">${d.categories.map(c => `<div><span class="fx-cic" style="--c:${c.color}"><i class="fa-solid fa-${c.icon}"></i></span><span class="t"><b>${esc(c.name)}</b><small>${accLabel(c)}</small></span>
           <span class="acts"><button type="button" class="fx-btn sm" data-edit-cat="${c.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-cat="${c.id}">Xóa</button></span></div>`).join('') || '<div class="mut">Chưa có mục chi</div>'}</div>
         <button type="button" class="fx-btn" style="margin-top:12px" data-act="add-cat"><i class="fa-solid fa-plus"></i> Thêm mục chi</button></section>
+      ${recSettings(d)}
       <section class="fx-panel wide"><h3>Giao diện</h3><p class="mut" style="font-size:12.5px;margin-bottom:10px">Chỉ áp dụng cho trình duyệt / thiết bị này. “Theo máy” tự đổi sáng / tối theo cài đặt của máy.</p>
         <div class="theme-pick" role="radiogroup" aria-label="Chế độ màu">${[['light', 'sun', 'Sáng'], ['dark', 'moon', 'Tối'], ['auto', 'circle-half-stroke', 'Theo máy']].map(([k, ic, n]) => `<button type="button" role="radio" aria-checked="${Theme.get() === k}" data-theme-set="${k}"><i class="fa-solid fa-${ic}" aria-hidden="true"></i>${n}</button>`).join('')}</div></section>
       <section class="fx-panel wide fx-danger"><h3>Xóa dữ liệu của tôi</h3><p>Xóa vĩnh viễn toàn bộ tài khoản, mục chi, nguồn thu và giao dịch của bạn trong Quản lý chi tiêu. Không khôi phục được.
@@ -350,7 +353,7 @@
       if (!v.amount) { err.textContent = 'Hãy nhập số tiền'; amt.focus(); return; }
       if (f.elements.quantity && !v.quantity) { err.textContent = 'Số lượng phải lớn hơn 0'; f.elements.quantity.focus(); return; }
       btn.disabled = true;
-      try { await req(t ? 'PATCH' : 'POST', '/api/fin/tx' + (t ? '/' + t.id : ''), v); toast(t ? 'Đã lưu giao dịch' : 'Đã thêm giao dịch'); await reload(); done && done(); }
+      try { const r = await req(t ? 'PATCH' : 'POST', '/api/fin/tx' + (t ? '/' + t.id : ''), v); toast((t ? 'Đã lưu giao dịch' : 'Đã thêm giao dịch') + budNote(r), r.budget ? 5200 : 0); await reload(); done && done(); }
       catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
     });
     preview(f);
@@ -467,7 +470,7 @@
       btn.disabled = true;
       try {
         const r = await req('POST', '/api/fin/invoice', { account_id: picked(f, 'account_id'), category_id: picked(f, 'category_id'), place: f.elements.place.value.trim(), day: f.elements.day.value, tm: f.elements.tm.value, items: its.map(x => ({ name: x.name, amount: Math.round(x.amount * x.qty), quantity: x.qty })) });   // amount = thành tiền của món (đơn giá × số lượng), như khoản chi thường
-        S.invOpen.add(r.id); toast(`Đã lưu hóa đơn · ${r.count} khoản chi · ${vnd(r.total)}`); await reload(); done && done();
+        S.invOpen.add(r.id); toast(`Đã lưu hóa đơn · ${r.count} khoản chi · ${vnd(r.total)}` + budNote(r), r.budget ? 5200 : 0); await reload(); done && done();
       } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
     });
   }
@@ -616,6 +619,100 @@
       catch (e) { b.querySelector('[data-err]').textContent = e.message; }
     };
   }
+  // ===== Ngân sách theo mục chi + khoản chi định kỳ (Lần 222) =====
+  const BCOL = { warn: '#F59E0B', over: '#DC2626' }, FREQ = { week: 'Hằng tuần', month: 'Hằng tháng', year: 'Hằng năm' };
+  const dm = s => s.slice(8, 10) + '/' + s.slice(5, 7), dmy = s => dm(s) + '/' + s.slice(0, 4);
+  /** Câu cảnh báo kèm sau thông báo lưu (r.budget do máy chủ trả khi mục chi có ngân sách và đã dùng ≥ 80%) */
+  const budNote = r => r && r.budget ? (r.budget.over ? ` · Đã vượt ngân sách "${r.budget.name}" ${vnd(r.budget.spent - r.budget.limit)}` : ` · "${r.budget.name}" đã dùng ${Math.round(r.budget.spent / r.budget.limit * 100)}% ngân sách`) : '';
+  /** Ngân sách có hiệu lực trong tháng đang xem: mức riêng của tháng đè mức chung */
+  const budgetMap = d => { const m = new Map(); (d.budgets || []).filter(b => !b.month).forEach(b => m.set(b.categoryId, b.amount)); (d.budgets || []).filter(b => b.month).forEach(b => m.set(b.categoryId, b.amount)); return m; };
+  const spentCat = (d, id) => d.byCat.filter(x => x.categoryId === id).reduce((a, x) => a + x.total, 0);
+  const budRows = (d, max) => [...budgetMap(d)].map(([id, limit]) => ({ c: catOf(id), limit, spent: spentCat(d, id) })).filter(x => x.c && x.limit > 0)
+    .sort((x, y) => y.spent / y.limit - x.spent / x.limit).slice(0, max).map(x => {
+      const pc = Math.round(x.spent / x.limit * 100), st = x.spent > x.limit ? 'over' : pc >= 80 ? 'warn' : '';
+      return `<div class="fx-catrow fx-bud"><div><b>${esc(x.c.name)}</b><span>${vnd(x.spent)} / ${vnd(x.limit)} · ${pc}%</span></div><div class="fx-bar" style="--c:${BCOL[st] || x.c.color}"><i style="width:${Math.min(100, pc)}%"></i></div>${st === 'over' ? `<small class="fx-bud-n neg">Vượt ${vnd(x.spent - x.limit)}</small>` : ''}</div>`; }).join('');
+  const budgetPanel = (d, max, always) => { const rows = budRows(d, max); if (!rows && !always) return '';
+    return `<section class="fx-panel fx-budp"><h3>Ngân sách ${esc(mLabel(d.month))} <button type="button" class="fx-btn sm" data-act="budget"><i class="fa-solid fa-sliders"></i> Đặt ngân sách</button></h3>
+      ${rows || '<div class="fx-empty"><i class="fa-solid fa-gauge-high"></i>Chưa đặt ngân sách cho mục nào. Bấm “Đặt ngân sách” để theo dõi những mục bạn muốn kiểm soát — mục không đặt thì không bị theo dõi.</div>'}</section>`; };
+  async function budgetDialog() {
+    const mo = S.view === 'stats' ? S.month : thisMonth(), d = await sum(mo), eff = budgetMap(d), base = new Map((d.budgets || []).filter(b => !b.month).map(b => [b.categoryId, b.amount]));
+    if (!d.categories.length) return ask('Chưa có mục chi nào. Hãy thêm mục chi ở Cài đặt trước.', { alert: true });
+    let scope = 'all';
+    const list = () => { const src = scope === 'all' ? base : eff; return d.categories.map(c => `<div class="fx-bud-row"><span class="fx-cic" style="--c:${c.color}"><i class="fa-solid fa-${c.icon}"></i></span><em>${esc(c.name)}</em><div class="fx-amt"><input data-bc="${c.id}" inputmode="numeric" autocomplete="off" placeholder="Không đặt" value="${src.get(c.id) ? num(src.get(c.id)) : ''}" aria-label="Ngân sách ${esc(c.name)}"><span>₫</span></div></div>`).join(''); };
+    const b = openDlg('Đặt ngân sách', `<p>Hạn mức chi tối đa cho từng mục. Để trống = không đặt cho mục đó. Khi một khoản chi làm mục dùng từ 80% hạn mức, bạn sẽ được báo ngay lúc lưu.</p>
+      <label class="fx-lbl">Áp dụng cho</label><div class="fx-seg" data-seg><button type="button" data-v="all" class="on">Mọi tháng</button><button type="button" data-v="month">Chỉ ${esc(mLabel(mo))}</button></div>
+      <div class="fx-bud-list" data-list>${list()}</div>
+      <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>Lưu ngân sách</button></div>`);
+    const bind = () => b.querySelectorAll('[data-bc]').forEach(moneyIn);
+    bind();
+    b.querySelector('[data-seg]').onclick = ev => { const t = ev.target.closest('button'); if (!t) return; scope = t.dataset.v; b.querySelectorAll('[data-seg] button').forEach(x => x.classList.toggle('on', x === t)); b.querySelector('[data-list]').innerHTML = list(); bind(); };
+    b.querySelector('[data-save]').onclick = async () => {
+      const src = scope === 'all' ? base : eff, items = [...b.querySelectorAll('[data-bc]')].map(i => ({ category_id: +i.dataset.bc, amount: digits(i.value) || '' })).filter(x => (x.amount || 0) !== (src.get(x.category_id) || 0));
+      if (!items.length) return dlg.close();
+      try { await req('POST', '/api/fin/budgets', { month: scope === 'month' ? mo : '', items }); toast('Đã lưu ngân sách'); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
+  /** Khoản định kỳ đã đến hạn (chờ xác nhận) + sắp đến hạn trong 14 ngày — hiện ở Tổng quan */
+  const addD = (day, n) => { const [y, m, d] = day.split('-').map(Number), t = new Date(y, m - 1, d + n); return iso(t); };
+  const recPanel = d => {
+    const rs = d.recurring || [], pend = rs.filter(r => r.pending), soon = rs.filter(r => !r.pending && r.next && r.next <= addD(today(), 14)); if (!pend.length && !soon.length) return '';
+    return `<section class="fx-panel fx-recp"><h3>Khoản chi định kỳ <a class="fx-link" href="#settings">Quản lý</a></h3><div class="fx-list">
+      ${pend.map(r => `<div><span class="fx-cic" style="--c:#F59E0B"><i class="fa-solid fa-bell"></i></span><span class="t"><b>${esc(r.name)}</b><small>Đến hạn ${dm(r.pending.day)}${r.pending.count > 1 ? ` · còn ${r.pending.count - 1} kỳ nữa` : ''} · ${esc((accOf(r.accountId) || {}).name || '')}</small></span><span class="fx-ramt">${vnd(r.amount)}</span>
+        <span class="acts"><button type="button" class="fx-btn sm pri" data-rec-ok="${r.id}">Xác nhận</button><button type="button" class="fx-btn sm" data-rec-skip="${r.id}">Bỏ qua</button></span></div>`).join('')}
+      ${soon.map(r => `<div><span class="fx-cic" style="--c:#64748B"><i class="fa-solid fa-calendar-day"></i></span><span class="t"><b>${esc(r.name)}</b><small>Sắp tới ${dm(r.next)} · ${r.mode === 'auto' ? 'tự ghi' : 'nhắc xác nhận'}</small></span><span class="fx-ramt mut">${vnd(r.amount)}</span></div>`).join('')}
+    </div></section>`;
+  };
+  /** Danh sách + quản lý khoản định kỳ ở Cài đặt */
+  const recSettings = d => `<section class="fx-panel wide"><h3>Khoản chi định kỳ <span class="mut" style="font-size:12.5px;font-weight:500">tùy chọn · do bạn tự thêm</span></h3>
+    <p class="mut" style="font-size:12.5px;margin-bottom:6px">Điện, nước, internet, thuê nhà, học phí… khoản nào bạn có thì thêm. Đến hạn, phần mềm nhắc bạn xác nhận (sửa được số tiền) hoặc tự ghi giao dịch — tùy bạn chọn cho từng khoản.</p>
+    <div class="fx-list">${(d.recurring || []).map(r => `<div${r.active ? '' : ' style="opacity:.55"'}><span class="fx-cic" style="--c:#64748B"><i class="fa-solid fa-rotate"></i></span><span class="t"><b>${esc(r.name)}${r.active ? '' : ' · tạm dừng'}</b><small>${FREQ[r.freq]} từ ${dmy(r.startDay)}${r.endDay ? ' đến ' + dmy(r.endDay) : ''} · ${esc((accOf(r.accountId) || {}).name || '')} · ${r.mode === 'auto' ? 'tự ghi' : 'nhắc xác nhận'}</small></span><span class="fx-ramt">${vnd(r.amount)}</span>
+      <span class="acts"><button type="button" class="fx-btn sm" data-edit-rec="${r.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-rec="${r.id}">Xóa</button></span></div>`).join('') || '<div class="mut">Chưa có khoản định kỳ nào</div>'}</div>
+    <button type="button" class="fx-btn" style="margin-top:12px" data-act="add-rec"><i class="fa-solid fa-plus"></i> Thêm khoản định kỳ</button></section>`;
+  function recDialog(r) {
+    const acc0 = r ? r.accountId : D.accounts[0].id, seg = (name, opts, cur) => `<div class="fx-seg fx-seg-w" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}"${v === cur ? ' class="on"' : ''}>${l}</button>`).join('')}</div>`;
+    const HINT = { confirm: 'Đến hạn, khoản này hiện ở Tổng quan để bạn xác nhận (sửa số tiền nếu kỳ này khác, ví dụ tiền điện).', auto: 'Đến hạn, phần mềm tự ghi một khoản chi đúng số tiền này. Hợp với khoản cố định như thuê nhà, gói cước.' };
+    const b = openDlg(r ? 'Sửa khoản định kỳ' : 'Thêm khoản định kỳ', `<label class="fx-lbl">Tên khoản chi</label><input class="fx-in" name="name" maxlength="60" value="${esc(r ? r.name : '')}" placeholder="Ví dụ: Tiền điện, Internet, Học phí">
+      ${r ? '' : `<div class="fx-chips" style="margin-top:8px" data-sugg>${['Tiền điện', 'Tiền nước', 'Internet', 'Thuê nhà', 'Học phí', 'Bảo hiểm'].map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>`}
+      <label class="fx-lbl">Số tiền (ước tính nếu mỗi kỳ một khác)</label><div class="fx-amt"><input name="amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${r ? num(r.amount) : ''}"><span>₫</span></div>
+      <label class="fx-lbl">Chi từ tài khoản</label>${accPick('account_id', acc0)}
+      <label class="fx-lbl">Mục chi (tùy chọn)</label><div class="fx-chips" data-pick="category_id">${catChips(acc0, r ? r.categoryId : 0)}</div>
+      <label class="fx-lbl">Lặp lại</label>${seg('freq', [['week', 'Hằng tuần'], ['month', 'Hằng tháng'], ['year', 'Hằng năm']], r ? r.freq : 'month')}
+      <div class="fx-dt"><div><label class="fx-lbl">Ngày bắt đầu</label><input class="fx-in" type="date" name="start_day" value="${r ? r.startDay : today()}" required></div><div><label class="fx-lbl">Kết thúc (tùy chọn)</label><input class="fx-in" type="date" name="end_day" value="${r ? r.endDay : ''}"></div></div>
+      <label class="fx-lbl">Khi đến hạn</label>${seg('mode', [['confirm', 'Nhắc tôi xác nhận'], ['auto', 'Tự ghi giao dịch']], r ? r.mode : 'confirm')}<p class="fx-hint" data-hint>${HINT[r ? r.mode : 'confirm']}</p>
+      ${r ? `<label class="fx-lbl">Trạng thái</label>${seg('active', [['1', 'Đang bật'], ['0', 'Tạm dừng']], r.active ? '1' : '0')}` : ''}
+      <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${r ? 'Lưu' : 'Thêm khoản định kỳ'}</button></div>`);
+    moneyIn(b.querySelector('[name="amount"]'));
+    b.addEventListener('click', ev => {
+      const sg = ev.target.closest('[data-seg] button'); if (sg) { const g = sg.closest('[data-seg]'); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === sg)); if (g.dataset.seg === 'mode') b.querySelector('[data-hint]').textContent = HINT[sg.dataset.v]; return; }
+      const sug = ev.target.closest('[data-sugg] button'); if (sug) { const n = b.querySelector('[name="name"]'); n.value = sug.dataset.n; n.focus(); return; }
+      const pk = ev.target.closest('[data-pick] button'); if (pk && !pk.disabled) {
+        const g = pk.closest('[data-pick]'), was = pk.classList.contains('on'), isCat = g.dataset.pick === 'category_id';
+        g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === pk && !(was && isCat)));
+        if (!isCat) { const c = b.querySelector('[data-pick="category_id"]'); c.innerHTML = catChips(+pk.dataset.v, 0); }
+      }
+    });
+    const val = n => (b.querySelector(`[data-seg="${n}"] .on`) || {}).dataset?.v;
+    b.querySelector('[data-save]').onclick = async () => {
+      const body = { name: b.querySelector('[name="name"]').value, amount: digits(b.querySelector('[name="amount"]').value), account_id: picked(b, 'account_id'), category_id: picked(b, 'category_id'),
+        freq: val('freq'), mode: val('mode'), start_day: b.querySelector('[name="start_day"]').value, end_day: b.querySelector('[name="end_day"]').value };
+      if (r) body.active = val('active') === '1';
+      try { await req(r ? 'PATCH' : 'POST', '/api/fin/recurring' + (r ? '/' + r.id : ''), body); toast(r ? 'Đã lưu khoản định kỳ' : 'Đã thêm khoản định kỳ'); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
+  /** Xác nhận kỳ đến hạn: sửa được số tiền của kỳ này rồi ghi thành khoản chi */
+  function recConfirmDialog(r) {
+    const b = openDlg('Xác nhận khoản chi', `<p><b>${esc(r.name)}</b> · đến hạn ${dmy(r.pending.day)} · ${esc((accOf(r.accountId) || {}).name || '')}</p>
+      <label class="fx-lbl">Số tiền kỳ này</label><div class="fx-amt"><input name="amount" inputmode="numeric" value="${num(r.amount)}"><span>₫</span></div>
+      <p class="fx-hint">Khoản chi được ghi vào ngày đến hạn. Số tiền gốc của khoản định kỳ giữ nguyên.</p>
+      <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>Ghi khoản chi</button></div>`);
+    const i = b.querySelector('[name="amount"]'); moneyIn(i); setTimeout(() => i.select());
+    b.querySelector('[data-save]').onclick = async () => {
+      try { const x = await req('POST', `/api/fin/recurring/${r.id}/confirm`, { amount: digits(i.value) }); toast('Đã ghi khoản chi' + budNote(x), x.budget ? 5200 : 0); dlg.close(); await reload(); }
+      catch (e) { b.querySelector('[data-err]').textContent = e.message; }
+    };
+  }
   function adjustDialog(a) {
     const b = openDlg('Điều chỉnh số dư · ' + a.name, `<p>Nhập số dư thực tế (ví dụ theo ứng dụng ngân hàng). Phần chênh lệch được ghi thành giao dịch “Điều chỉnh số dư”, không tính vào thu hay chi.</p>
       <label class="fx-lbl" style="margin-top:16px">Số dư hiện tại trong phần mềm</label><div class="fx-in" style="display:flex;align-items:center;font-weight:700">${vnd(a.balance)}</div>
@@ -700,6 +797,12 @@
     const da = x('[data-del-acc]'); if (da) { const a = accOf(+da.dataset.delAcc);
       if (!await ask(`Xóa tài khoản "${a.name}"?\nMọi mục chi và giao dịch của tài khoản này (kể cả các lần chuyển tiền đến / đi) sẽ bị xóa vĩnh viễn.`, { ok: 'Xóa tài khoản', danger: true })) return;
       try { await req('DELETE', '/api/fin/accounts/' + a.id); toast('Đã xóa tài khoản'); await reload(); } catch (e) { ask(e.message, { alert: true }); } return; }
+    const er = x('[data-edit-rec]'); if (er) return recDialog((D.recurring || []).find(y => y.id === +er.dataset.editRec));
+    const dr = x('[data-del-rec]'); if (dr) { const r = (D.recurring || []).find(y => y.id === +dr.dataset.delRec);
+      if (!await ask(`Xóa khoản định kỳ "${r.name}"?\nCác khoản chi đã ghi trước đó vẫn giữ nguyên.`, { ok: 'Xóa', danger: true })) return;
+      try { await req('DELETE', '/api/fin/recurring/' + r.id); toast('Đã xóa khoản định kỳ'); await reload(); } catch (e) { ask(e.message, { alert: true }); } return; }
+    const ro = x('[data-rec-ok]'); if (ro) { const r = (D.recurring || []).find(y => y.id === +ro.dataset.recOk); if (r && r.pending) recConfirmDialog(r); return; }
+    const rs = x('[data-rec-skip]'); if (rs) { try { await req('POST', `/api/fin/recurring/${+rs.dataset.recSkip}/skip`, {}); toast('Đã bỏ qua kỳ này'); await reload(); } catch (e) { ask(e.message, { alert: true }); } return; }
     const ec = x('[data-edit-cat]'); if (ec) return itemDialog(true, catOf(+ec.dataset.editCat));
     const es = x('[data-edit-src]'); if (es) return itemDialog(false, srcOf(+es.dataset.editSrc));
     const dc = x('[data-del-cat], [data-del-src]'); if (dc) { const isCat = 'delCat' in dc.dataset, it = isCat ? catOf(+dc.dataset.delCat) : srcOf(+dc.dataset.delSrc);
@@ -713,6 +816,8 @@
     if (a === 'add-acc') accDialog(null, act.dataset.kind);
     if (a === 'edit-acc') accDialog(accOf(S.accId));
     if (a === 'adjust') adjustDialog(accOf(S.accId));
+    if (a === 'budget') budgetDialog();
+    if (a === 'add-rec') recDialog(null);
     if (a === 'add-cat') itemDialog(true, null);
     if (a === 'add-src') itemDialog(false, null);
     if (a === 'more') { const r = await req('GET', '/api/fin/tx?' + new URLSearchParams({ month: S.tx.month, account: S.tx.account, kind: S.tx.kind, category: S.tx.category, q: S.tx.q, offset: S.tx.items.length, limit: 100 })); S.tx.items.push(...r.items); $('fxTxList').innerHTML = txList(S.tx.items) + (S.tx.items.length < r.total ? `<div style="text-align:center;margin-top:14px"><button type="button" class="fx-btn" data-act="more">Xem thêm (${r.total - S.tx.items.length})</button></div>` : ''); }

@@ -604,3 +604,20 @@ main:focus { outline: none; }
 
 /* Lần 203: nút "Về Quản lý tài sản" (menu bánh răng điện thoại) — màu cam BIT của QLTS */
 @media (max-width: 860px) { .fx-gact.qlts { background: var(--b-b45309); } .fx-gact.qlts i { color: var(--t-b45309); } .fx-gearwrap.open .fx-gact.qlts { transition-delay: .05s; } .fx-gearwrap.open .fx-gact.set { transition-delay: .1s; } }
+
+/* Lần 222: ngân sách theo mục chi + khoản chi định kỳ */
+.fx-bud .fx-bud-n { display: block; margin-top: 4px; font-size: 12px; font-weight: 700; }
+.fx-ramt { font-weight: 800; font-size: 13.5px; white-space: nowrap; }
+.fx-recp, .fx-budp { margin-bottom: 20px; }
+.fx-bud-list { margin-top: 6px; }
+.fx-bud-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.fx-bud-row em { flex: 1; min-width: 0; font-style: normal; font-weight: 600; font-size: 13.5px; }
+.fx-bud-row .fx-amt { width: 180px; flex: none; margin: 0; }
+.fx-bud-row .fx-amt input { font-size: 15px; }
+.fx-seg-w { display: flex; } .fx-seg-w button { flex: 1; }
+@media (max-width: 860px) {
+  .fx-recp .fx-list > div { flex-wrap: wrap; }
+  .fx-recp .acts { width: 100%; justify-content: flex-end; }
+  .fx-bud-row .fx-amt { width: 150px; }
+}
+.fx-bud-row .fx-amt { padding: 9px 12px; border-radius: 12px; } .fx-bud-row .fx-amt span { font-size: 14px; }
