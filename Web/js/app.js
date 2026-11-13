@@ -6,7 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const api = new Api();
   const cur = { needTasks: null, loadAll: async () => {}, dispose: () => {}, untracked: false };   // trang đang mở
   const PageInits = {};   // trang → hàm window.PageInit của trang đó (script nạp một lần, vào lại trang phải gọi lại đúng hàm)
-  let first = true;
 
   // ----- Theo dõi tài nguyên của trang riêng (SPA đợt 3–4: Cài đặt, Tài khoản, Quản trị, Tin nhắn) -----
   // Trong lúc PageInit chạy (scope.on) mọi addEventListener (window / document) + setInterval được ghi lại → rời trang thì gỡ hết, vào lại không bị nhân đôi.
@@ -25,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== (2) PHẦN TRANG =====
   function mount() {
     cur.dispose();
+    if (typeof fillMeta === 'function') fillMeta();
     const ac = new AbortController(), sig = { signal: ac.signal }, timers = [], extra = [];
     const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
 
@@ -46,23 +46,22 @@ document.addEventListener('DOMContentLoaded', () => {
       later(() => { document.body.classList.remove('mo-boot'); mo.disconnect(); }, 2600);
       extra.push(() => { mo.disconnect(); document.body.classList.remove('mo-boot'); });
     }
-    const tracker = new TaskTracker(api), cts = new CTSManager(api);
-    window.__tracker = tracker; window.__cts = cts; // debug + sự kiện userchange
+    const tracker = new TaskTracker(api);
+    window.__tracker = tracker; // debug + sự kiện userchange
 
     const needTasks = $('kpiGrid') || $('taskTable') || $('soonTable');
-    const needCTS = $('ctsKpis') || $('ctsTable') || $('minTable');
     const catalog = $('catTable') ? new CatalogPage(api, Catalogs[document.body.dataset.page]) : null; // trang danh mục
     const pkgs = $('pkgTable') ? new PackagePage(api) : null; // trang Quản lý gói thầu
     const props = $('propTable') ? new ProposalPage(api) : null; // trang Phiếu đề nghị
     const meets = $('meetWeek') ? new MeetingPage(api) : null; // trang Lịch họp
     const loadAll = async () => {
-      await Promise.all([needTasks && tracker.load(), needCTS && cts.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load()]);
+      await Promise.all([needTasks && tracker.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load()]);
       if (cur.loadAll === loadAll) $('updatedAt').textContent = Utils.formatDate(new Date());   // đã sang trang khác thì thôi
     };
     // Khung chờ (Lần 113): lúc dữ liệu đang tải, bảng / thẻ số liệu / biểu đồ / lịch tuần hiện các khối xám lấp lánh (như phần bình luận Facebook) để người dùng biết đang tải.
     // Chèn vào vùng còn trống; dữ liệu về là phần hiển thị ghi đè lên, còn sót thì gỡ ở cuối lần tải đầu (hoặc sau 20 giây nếu tải treo)
     const skDone = () => { document.body.classList.remove('sk-loading'); document.querySelectorAll('[data-sk]').forEach(x => x.remove()); };
-    if (needTasks || needCTS || catalog || pkgs || props || meets) {
+    if (needTasks || catalog || pkgs || props || meets) {
       document.body.classList.add('sk-loading');
       const ln = (w, c = '') => `<div class="sk-ln ${c}" style="width:${w}"></div>`;
       document.querySelectorAll('.table-wrap tbody:empty').forEach(tb => {
@@ -78,9 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
     cur.needTasks = needTasks; cur.loadAll = loadAll;
     loadAll().catch(() => {}).finally(() => { if (cur.loadAll === loadAll) skDone(); });
 
-    window.addEventListener('cts-changed', loadAll, sig); // sau khi import chứng thư
-    window.addEventListener('key-change', () => { if (needCTS) cts.load(); }, sig); // admin_key mở/khóa → tải lại chứng thư (mật khẩu thiết bị hiện / ẩn)
-    const acc = () => { if ($('ctsTable')) cts.renderPwHead(); if (catalog) catalog.render(); };
+    const acc = () => { if (catalog) catalog.render(); };
     window.addEventListener('account-ready', acc, sig); if (window.__user) acc();   // biết quyền / lĩnh vực → vẽ lại phần phụ thuộc
 
     // Số dòng mỗi trang (20 / 50 / 100)
@@ -89,8 +86,6 @@ document.addEventListener('DOMContentLoaded', () => {
       sel.addEventListener('change', () => {
         Utils.setPageSize(+sel.value);
         if ($('taskTable')) tracker.renderTasks(undefined, true);
-        if ($('ctsTable')) cts.renderTable(true);
-        if ($('minTable')) cts.renderMinutes(true);
         if (catalog) catalog.render(true);
         if (pkgs) pkgs.render(true);
         if (props) props.render(true);
@@ -98,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Nút lên đầu trang (trang Nhiệm vụ và Chứng Thư Số): hiện khi đã cuộn xuống
-    if ($('taskTable') || $('ctsTable')) {
+    if ($('taskTable')) {
       const main = document.querySelector('main'), btn = document.createElement('button');
       btn.className = 'to-top'; btn.hidden = true; btn.title = 'Lên đầu trang'; btn.setAttribute('aria-label', 'Lên đầu trang');
       btn.innerHTML = '<i class="fa-solid fa-chevron-up"></i>'; document.body.appendChild(btn);
@@ -111,27 +106,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const on = (ids, fn) => ids.forEach(id => { $(id).addEventListener('input', fn); $(id).addEventListener('change', fn); });
     if ($('taskTable')) on(['searchTask', 'filterField', 'filterStatus'], () => tracker.renderTasks(
       { search: $('searchTask').value, field: $('filterField').value, status: $('filterStatus').value }, true));
-    if ($('ctsTable')) on(['ctsSearch', 'ctsState', 'ctsHState', 'ctsType', 'ctsManager'], () => cts.renderTable(true));
-    if ($('minTable')) on(['minSearch'], () => cts.renderMinutes(true));
     centerActive();
 
-    // Trang riêng (Thông tin tài khoản, Quản trị, Tin nhắn, Cài đặt): window.PageInit. Mở trang đầu tiên (tải đầy đủ): chạy như cũ, không theo dõi → rời trang bằng tải đầy đủ (canLeave).
-    // Vào bằng SPA: theo dõi tài nguyên để dọn khi rời
+    // Trang riêng (Thông tin tài khoản, Quản trị, Tin nhắn, Cài đặt): window.PageInit. Từ Lần 241 trang mở đầu tiên (tải đầy đủ) cũng được theo dõi tài nguyên như khi vào bằng SPA → rời trang không cần tải lại
     const pg = document.body.dataset.page;
     if (window.PageInit) { PageInits[pg] = window.PageInit; window.PageInit = undefined; }
     const pinit = PageInits[pg];
     let undo = [], hooksBefore = null;
     cur.untracked = false;
     if (pinit) {
-      if (first) { cur.untracked = true; pinit(api); }
-      else {
-        hooksBefore = new Set(window.RefreshHooks); scope.undo = undo; scope.on = true;
-        let res; try { res = pinit(api); } catch (e) { console.error(e); }
-        const stop = () => { if (scope.undo === undo) scope.on = false; };
-        if (res && res.then) { res.then(stop, stop); later(stop, 8000); } else stop();
-      }
+      hooksBefore = new Set(window.RefreshHooks); scope.undo = undo; scope.on = true;
+      let res; try { res = pinit(api); } catch (e) { console.error(e); }
+      const stop = () => { if (scope.undo === undo) scope.on = false; };
+      if (res && res.then) { res.then(stop, stop); later(stop, 8000); } else stop();
     }
-    first = false;
 
     cur.dispose = () => {   // rời trang: dọn mọi thứ trang này đã gắn ra ngoài <main>
       scope.on = false; undo.forEach(f => { try { f(); } catch { /* đã gỡ */ } });
@@ -139,7 +127,6 @@ document.addEventListener('DOMContentLoaded', () => {
       document.body.classList.remove('set-home');
       ac.abort(); timers.forEach(clearTimeout); extra.forEach(f => { try { f(); } catch { /* đã gỡ */ } });
       if (meets && meets.dispose) meets.dispose();
-      if (cts.pwTick) clearInterval(cts.pwTick);
       Object.values(tracker.charts || {}).forEach(c => { try { c && c.destroy && c.destroy(); } catch { /* đã hủy */ } });
       document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch { /* đã đóng */ } });
       skDone(); cur.needTasks = null; cur.loadAll = async () => {}; cur.dispose = () => {};
@@ -150,8 +137,9 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('userchange', () => { const tracker = window.__tracker; if (document.getElementById('personTable') && tracker && tracker.tasks) { const tb = document.querySelector('#personTable tbody'); delete tb.dataset.bound; tracker.renderPersonTable(); } }); // biết vai trò sau khi bảng đã vẽ → vẽ lại (nhóm theo phòng cho root / lãnh đạo Sở)
 
   // Phiên bản và tác giả lấy từ CONFIG (js/config-web.js), HTML chỉ để ô trống
-  document.querySelectorAll('.app-version').forEach(x => { x.textContent = 'v' + CONFIG.VERSION; });
-  document.querySelectorAll('.author').forEach(x => { x.textContent = CONFIG.AUTHOR; });
+  // Lần 242: điền lại mỗi lần dựng trang (mount) — ô phiên bản / tác giả của trang Cài đặt → Giới thiệu nằm trong <main>, bị thay khi chuyển trang bằng SPA
+  const fillMeta = () => { document.querySelectorAll('.app-version').forEach(x => { x.textContent = 'v' + CONFIG.VERSION; }); document.querySelectorAll('.author').forEach(x => { x.textContent = CONFIG.AUTHOR; }); };
+  fillMeta();
   if (CONFIG.DEMO) document.querySelector('.sidebar-footer').textContent = 'Chế độ dữ liệu mẫu (mở bằng file, chưa có server)'; // bình thường: dòng "Phát triển bởi" có sẵn trong HTML
   $('footerYear').textContent = new Date().getFullYear();
 

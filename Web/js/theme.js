@@ -16,3 +16,12 @@
   document.addEventListener('DOMContentLoaded', sync);
   window.addEventListener('storage', e => { if (e.key === KEY) apply(); });   // đổi ở thẻ khác → các thẻ đang mở đổi theo
 })();
+
+// Che thanh bên + cụm nút bên phải thanh trên tới khi biết tài khoản (account-ready) VÀ nút chuyển chức năng đã dựng (switcher-ready) — trước đó các mục theo quyền / nút chuyển chức năng
+// hiện thêm từng cái làm khung nhích ~0,5 giây khi mở / tải lại trang. Quá 1,8 giây (mạng lỗi…) thì cứ hiện. CSS: css/theme.css cuối file (html.chrome-wait).
+(() => {
+  const R = document.documentElement; let a = 0, s = 0; R.classList.add('chrome-wait');
+  const done = () => requestAnimationFrame(() => R.classList.add('chrome-ready')), go = () => { if (a && s) done(); };
+  window.addEventListener('account-ready', () => { a = 1; go(); }, { once: true }); window.addEventListener('switcher-ready', () => { s = 1; go(); }, { once: true });
+  setTimeout(() => R.classList.add('chrome-ready'), 1800);
+})();

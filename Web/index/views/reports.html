@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Báo cáo</title>
+</head>
+<body data-page="reports" data-title="BÁO CÁO" data-qlcv-view>
+
+  <main>
+      <!-- Báo cáo tuần / tháng (Lần 205): THỐNG KÊ THUẦN — số lượng, tình trạng; không KPI, không xếp hạng. Dữ liệu: GET /api/reports/summary (Server/reports.js) -->
+      <section id="page-reports" class="page active">
+        <div class="toolbar" id="rpBar">
+          <select id="rpPeriod" aria-label="Kỳ báo cáo"><option value="week">Tuần này</option><option value="lastweek">Tuần trước</option><option value="month">Tháng này</option><option value="lastmonth">Tháng trước</option><option value="custom">Tùy chọn…</option></select>
+          <span id="rpCustom" hidden style="display:none;gap:8px;align-items:center"><input type="date" id="rpFrom" aria-label="Từ ngày"> <span>–</span> <input type="date" id="rpTo" aria-label="Đến ngày"></span>
+          <button type="button" class="btn" id="rpXlsx"><i class="fa-solid fa-file-excel"></i> Xuất Excel</button>
+          <button type="button" class="btn" id="rpDocx"><i class="fa-solid fa-file-word"></i> Xuất Word</button>
+        </div>
+        <p class="muted-s" id="rpNote">Thống kê số lượng theo nhiệm vụ có <b>hạn trong kỳ</b>; không đánh giá cá nhân.</p>
+        <div id="rpBody"><div class="muted-s" style="padding:30px;text-align:center">Đang tạo báo cáo…</div></div>
+      </section>
+    </main>
+
+  <script src="js/reports.js"></script>
+</body>
+</html>

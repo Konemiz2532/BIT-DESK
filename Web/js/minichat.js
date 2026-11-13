@@ -10,7 +10,7 @@ const MiniChat = {
   syncSend: (form, ta) => form.classList.toggle('has-text', !!ta.value.trim()),
   KEY: 'qlcv:dock', chats: [], tab: 'all', boxes: [], people: null, me: null,
   onPage: () => document.body.dataset.page === 'messages',
-  max: () => innerWidth >= 1280 ? 3 : innerWidth >= 960 ? 2 : 1,
+  max: () => innerWidth >= 960 ? 2 : 1,   // tối đa 2 hộp cùng lúc (hộp thứ 3 mở ra thì hộp cũ nhất đóng)
 
   /** Gọi API "lặng lẽ" (tự làm mới): không gửi X-Activity */
   async quiet(method, url, body) {
@@ -40,7 +40,7 @@ const MiniChat = {
     if (btn && menu) {
       btn.addEventListener('click', ev => {
         ev.stopPropagation();
-        ['noticeMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });
+        ['noticeMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; }); window.Switcher && Switcher.close();
         if (menu.hidden) this.openMenu(); else menu.hidden = true;
       });
       document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });

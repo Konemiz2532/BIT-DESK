@@ -58,19 +58,17 @@ const Mobile = {
     if (!this._indInit) { this._indInit = true; ind.style.transition = 'none'; place(); void ind.offsetWidth; ind.style.transition = ''; window.addEventListener('resize', () => { ind.style.transition = 'none'; this._place(); void ind.offsetWidth; ind.style.transition = ''; }); }
     else place();
   },
-  /** Mục cho bảng "Thêm": các trang còn lại tài khoản được xem + Tin nhắn, Tài khoản, Quản trị (admin), Import / SIMPKI (CTS) */
+  /** Mục cho bảng "Thêm": các trang còn lại tài khoản được xem + Quản trị (Tin nhắn có nút ở thanh trên, Tài sản ở nút chuyển chức năng) (admin), Import / SIMPKI (CTS) */
   moreItems(fixed) {
     const out = [];
     document.querySelectorAll('.app-sidebar nav a[href]').forEach(a => {
       const href = a.getAttribute('href');
-      if (fixed.includes(href) || !this.dutyOk(a)) return;
+      if (fixed.includes(href) || href === 'taisan.html' || !this.dutyOk(a)) return;   // Lần 244: Tài sản vào bằng nút chuyển chức năng (lưới 9 chấm)
       out.push({ href, label: this.LABEL[href] || a.textContent.trim(), icon: this.iconOf(a), ext: a.target === '_blank' });
     });
-    out.push({ href: 'messages.html', label: 'Tin nhắn', icon: 'fa-solid fa-comment' });   // Tài khoản: hàng riêng trên cùng bảng "Thêm" (sheet)
     if (document.body.classList.contains('is-admin') && !out.some(x => x.href === 'admin.html')) out.push({ href: 'admin.html', label: 'Quản trị', icon: 'fa-solid fa-screwdriver-wrench' });
     out.push({ href: 'settings.html', label: 'Cài đặt', icon: 'fa-solid fa-gear' });   // bảo mật + thông báo (Lần 83)
-    const imp = document.getElementById('btnImport'), sim = document.querySelector('a.sidebar-cta[href*="forms"]');
-    if (imp && this.dutyOk(imp) && !document.body.className.includes('ro-cts')) out.push({ action: 'import', label: 'Import chứng thư', icon: 'fa-solid fa-file-import' });
+    const sim = document.querySelector('a.sidebar-cta[href*="forms"]');
     if (sim && this.dutyOk(sim)) out.push({ href: sim.href, label: 'Kích hoạt SIMPKI', icon: 'fa-solid fa-sim-card', ext: true });
     return out;
   },
@@ -100,8 +98,6 @@ const Mobile = {
     document.addEventListener('keydown', esc);
     wrap.addEventListener('click', ev => {
       if (ev.target === wrap) return close();
-      const b = ev.target.closest('button.m-cell');
-      if (b && items[+b.dataset.i].action === 'import') { close(); document.getElementById('btnImport').click(); }
     });
     // Vuốt xuống để đóng
     const sh = wrap.querySelector('.m-sheet'); let y0 = null;

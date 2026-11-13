@@ -69,7 +69,7 @@ function post(chatId, userId, kind, body, refId = null, extra = {}) {
   return id;
 }
 /** Thông báo gắn đối tượng (kind của tin) → trang web mở thẳng đối tượng đó */
-const LINKS = { proposal: id => `proposals.html?id=${id}`, task: id => `tasks.html?task=${id}`, soon: () => 'soon.html', meeting: id => `meetings.html?id=${id}`, meetings: () => 'meetings.html', fin: () => 'settings.html#personal' };
+const LINKS = { proposal: id => `proposals.html?id=${id}`, task: id => `tasks.html?task=${id}`, soon: () => 'soon.html', meeting: id => `meetings.html?id=${id}`, meetings: () => 'meetings.html', fin: () => 'settings.html#personal', stock: () => 'taisan.html#stock' };
 const linkOf = r => LINKS[r.kind] ? LINKS[r.kind](r.ref_id) : null;
 /** Hệ thống báo cho một người (kênh Thông báo hệ thống). refKind + refId: thông báo gắn với một đối tượng (LINKS: phiếu đề nghị, nhiệm vụ, trang tới hạn) */
 const notify = (userId, text, refKind = null, refId = null) => post(sysChat('notice', userId), null, refKind || 'text', text, refId);

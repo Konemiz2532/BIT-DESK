@@ -139,12 +139,6 @@ class Api {
     return { name, filled: +res.headers.get('X-Handover-Filled') || 0 };
   }
 
-  /** Import file Excel (ArrayBuffer): mode 'preview' = xem trước, 'apply' = ghi vào danh sách chờ cấp phát */
-  async importCTS(buf, mode) {
-    if (CONFIG.DEMO) throw new Error('Cần chạy server (npm start) để import file Excel.');
-    return this.req('POST', `/api/import/cts?mode=${mode}`, buf);
-  }
-
   // ===== Gói thầu (trang Quản lý gói thầu): chỉ chạy khi có server =====
   async packagesMeta() { return CONFIG.DEMO ? { departments: [], seeAll: true, chooseDept: true, departmentId: null } : this.req('GET', '/api/packages/meta'); }
   async getPackages() { return CONFIG.DEMO ? [] : this.req('GET', '/api/packages'); }
@@ -164,19 +158,5 @@ class Api {
     if (!CONFIG.DEMO) return this.req('GET', '/api/cts');
     this._demo ||= Mock.cts().map((r, i) => ({ ...r, id: i + 1, received: Utils.iso(r.received), handover: Utils.iso(r.handover) }));
     return this._demo.map(r => ({ ...r }));
-  }
-  async createCTS(d) {
-    if (!CONFIG.DEMO) return this.req('POST', '/api/cts', d);
-    await this.getCTS();
-    const r = { ...d, id: Math.max(0, ...this._demo.map(x => x.id)) + 1 };
-    this._demo.push(r); this._ensureUnit(d.manager); return { ...r };
-  }
-  async updateCTS(id, d) {
-    if (!CONFIG.DEMO) return this.req('PATCH', `/api/cts/${id}`, d);
-    Object.assign(this._demo.find(x => x.id === id), d); this._ensureUnit(d.manager); return {};
-  }
-  async deleteCTS(id) {
-    if (!CONFIG.DEMO) return this.req('DELETE', `/api/cts/${id}`);
-    this._demo = this._demo.filter(x => x.id !== id); return {};
   }
 }

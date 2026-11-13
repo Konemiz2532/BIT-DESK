@@ -1,13 +1,13 @@
-// js/spa.js — chuyển trang QLCV KHÔNG tải lại (Lần 211, SPA đợt 1). Nạp bởi shell.js sau khi khung (thanh bên + thanh trên) đã dựng.
-// Cách làm: bấm liên kết sang trang trong danh sách SPA_PAGES → tải CHÍNH trang HTML đó qua máy chủ (đi qua đúng các cổng kiểm quyền như mở trang thường: đăng nhập,
-// đổi mật khẩu, chức năng bật / tắt theo sở, quyền Đấu thầu, hạn chế phiên quản trị viên…), chỉ lấy phần <main> + danh sách script, thay vào khung hiện có rồi gọi PageMount.mount() (app.js).
+// js/spa.js — chuyển trang QLCV KHÔNG tải lại (Lần 211, SPA đợt 1). Từ Lần 241 nạp thẳng từ khung tĩnh Web/index/shell.html (không còn shell.js / document.write).
+// Cách làm: bấm liên kết sang trang trong danh sách SPA_PAGES → xin máy chủ CHÍNH địa chỉ đó (đi qua đúng các cổng kiểm quyền như mở trang thường: đăng nhập,
+// đổi mật khẩu, chức năng bật / tắt theo sở, quyền Đấu thầu, hạn chế phiên quản trị viên…; kèm X-Requested-With: qlcv nên máy chủ chỉ trả "mảnh" Web/index/views/<tên>.html), lấy phần <main> + danh sách script, thay vào khung hiện có rồi gọi PageMount.mount() (app.js).
 // BẢO MẬT: không có đường dẫn "lấy mảnh trang" riêng nào để lách quyền; máy chủ trả chuyển hướng / lỗi (khác 200 HTML) → làm đúng như bấm liên kết thường (tải trang đầy đủ, để máy chủ quyết định);
 // dữ liệu vẫn chỉ đi qua API có kiểm quyền từng mục; không lưu đệm HTML (no-store); chỉ nạp script cùng nguồn (js/…) hoặc CDN trong danh sách cho phép; 401 / hết phiên do SessionGuard + api.js xử lý như cũ.
-// Trang chưa nằm trong SPA_PAGES (Báo cáo, Lịch công tác, Tin nhắn, Quản trị, Cài đặt…) vẫn mở bằng tải trang đầy đủ — thêm dần ở các đợt sau.
+// Trang ngoài SPA_PAGES (đăng nhập, đổi mật khẩu, QLTS, QLCT…) vẫn mở bằng tải trang đầy đủ.
 (() => {
   const SPA_PAGES = ['index.html', 'soon.html', 'tasks.html', 'proposals.html', 'meetings.html', 'packages.html', 'fields.html', 'calendar.html', 'reports.html', 'profile.html', 'settings.html', 'admin.html', 'messages.html'];
   const CDN_OK = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com'];
-  const SKIP_SCRIPTS = ['shell.js', 'shell-end.js'];   // khung đã dựng, không dựng lại
+  const SKIP_SCRIPTS = [];   // (trước Lần 241: shell.js / shell-end.js — nay khung nằm sẵn trong shell.html)
   const fileOf = u => (u.pathname.split('/').pop() || 'index.html').toLowerCase();
   const hard = url => { location.href = url; };       // đường lui: tải trang đầy đủ (máy chủ quyết định mọi thứ)
   let seq = 0, busy = false;
@@ -39,7 +39,7 @@
       const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
       if (my !== seq) return;
       const main = doc.querySelector('main'), page = doc.body && doc.body.dataset.page;
-      if (!main || !page || ![...doc.querySelectorAll('script[src]')].some(s => bare(s.getAttribute('src')) === '/js/shell.js')) return hard(u.href);   // không đúng dạng trang QLCV → để trình duyệt tải thường
+      if (!main || !page || !(doc.body.hasAttribute('data-qlcv-view') || doc.querySelector('.app-sidebar'))) return hard(u.href);   // không đúng dạng trang QLCV → để trình duyệt tải thường
       const scripts = [...doc.querySelectorAll('script[src]')].map(s => s.getAttribute('src')).filter(src => !SKIP_SCRIPTS.includes(bare(src).split('/').pop()));
       if (scripts.some(src => !scriptOk(src))) return hard(u.href);   // script lạ: không tự nạp
       // --- bắt đầu đổi: dọn trang cũ rồi thay nội dung ---

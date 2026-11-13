@@ -402,3 +402,10 @@ html[data-theme="dark"] select.cell-select[style] { filter: brightness(.82) satu
 html[data-theme="dark"] .fx-amt input { background: none; color: var(--ink); }
 html[data-theme="dark"] .fx-tabs button.on { background: var(--pri); border-color: var(--pri); color: #04302b; }   /* nền = biến chữ (--ink) sáng lên trong chế độ tối → chữ trắng không đọc được */
 html[data-theme="dark"] :is(.fx-btn.dark, .fx-toast) { background: #2a3856; border-color: #3a4a6b; color: var(--ink); }
+
+/* Mở / tải lại trang: che thanh bên + cụm nút phải thanh trên cho tới khi biết tài khoản (js/theme.js đặt html.chrome-wait, gỡ bằng html.chrome-ready) → không còn thấy menu / nút hiện thêm từng cái */
+html.chrome-wait .app-sidebar > *, html.chrome-wait .header-right, html.chrome-wait .fx-side > *, html.chrome-wait .fx-top-r, html.chrome-wait .m-tabbar { transition: opacity .18s ease-out; }
+html.chrome-wait:not(.chrome-ready) :is(.app-sidebar > *, .header-right, .fx-side > *, .fx-top-r, .m-tabbar) { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { html.chrome-wait :is(.app-sidebar > *, .header-right, .fx-side > *, .fx-top-r, .m-tabbar) { transition: none; } }
+/* Thanh cuộn hiện ra khi dữ liệu về làm trang rộng thêm → cả khung nhích ngang ~15px: chừa sẵn chỗ */
+html { scrollbar-gutter: stable; }

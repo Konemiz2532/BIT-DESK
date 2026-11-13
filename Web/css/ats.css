@@ -22,6 +22,43 @@ body.ats input[type="search"]::-webkit-search-cancel-button { display: none; }
 .fx-toast.err { background: var(--red); color: var(--sk-solid); }
 .fx-loading { color: var(--sk-mut); }
 
+/* ----- Lần 248: kiểm kê, khấu hao, nhãn QR ----- */
+.as-inl { flex-direction: row; align-items: center; gap: 10px; } .as-inl span { font-size: 14px; }
+.as-rad { display: flex; flex-wrap: wrap; gap: 8px 20px; } .as-rad label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.as-sgroups { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } .as-sc-l { margin: 6px 0; }
+.as-pg { display: flex; flex-direction: column; gap: 4px; min-width: 120px; } .as-pg small { color: var(--sk-mut); font-size: 12px; } .as-pg.wide { max-width: 420px; margin-top: 10px; }
+.as-sthead { display: flex; flex-direction: column; gap: 12px; margin-bottom: 4px; } .as-back { align-self: flex-start; color: var(--sk-mut); font-size: 13px; text-decoration: none; } .as-back:hover { color: var(--pri); }
+.as-stinfo { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-start; } .as-stinfo .as-h2 { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.as-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; min-height: 38px; border: 1px solid var(--sk-line); border-radius: 999px; background: var(--sk-solid); color: var(--sk-ink); font: inherit; font-size: 13.5px; cursor: pointer; transition: border-color .15s, background .15s; }
+.as-chip em { font-style: normal; font-size: 12px; color: var(--sk-mut); } .as-chip:hover { border-color: var(--pri); }
+.as-chip.on { background: var(--pri-l); border-color: var(--pri); color: var(--pri-ink); } .as-chip.on em { color: inherit; }
+.as-scan { flex: 1 1 280px; } .as-scan i { color: var(--pri); }
+.as-racts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.as-racts .as-ia { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--sk-line); background: var(--sk-solid); color: var(--sk-mut); }
+.as-racts .as-ia:hover { color: var(--sk-ink); border-color: var(--sk-mut); }
+.as-racts .as-ia.on.as-r-ok { background: var(--as-okt); color: var(--as-ok); border-color: var(--as-ok); } .as-racts .as-ia.on.as-r-bad { background: var(--as-badt); color: var(--as-bad); border-color: var(--as-bad); }
+.as-racts .as-ia.on.as-r-warn { background: var(--as-warnt); color: var(--as-warn); border-color: var(--as-warn); } .as-racts .as-ia.on.as-r-info { background: var(--as-infot); color: var(--as-info); border-color: var(--as-info); }
+.as-skbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--pri); border-radius: 12px; background: var(--pri-l); color: var(--pri-ink); }
+.as-skbar small { display: block; margin-top: 2px; opacity: .85; } .as-skbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-sh2 { margin: 18px 0 10px; font-size: 14px; font-weight: 700; }
+.as-depr { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; } .as-depr div { padding: 10px 12px; border: 1px solid var(--sk-line); border-radius: 10px; }
+.as-depr small { display: block; color: var(--sk-mut); font-size: 12px; } .as-depr b { font-size: 15px; }
+.as-r { text-align: right; font-variant-numeric: tabular-nums; }
+/* Nhãn tài sản: xem trước trong hộp thoại + vùng in. Giấy nhãn luôn nền trắng, mực đen (dùng từ khóa màu, không theo giao diện sáng / tối) */
+.as-lab-pv { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px dashed var(--sk-line); border-radius: 12px; background: var(--sk-zebra, var(--sk-acct)); }
+.as-lab { box-sizing: border-box; display: flex; align-items: center; gap: 1.6mm; width: var(--lw); height: var(--lh); padding: 1.8mm; overflow: hidden; border: .2mm dashed gray; background: white; color: black; break-inside: avoid; page-break-inside: avoid; }
+.as-lab-q { flex: none; height: 100%; aspect-ratio: 1; } .as-lab-q svg { display: block; width: 100%; height: 100%; }
+.as-lab-t { min-width: 0; display: flex; flex-direction: column; gap: .6mm; } .as-lab-t b { font: 700 8pt/1.15 ui-monospace, Consolas, monospace; word-break: break-all; }
+.as-lab-t span { font: 6.5pt/1.2 system-ui, sans-serif; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#asPrint { display: none; }
+@media print {
+  body.as-printing > *:not(#asPrint) { display: none !important; }
+  body.as-printing { background: white !important; display: block !important; }
+  body.as-printing #asPrint { display: grid; grid-template-columns: repeat(var(--lc), var(--lw)); column-gap: 2mm; row-gap: 0; justify-content: start; align-content: start; }
+  body.as-printing #asPrint.roll { display: block; } body.as-printing #asPrint.roll .as-lab { break-after: page; page-break-after: always; border: 0; }
+}
+
 /* ----- Tổng quan ----- */
 .as-groups { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }   /* nhóm không có quyền thì không vẽ → các thẻ còn lại tự dãn đều */
 .as-gcard { display: block; color: var(--sk-ink); transition: transform .18s, box-shadow .18s; }
@@ -233,3 +270,7 @@ dialog.fx-dlg.as-cd-dlg { scrollbar-width: none; } dialog.fx-dlg.as-cd-dlg::-web
   .as-cd-dlg .fx-dlg-h { padding: 20px 20px 0; } .as-cd-dlg .fx-dlg-b { padding: 16px 20px 0; } .as-cd-dlg .fx-form-acts { margin: 12px -20px 0; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); } .as-cd-t { font-size: 22px; }
   .as-cd-g, .as-cd-s.full .as-cd-sg { grid-template-columns: 1fr; } .as-cd-s { padding: 16px; }
 }
+
+/* Quét mã bằng camera (kiểm kê): khung hình vuông bo góc, dòng kết quả quét ngay dưới */
+.as-cam video { display: block; width: 100%; max-height: 56vh; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: var(--line); }
+.as-cam-msg { margin: 12px 0 4px; font-weight: 600; min-height: 1.5em; } .as-cam-tip { margin: 0; font-size: 13px; }

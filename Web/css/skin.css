@@ -125,7 +125,8 @@ dialog.td-dlg,dialog.imp-dlg{border-radius:24px}
 .table-wrap thead th:first-child{border-radius:10px 0 0 0}.table-wrap thead th:last-child{border-radius:0 10px 0 0}
 
 /* Lần 170: hộp chat nhỏ nổi cách đáy / mép phải, bo tròn đủ 4 góc, cùng kiểu thẻ (trước dính sát đáy, đè lên chân trang) */
-.chat-dock{right:34px;bottom:var(--ft,38px);gap:14px}   /* đáy hộp chạm đúng mép trên chân trang: --ft = chiều cao chân trang, app.js đo */
+.chat-dock{right:34px;bottom:var(--ft,38px);gap:14px}
+body:has(.m-fab-wrap.d-fab) .chat-dock{right:110px}   /* chừa chỗ cho nút cộng nổi (thêm nhanh) bên phải; nút + menu của nó nằm trên hộp chat */   /* đáy hộp chạm đúng mép trên chân trang: --ft = chiều cao chân trang, app.js đo */
 .cbox{border-radius:20px 20px 0 0;background:var(--sk-solid);color:var(--sk-ink);box-shadow:0 10px 36px #0a14304d}
 .cbox-head{border-bottom-color:var(--sk-line)}
 .cbox.news .cbox-head{background:var(--sk-acct)}
@@ -266,3 +267,9 @@ html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{c
   body.fin .fx-gear{width:44px;height:44px;border:0;background:var(--sk-acct);color:var(--sk-ink)}
   body.fin .fx-dlg-b .fx-form-acts{margin:auto 0 0;width:auto;max-width:100%;padding:16px 0 calc(16px + env(safe-area-inset-bottom));border-radius:0;background:linear-gradient(to top,var(--sk-solid) 78%,transparent)}
 }
+
+/* Thanh trên (kèm các bảng xổ xuống: chuyển chức năng, Tin nhắn, Thông báo, Tài khoản) luôn nằm TRÊN hộp chat nhỏ (.chat-dock z 55) — chỉ máy tính; điện thoại không có hộp nhỏ */
+@media (min-width: 861px) { .topbar, .fx-top { z-index: 60; } .app-main-wrap, .fx-app { z-index: auto; } }   /* khung nội dung không tự lập tầng xếp chồng (trước z 1 nhốt thanh trên dưới hộp chat) */
+
+/* "Ngày cập nhật": chỗ giữ sẵn đủ rộng cho ngày thật (trước là "--/--/----" ngắn hơn → ô tìm kiếm nhích khi dữ liệu về) */
+#updatedAt { display: inline-block; min-width: 10ch; font-variant-numeric: tabular-nums; }

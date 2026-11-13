@@ -12,17 +12,6 @@ const Catalogs = {
       ? `Có ${x.used} nhiệm vụ đang dùng danh mục "${x.code}".\nXóa sẽ chuyển các nhiệm vụ đó về "Chưa chọn". Tiếp tục?`
       : `Xóa danh mục nhiệm vụ "${x.code}"?`,
     hint: () => 'Đổi mã sẽ cập nhật luôn các nhiệm vụ đang dùng danh mục này. Một danh mục có thể thuộc nhiều lĩnh vực; danh mục mặc định (lĩnh vực nào cũng có) và danh mục dùng chung với lĩnh vực bạn không phụ trách thì chỉ quản trị viên sửa được.'
-  },
-  units: {
-    kind: 'units', noun: 'đơn vị', cols: 4,
-    form: [['name', 'Tên đơn vị *', 'text']],
-    sort: (a, b) => a.name.localeCompare(b.name, 'vi'),
-    text: x => x.name,
-    cells: x => `<td>${Utils.esc(x.name)}</td>`,
-    confirmDelete: x => x.used
-      ? `Có ${x.used} chứng thư đang thuộc "${x.name}".\nXóa chỉ bỏ đơn vị khỏi danh mục gợi ý, các chứng thư vẫn giữ nguyên tên đơn vị. Tiếp tục?`
-      : `Xóa đơn vị "${x.name}" khỏi danh mục?`,
-    hint: x => x && x.used ? `Đổi tên sẽ cập nhật tên đơn vị trên ${x.used} chứng thư đang dùng.` : 'Đơn vị gõ mới khi thêm chứng thư cũng tự được thêm vào đây.'
   }
 };
 

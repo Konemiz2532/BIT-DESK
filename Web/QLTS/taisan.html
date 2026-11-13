@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="css/skin.css" />
   <link rel="stylesheet" href="css/fx-top.css" />
   <link rel="stylesheet" href="css/ats.css" />
+  <link rel="stylesheet" href="css/switcher.css" data-sw="1" />   <!-- nạp sẵn: nút chuyển chức năng do switcher.js dựng sau khi biết tài khoản — nạp muộn thì danh sách hiện thô, khung vỡ ~0,5 giây -->
 </head>
 <body class="fin ats">
   <div class="fx-app">
@@ -51,6 +52,7 @@
   <nav class="fx-bnav" id="fxBnav" aria-label="Điều hướng"></nav>
   <dialog class="fx-dlg" id="fxDlg"></dialog>
   <div class="fx-toast" id="fxToast" role="status"></div>
+  <div id="asPrint" aria-hidden="true"></div>   <!-- vùng in nhãn tài sản (chỉ hiện khi in, xem ats.css .as-lab) -->
   <script src="js/config-web.js"></script>
   <script src="js/switcher.js"></script>
   <script src="js/fin-footer.js"></script>
@@ -63,6 +65,7 @@
   <script src="js/minichat.js"></script>
   <script src="js/bit.js"></script>
   <script src="js/chat.js"></script>
+  <script src="js/qrcode.js"></script>   <!-- mã QR trên nhãn tài sản (thư viện QR Code Generator, MIT) -->
   <script src="js/ats-ui.js"></script>
   <script src="js/ats.js"></script>
 </body>

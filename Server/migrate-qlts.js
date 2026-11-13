@@ -42,6 +42,22 @@ function ensureTables() {
   -- Bộ đếm số thứ tự mã tài sản của từng sở (không dùng MAX + 1: số đã cấp không bao giờ cấp lại kể cả khi xóa)
   CREATE TABLE IF NOT EXISTS asset_counters (org_id INTEGER PRIMARY KEY, next INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature));`);
+  // Lần 248: kiểm kê định kỳ. Mỗi đợt chụp sẵn danh sách tài sản (mã, tên, trạng thái, người giữ lúc đó) → kết quả ghi trên từng dòng; đợt đóng rồi là bản ghi lịch sử.
+  // result: '' = chưa kiểm · found = có mặt · missing = không thấy · damaged = hỏng / cần xử lý · moved = sai vị trí / người giữ
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS asset_stocktakes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER NOT NULL, group_key TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', dept_id INTEGER,
+    note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, created_by INTEGER, closed_at INTEGER, closed_by INTEGER);
+  CREATE INDEX IF NOT EXISTS idx_stocktakes_org ON asset_stocktakes(org_id, group_key, created_at);
+  CREATE TABLE IF NOT EXISTS asset_stocktake_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, stocktake_id INTEGER NOT NULL, asset_id INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+    status_then TEXT NOT NULL DEFAULT '', holder_then TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', checked_by INTEGER, checked_at INTEGER);
+  CREATE UNIQUE INDEX IF NOT EXISTS ux_stocktake_item ON asset_stocktake_items(stocktake_id, asset_id);
+  CREATE INDEX IF NOT EXISTS idx_stocktake_item_asset ON asset_stocktake_items(asset_id, checked_at);`);
+  // Lần 248: khấu hao (đường thẳng theo tháng). price = nguyên giá, dep_years = số năm khấu hao (trống / 0 = không khấu hao), salvage = giá trị thu hồi ước tính
+  const addCol = (t, c, ddl) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${ddl}`); };
+  addCol('asset_device', 'price', 'INTEGER'); addCol('asset_device', 'in_use_from', "TEXT NOT NULL DEFAULT ''"); addCol('asset_device', 'dep_years', 'INTEGER'); addCol('asset_device', 'salvage', 'INTEGER');
+  addCol('asset_other', 'dep_years', 'INTEGER'); addCol('asset_other', 'salvage', 'INTEGER');
   const g = db.prepare('INSERT OR IGNORE INTO asset_groups (key, name, sort, sensitive) VALUES (?, ?, ?, ?)');
   GROUPS.forEach(x => g.run(...x));
   // Phân nhóm tài sản (accounts.db, cạnh duties): ai được xem + quản lý nhóm nào. granted_by NULL = hệ thống chuyển đổi

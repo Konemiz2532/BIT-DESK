@@ -804,7 +804,7 @@ dialog.chat-dlg { width: min(480px, 94vw); }
 .cm-foot:hover { background: var(--b-f8fafc); }
 
 /* Hộp chat nhỏ ở góc dưới bên phải */
-.chat-dock { position: fixed; right: 20px; bottom: 0; z-index: 55; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
+.chat-dock { position: fixed; right: 104px; bottom: 0; z-index: 55; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
 .cbox { pointer-events: auto; width: 330px; height: 440px; display: flex; flex-direction: column; background: var(--b-ffffff); border-radius: 10px 10px 0 0;
   box-shadow: 0 4px 24px rgba(15,23,42,.25); overflow: hidden; font-size: 13.5px; color: var(--t-1e293b); }
 .cbox.min { height: auto; }
@@ -1819,7 +1819,7 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 
 /* ===== Cài đặt → Giới thiệu (Lần 175) ===== */
 .about-hero { display: flex; align-items: center; gap: 16px; padding: 14px 4px 18px; border-bottom: 1px solid var(--l-f1f5f9); }
-.about-hero img { flex-shrink: 0; filter: drop-shadow(0 4px 8px rgba(189, 93, 58, .25)); }
+.about-hero img { flex-shrink: 0; border-radius: 16px; filter: drop-shadow(0 4px 8px rgba(189, 93, 58, .25)); }
 .about-hero b { display: block; font-size: 22px; font-weight: 700; color: var(--t-0f172a); }
 .about-hero span { display: block; font-size: 15px; font-weight: 600; color: var(--t-475569); margin-top: 2px; }
 .about-hero small { display: block; margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--t-64748b); }
@@ -1915,7 +1915,7 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 
 /* ===== Lần 208: nút tròn dấu cộng góc dưới cũng ở MÁY TÍNH (cùng mã mobile.js fab) ===== */
 @media (min-width: 861px) {
-  .m-fab-wrap.m-only.d-fab { display: block !important; position: fixed; right: 28px; bottom: 28px; z-index: 48; }
+  .m-fab-wrap.m-only.d-fab { display: block !important; position: fixed; right: 28px; bottom: 28px; z-index: 70; }
   .m-fab { position: relative; z-index: 2; display: flex; width: 56px; height: 56px; align-items: center; justify-content: center; border: 0; border-radius: 50%;
     background: var(--b-1d4ed8); color: var(--t-ffffff); font-size: 24px; cursor: pointer; box-shadow: 0 6px 16px rgba(29,78,216,.4), 0 2px 4px rgba(15,23,42,.18);
     transition: background .2s, color .2s; -webkit-tap-highlight-color: transparent; }

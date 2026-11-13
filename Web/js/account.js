@@ -108,7 +108,7 @@ const Account = {
     const $ = id => document.getElementById(id), btn = $('btnAccount'), menu = $('accountMenu');
     btn.addEventListener('click', ev => {
       ev.stopPropagation(); menu.hidden = !menu.hidden;
-      ['noticeMenu', 'chatMenu'].forEach(id => { const m = $(id); if (m) m.hidden = true; }); // chỉ mở một bảng xổ xuống
+      ['noticeMenu', 'chatMenu'].forEach(id => { const m = $(id); if (m) m.hidden = true; }); window.Switcher && Switcher.close(); // chỉ mở một bảng xổ xuống
     });
     document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
@@ -183,7 +183,7 @@ const Account = {
     const prov = !!u && u.role === 'prov_lead'; document.body.classList.toggle('is-prov', prov);
     if (!prov) return;
     document.querySelectorAll('.app-sidebar a[href]').forEach(a => { const h = a.getAttribute('href'); if (/^[\w-]+\.html$/.test(h) && !this.PROV_PAGES.includes(h)) { a.dataset.off = '1'; a.style.display = 'none'; } });
-    document.querySelectorAll('.sidebar-cta, #btnImport').forEach(b => { b.style.display = 'none'; });
+    document.querySelectorAll('.sidebar-cta').forEach(b => { b.style.display = 'none'; });
     const here = location.pathname.split('/').pop();
     if (/\.html$/.test(here) && !this.PROV_PAGES.includes(here) && !/chitieu|fin/i.test(here)) location.replace('index.html');
   },
@@ -357,7 +357,7 @@ const Inbox = {
     if (!btn || !menu) return;
     btn.addEventListener('click', ev => {
       ev.stopPropagation();
-      ['chatMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });
+      ['chatMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; }); window.Switcher && Switcher.close();
       if (menu.hidden) this.openMenu(); else menu.hidden = true;
     });
     document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });

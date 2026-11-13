@@ -89,8 +89,8 @@ const ensureUnit = (name, orgId) => {
 
 // ===== Thiết bị / tài sản khác =====
 const DETAIL = {
-  device: { table: 'asset_device', cols: ['kind', 'brand', 'model', 'serial', 'bought', 'supplier', 'warranty_until', 'ip', 'mac', 'config'] },
-  other: { table: 'asset_other', cols: ['kind', 'price', 'in_use_from', 'location'] }
+  device: { table: 'asset_device', cols: ['kind', 'brand', 'model', 'serial', 'bought', 'supplier', 'warranty_until', 'ip', 'mac', 'config', 'price', 'in_use_from', 'dep_years', 'salvage'] },
+  other: { table: 'asset_other', cols: ['kind', 'price', 'in_use_from', 'location', 'dep_years', 'salvage'] }
 };
 const START = { device: 'TRONG KHO', other: 'TRONG KHO' };
 const DISPOSED = 'ĐÃ THANH LÝ';
@@ -103,7 +103,7 @@ const FLOW = {
   },
   other: { issue: ['ĐANG SỬ DỤNG', ['TRONG KHO', 'CẦN SỬA']], needfix: ['CẦN SỬA', ['ĐANG SỬ DỤNG', 'TRONG KHO']], stock: ['TRONG KHO', ['ĐANG SỬ DỤNG', 'CẦN SỬA']], dispose: [DISPOSED, '*'] }
 };
-const EVENT_LABEL = { create: 'Nhập', import: 'Chuyển dữ liệu cũ', update: 'Sửa', issue: 'Cấp phát', recall: 'Thu hồi', repair: 'Gửi sửa / bảo hành', broken: 'Báo hỏng', stock: 'Nhập lại kho', needfix: 'Cần sửa', dispose: 'Thanh lý', minutes: 'Xuất biên bản', note: 'Ghi chú' };
+const EVENT_LABEL = { create: 'Nhập', import: 'Chuyển dữ liệu cũ', update: 'Sửa', issue: 'Cấp phát', recall: 'Thu hồi', repair: 'Gửi sửa / bảo hành', broken: 'Báo hỏng', stock: 'Nhập lại kho', needfix: 'Cần sửa', dispose: 'Thanh lý', minutes: 'Xuất biên bản', note: 'Ghi chú', inventory: 'Kiểm kê' };
 const deptName = id => id ? (adb.prepare('SELECT name FROM departments WHERE id = ?').get(id) || {}).name || '' : '';
 const userName = id => id ? (r => r ? r.full_name || r.username : '')(adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(id)) : '';
 const holderText = (dept, user) => [deptName(dept), userName(user)].filter(Boolean).join(' · ');
@@ -124,7 +124,8 @@ const intOrNull = v => v === '' || v == null ? null : Number.isInteger(+v) && +v
 function cleanDetail(g, d) {
   const out = {};
   for (const k of DETAIL[g].cols) if (k in d) {
-    if (k === 'price') { const v = d[k] === '' || d[k] == null ? null : Math.round(+d[k]); if (v != null && !(v >= 0 && v < 1e13)) throw err('Nguyên giá không hợp lệ.'); out[k] = v; }
+    if (k === 'price' || k === 'salvage') { const v = d[k] === '' || d[k] == null ? null : Math.round(+d[k]); if (v != null && !(v >= 0 && v < 1e13)) throw err(k === 'price' ? 'Nguyên giá không hợp lệ.' : 'Giá trị thu hồi không hợp lệ.'); out[k] = v; }
+    else if (k === 'dep_years') { const v = d[k] === '' || d[k] == null ? null : +d[k]; if (v != null && !(Number.isInteger(v) && v >= 0 && v <= 100)) throw err('Số năm khấu hao phải là số nguyên từ 0 đến 100.'); out[k] = v; }
     else if (['bought', 'warranty_until', 'in_use_from'].includes(k)) { const v = txt(d[k], 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw err('Ngày phải có dạng yyyy-mm-dd.'); out[k] = v; }
     else out[k] = txt(d[k], k === 'config' ? 2000 : 200);
   }
@@ -179,12 +180,13 @@ function createBatch(u, a, g, d, o = {}) {
 // ===== Excel: cột mẫu [khóa, tiêu đề, độ rộng] =====
 const XL = {
   device: [['name', 'Tên *', 30], ['quantity', 'Số lượng', 10], ['kind', 'Loại', 16], ['brand', 'Hãng', 14], ['model', 'Model', 18], ['serial', 'Số serial', 18], ['bought', 'Ngày mua', 14], ['supplier', 'Nhà cung cấp', 22],
-    ['warranty_until', 'Bảo hành đến', 14], ['ip', 'Địa chỉ IP', 16], ['mac', 'Địa chỉ MAC', 18], ['config', 'Cấu hình', 30], ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]],
-  other: [['name', 'Tên *', 30], ['quantity', 'Số lượng', 10], ['kind', 'Loại', 16], ['price', 'Nguyên giá (đồng)', 18], ['in_use_from', 'Đưa vào sử dụng từ', 18], ['location', 'Vị trí / Phòng', 22], ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]]
+    ['warranty_until', 'Bảo hành đến', 14], ['ip', 'Địa chỉ IP', 16], ['mac', 'Địa chỉ MAC', 18], ['config', 'Cấu hình', 30], ['price', 'Nguyên giá (đồng)', 18], ['in_use_from', 'Đưa vào sử dụng từ', 18], ['dep_years', 'Số năm khấu hao', 14], ['salvage', 'Giá trị thu hồi (đồng)', 18],
+    ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]],
+  other: [['name', 'Tên *', 30], ['quantity', 'Số lượng', 10], ['kind', 'Loại', 16], ['price', 'Nguyên giá (đồng)', 18], ['in_use_from', 'Đưa vào sử dụng từ', 18], ['location', 'Vị trí / Phòng', 22], ['dep_years', 'Số năm khấu hao', 14], ['salvage', 'Giá trị thu hồi (đồng)', 18], ['note', 'Ghi chú', 24], ['dept', 'Phòng / đơn vị giữ', 28]]
 };
 const XL_SAMPLE = {
-  device: ['Laptop Dell Latitude 5440', 1, 'Laptop', 'Dell', 'Latitude 5440', 'ABC1234', '15/03/2026', 'Công ty ABC', '15/03/2029', '', '', 'Core i5, 16GB, 512GB SSD', '', ''],
-  other: ['Ghế xoay văn phòng', 20, 'Ghế', 1200000, '01/04/2026', 'Phòng 204', '', '']
+  device: ['Laptop Dell Latitude 5440', 1, 'Laptop', 'Dell', 'Latitude 5440', 'ABC1234', '15/03/2026', 'Công ty ABC', '15/03/2029', '', '', 'Core i5, 16GB, 512GB SSD', 18500000, '01/04/2026', 5, 0, '', ''],
+  other: ['Ghế xoay văn phòng', 20, 'Ghế', 1200000, '01/04/2026', 'Phòng 204', 5, 0, '', '']
 };
 const sendXlsx = (res, name, buf) => { res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` }); res.end(buf); };
 const plainTxt = s => nkey(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[*()]/g, '').trim();
@@ -214,7 +216,9 @@ function parseImport(g, buf, a, u) {
     let bad = '';
     for (const k of ['bought', 'warranty_until', 'in_use_from']) if (k in d) { const v = xlDate(d[k]); if (v === null) bad = `Ngày "${d[k]}" sai (dùng dd/mm/yyyy)`; else d[k] = v; }
     if (bad) { skip(bad); continue; }
-    if ('price' in d) { const v = d.price.replace(/[.\s₫đ]/g, '').replace(',', '.'); if (v && !(Number(v) >= 0)) { skip(`Nguyên giá "${d.price}" không phải số`); continue; } d.price = v ? Math.round(Number(v)) : ''; }
+    for (const k of ['price', 'salvage']) if (k in d && !bad) { const v = d[k].replace(/[.\s₫đ]/g, '').replace(',', '.'); if (v && !(Number(v) >= 0)) bad = `${k === 'price' ? 'Nguyên giá' : 'Giá trị thu hồi'} "${d[k]}" không phải số`; else d[k] = v ? Math.round(Number(v)) : ''; }
+    if ('dep_years' in d && !bad && d.dep_years !== '') { if (!(Number.isInteger(Number(d.dep_years)) && Number(d.dep_years) >= 0 && Number(d.dep_years) <= 100)) bad = `Số năm khấu hao "${d.dep_years}" phải là số nguyên từ 0 đến 100`; else d.dep_years = Number(d.dep_years); }
+    if (bad) { skip(bad); continue; }
     let dept = null; if (d.dept) { const f = depts.filter(x => nkey(x.name) === nkey(d.dept)); if (f.length !== 1) { skip(f.length ? `Có ${f.length} phòng trùng tên "${d.dept}"` : `Không có phòng / đơn vị "${d.dept}" trong phạm vi của bạn`); continue; } dept = f[0].id; }
     else if (a.scope[g]) { skip('Quản trị viên phòng phải ghi phòng / đơn vị giữ trong phạm vi của mình'); continue; }
     qtySum += q; if (qtySum > 2000) { skip('Vượt 2000 tài sản mỗi lần nhập — tách file'); continue; }
@@ -248,10 +252,52 @@ function startAlerts(log = console.log) {
         for (const id of to) { chat.notify(id, text, 'text', 0); sent++; }
       }
       if (sent) log(`Bảo hành thiết bị: đã nhắc ${sent} người`);
+      if (now.getDay() === 1) { const n = stockReminders(now); if (n) log(`Kiểm kê tài sản: đã nhắc ${n} người`); }   // sáng thứ Hai
     } catch (e) { log('Lỗi nhắc bảo hành:', e.message); }
   };
   tick(); setInterval(tick, 60000);
 }
+
+// ===== Khấu hao (Lần 248): đường thẳng theo THÁNG, chỉ nhóm thiết bị / tài sản khác =====
+// Quy ước: tháng đưa vào sử dụng chưa tính; từ tháng liền sau, mỗi tháng trừ (nguyên giá − giá trị thu hồi) / (số năm × 12); dừng khi hết số tháng hoặc khi thanh lý.
+// Ngày bắt đầu = "Đưa vào sử dụng từ" (thiết bị chưa có thì lấy "Ngày mua"). Thiếu nguyên giá / số năm / ngày bắt đầu → "chưa đủ thông tin", không tính.
+const ymOf = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? +m[1] * 12 + (+m[2] - 1) : null; };
+function deprOf(r, asOf) {
+  const price = r.price == null || r.price === '' ? null : +r.price, years = r.dep_years == null || r.dep_years === '' ? null : +r.dep_years, miss = [];
+  if (!(price > 0)) miss.push('nguyên giá'); if (!(years > 0)) miss.push('số năm khấu hao'); if (ymOf(r.start) == null) miss.push('ngày đưa vào sử dụng');
+  if (miss.length) return { ok: false, reason: 'Thiếu ' + miss.join(', ') };
+  const salvage = Math.min(Math.max(0, +r.salvage || 0), price), total = years * 12, base = price - salvage, cap = r.endIso && r.endIso < asOf ? r.endIso : asOf;
+  const months = Math.max(0, Math.min(total, ymOf(cap) - ymOf(r.start))), acc = months >= total ? base : Math.round(base / total * months);
+  return { ok: true, price, salvage, years, months, totalMonths: total, monthly: Math.round(base / total), accumulated: acc, remaining: price - acc, pct: base ? Math.round(acc / base * 100) : 100, start: r.start };
+}
+/** Ngày thanh lý (yyyy-mm-dd) của tài sản đã thanh lý; '' nếu chưa */
+const endOf = (id, status) => { if (status !== DISPOSED) return ''; const e = db.prepare("SELECT MAX(at) AS at FROM asset_events WHERE asset_id = ? AND kind = 'dispose'").get(id); return e && e.at ? today(new Date(e.at)) : ''; };
+function deprRows(u, a, g, asOf, withDisposed) {
+  const out = [];
+  for (const k of ['device', 'other']) {
+    if (!a[k] || (g && g !== k)) continue; const t = DETAIL[k];
+    const rows = db.prepare(`SELECT a.id, a.code, a.name, a.status, d.kind, d.price, d.dep_years, d.salvage, ${k === 'device' ? "COALESCE(NULLIF(d.in_use_from, ''), d.bought)" : 'd.in_use_from'} AS start,
+      (SELECT MAX(e.at) FROM asset_events e WHERE e.asset_id = a.id AND e.kind = 'dispose') AS disposed_at FROM assets a LEFT JOIN ${t.table} d ON d.asset_id = a.id
+      WHERE a.group_key = '${k}'${org.only(u, 'a.org_id')}${scopeSql(a, k)}${withDisposed ? '' : ` AND a.status <> '${DISPOSED}'`} ORDER BY a.id LIMIT 20000`).all();
+    for (const r of rows) {
+      const disposed = r.status === DISPOSED, dp = deprOf({ ...r, endIso: disposed && r.disposed_at ? today(new Date(r.disposed_at)) : '' }, asOf);
+      out.push({ id: r.id, code: r.code, name: r.name, group: k, kind: r.kind || '', status: r.status, disposed, ...dp });
+    }
+  }
+  return out;
+}
+const deprTotals = rows => rows.reduce((s, r) => { if (!r.ok) { s.missing++; return s; } if (r.disposed) return s; s.count++; s.price += r.price; s.accumulated += r.accumulated; s.remaining += r.remaining; return s; }, { count: 0, missing: 0, price: 0, accumulated: 0, remaining: 0 });
+const validIso = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !Number.isNaN(Date.parse(s));
+
+// ===== Kiểm kê định kỳ (Lần 248) =====
+const RESULTS = { found: 'Có mặt', missing: 'Không thấy', damaged: 'Hỏng / cần xử lý', moved: 'Sai vị trí / người giữ' };
+const RESULTS_ALL = { ...RESULTS, surplus: 'Thừa (ngoài danh sách)' };   // 'surplus' chỉ do quét mã ngoài danh sách tạo ra, không chọn tay
+const CYCLE_MONTHS = 12;   // quá bấy nhiêu tháng chưa được kiểm kê thì coi là đến hạn
+const stSees = (u, a, st) => !!st && st.group_key !== 'cks' && org.ok(u, st) && !!a[st.group_key] && (!a.scope[st.group_key] || st.created_by === u.id);   // quản trị viên phòng chỉ thấy đợt do mình tạo (danh sách chụp theo phạm vi của họ)
+const stCounts = id => { const c = db.prepare("SELECT SUM(result <> 'surplus') AS total, SUM(result NOT IN ('', 'surplus')) AS checked, SUM(result = 'surplus') AS surplus, SUM(result = 'found') AS found, SUM(result = 'missing') AS missing, SUM(result = 'damaged') AS damaged, SUM(result = 'moved') AS moved FROM asset_stocktake_items WHERE stocktake_id = ?").get(id); return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v || 0])); };
+const stRow = st => ({ id: st.id, name: st.name, group: st.group_key, groupLabel: LABEL[st.group_key], status: st.status, dept: deptName(st.dept_id), note: st.note, created_at: st.created_at, createdBy: userName(st.created_by), closed_at: st.closed_at, closedBy: userName(st.closed_by) });
+const overdueSql = `COALESCE((SELECT MAX(i.checked_at) FROM asset_stocktake_items i WHERE i.asset_id = a.id AND i.result <> ''), CAST(strftime('%s', a.created_at) AS INTEGER) * 1000) < ?`;
+const cutoff = (now = new Date()) => { const d = new Date(now); d.setMonth(d.getMonth() - CYCLE_MONTHS); return d.getTime(); };
 
 // ===== API =====
 async function handle(req, res, p, u, { readBody, readRaw, send }) {
@@ -272,7 +318,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     for (const g of GROUPS) if (a[g]) groups[g] = db.prepare(`SELECT status, COUNT(*) AS n FROM assets a WHERE a.group_key = ?${org.only(u, 'a.org_id')}${scopeSql(a, g)} GROUP BY status`).all(g);
     const vis = GROUPS.filter(g => a[g]).map(g => `(a.group_key = '${g}'${scopeSql(a, g)})`).join(' OR ');
     const recent = db.prepare(`SELECT e.id, e.at, e.kind, e.from_text, e.to_text, e.by_user, e.note, a.id AS asset_id, a.name, a.code, a.group_key FROM asset_events e JOIN assets a ON a.id = e.asset_id
-      WHERE e.kind <> 'import' AND (${vis})${org.only(u, 'a.org_id')} ORDER BY e.at DESC, e.id DESC LIMIT 20`).all()
+      WHERE e.kind NOT IN ('import', 'inventory') AND (${vis})${org.only(u, 'a.org_id')} ORDER BY e.at DESC, e.id DESC LIMIT 20`).all()
       .map(e => ({ ...e, note: e.group_key === 'cks' ? e.note.replace(/Mật khẩu: [^;]*/g, 'Mật khẩu: đổi') : e.note, kindLabel: EVENT_LABEL[e.kind] || e.kind, byName: e.by_user ? userName(e.by_user) : 'Hệ thống' }));
     const wsql = org.only(u, 'a.org_id') + scopeSql(a, 'device');
     const warranty = a.device ? warrantyRows(wsql).filter(r => r.days <= WARN_DAYS).slice(0, 12) : [];
@@ -400,6 +446,133 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     return no(404, 'Không có API này');
   }
 
+  // ---- Khấu hao (đọc): bảng + tổng; xuất Excel
+  if ((p === '/api/assets/depreciation' || p === '/api/assets/depreciation-export') && m === 'GET') {
+    if (!a.device && !a.other) return no(403, 'Chỉ nhóm Thiết bị điện tử và Tài sản khác có khấu hao.');
+    const g = q.get('group') || '', asOf = q.get('as_of') || today();
+    if (g && !(g === 'device' || g === 'other')) return no(400, 'Nhóm tài sản không hợp lệ.');
+    if (!validIso(asOf)) return no(400, 'Ngày tính khấu hao phải có dạng yyyy-mm-dd.');
+    const rows = deprRows(u, a, g, asOf, q.get('disposed') === '1');
+    if (p.endsWith('-export')) {
+      const head = ['Mã tài sản', 'Tên', 'Nhóm', 'Loại', 'Trạng thái', 'Ngày bắt đầu', 'Nguyên giá', 'Giá trị thu hồi', 'Số năm KH', 'Khấu hao / tháng', 'Số tháng đã KH', 'Hao mòn lũy kế', 'Giá trị còn lại', 'Ghi chú'];
+      sendXlsx(res, `Khau-hao-${asOf}.xlsx`, writeXlsx({ name: 'Khấu hao', head, widths: [20, 30, 18, 16, 18, 14, 16, 16, 10, 16, 12, 16, 16, 28],
+        rows: rows.map(r => [r.code, r.name, LABEL[r.group], r.kind, r.status, r.ok ? vnDate(r.start) : '', r.ok ? r.price : '', r.ok ? r.salvage : '', r.ok ? r.years : '', r.ok ? r.monthly : '', r.ok ? r.months : '', r.ok ? r.accumulated : '', r.ok ? r.remaining : '', r.ok ? (r.disposed ? 'Đã thanh lý' : '') : r.reason]) }));
+      auth.audit(u, 'asset_export', `Khấu hao ${asOf}: ${rows.length} dòng`, req); return true;
+    }
+    send(res, 200, { asOf, rows, totals: deprTotals(rows) }); return true;
+  }
+
+  // ---- Tìm tài sản theo mã (mở từ mã QR trên nhãn)
+  if (p === '/api/assets/by-code' && m === 'GET') {
+    const code = txt(q.get('code'), 80).toLowerCase(); if (!code) return no(400, 'Thiếu mã tài sản.');
+    const row = db.prepare("SELECT id, group_key, org_id, dept_id FROM assets WHERE lower(code) = ? AND group_key <> 'cks'" + org.only(u, 'org_id')).all(code).find(r => sees(u, a, r));
+    if (!row) return no(404, 'Không tìm thấy tài sản có mã này (hoặc bạn không có quyền xem).');
+    send(res, 200, { id: row.id, group: row.group_key }); return true;
+  }
+
+  // ---- Kiểm kê định kỳ
+  if (p.startsWith('/api/assets/stocktakes')) {
+    const gs = ['device', 'other'].filter(k => a[k]); if (!gs.length) return no(403, 'Kiểm kê chỉ có ở nhóm Thiết bị điện tử và Tài sản khác.');
+    if (p === '/api/assets/stocktakes' && m === 'GET') {
+      const vis = gs.map(k => `(s.group_key = '${k}'${a.scope[k] ? ` AND s.created_by = ${+u.id}` : ''})`).join(' OR ');
+      const list = db.prepare(`SELECT s.* FROM asset_stocktakes s WHERE (${vis})${org.only(u, 's.org_id')} ORDER BY s.created_at DESC LIMIT 200`).all().map(s => ({ ...stRow(s), counts: stCounts(s.id) }));
+      const cyc = {}, cut = cutoff();
+      for (const k of gs) {
+        const w = `a.group_key = '${k}' AND a.status <> '${DISPOSED}'${org.only(u, 'a.org_id')}${scopeSql(a, k)}`;
+        cyc[k] = { total: db.prepare(`SELECT COUNT(*) AS c FROM assets a WHERE ${w}`).get().c, overdue: db.prepare(`SELECT COUNT(*) AS c FROM assets a WHERE ${w} AND ${overdueSql}`).get(cut).c,
+          last: (list.filter(s => s.group === k && s.closed_at).sort((x, y) => y.closed_at - x.closed_at)[0] || {}).closed_at || null };
+      }
+      send(res, 200, { items: list, cycle: { months: CYCLE_MONTHS, groups: cyc }, results: RESULTS }); return true;
+    }
+    if (p === '/api/assets/stocktakes' && m === 'POST') {
+      const d = await readBody(req), g = String(d.group || ''); if (!gs.includes(g)) return no(400, 'Hãy chọn nhóm Thiết bị điện tử hoặc Tài sản khác.');
+      const oid = org.mine(u), dept = intOrNull(d.dept_id); if (Number.isNaN(dept)) return no(400, 'Phòng / đơn vị không hợp lệ.');
+      let deptIds = null;
+      if (dept != null) { const dd = adb.prepare('SELECT id, org_id, level FROM departments WHERE id = ?').get(dept); if (!dd || dd.level < 3 || dd.org_id !== oid) return no(400, 'Phòng / đơn vị không thuộc sở này.'); if (a.scope[g] && !a.scope[g].includes(dept)) return no(403, 'Phòng / đơn vị nằm ngoài phạm vi quản trị của bạn.'); deptIds = auth.deptSubtree(dept); }
+      const name = txt(d.name, 200) || `Kiểm kê ${LABEL[g].toLowerCase()} ${pad(new Date().getMonth() + 1)}/${new Date().getFullYear()}`;
+      let where = `a.group_key = ? AND a.status <> ?${org.only(u, 'a.org_id')}${scopeSql(a, g)}`; const args = [g, DISPOSED];
+      if (deptIds) where += ` AND a.dept_id IN (${deptIds.map(Number).join(',')})`;
+      if (d.overdue) { where += ` AND ${overdueSql}`; args.push(cutoff()); }
+      const items = db.prepare(`SELECT a.id, a.code, a.name, a.status, a.dept_id, a.holder_id FROM assets a WHERE ${where} ORDER BY a.code, a.id LIMIT 5001`).all(...args);
+      if (!items.length) return no(400, 'Không có tài sản nào để kiểm kê theo lựa chọn này.');
+      if (items.length > 5000) return no(400, 'Hơn 5000 tài sản trong một đợt — hãy chọn từng phòng / đơn vị.');
+      let sid; tx(() => {
+        sid = Number(db.prepare('INSERT INTO asset_stocktakes (org_id, group_key, name, dept_id, note, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(oid, g, name, dept, txt(d.note, 500), Date.now(), u.id).lastInsertRowid);
+        const ins = db.prepare('INSERT INTO asset_stocktake_items (stocktake_id, asset_id, code, name, status_then, holder_then) VALUES (?, ?, ?, ?, ?, ?)');
+        for (const x of items) ins.run(sid, x.id, x.code, x.name, x.status, holderText(x.dept_id, x.holder_id));
+      });
+      auth.audit(u, 'stocktake_create', `${LABEL[g]}: "${name}" (${items.length} tài sản)`, req);
+      send(res, 201, { id: sid, total: items.length }); return true;
+    }
+    const sm = p.match(/^\/api\/assets\/stocktakes\/(\d+)(?:\/(export|scan|close)|\/items\/(\d+))?$/);
+    if (sm) {
+      const sid = +sm[1], st = db.prepare('SELECT * FROM asset_stocktakes WHERE id = ?').get(sid);
+      if (!stSees(u, a, st)) return no(404, 'Không tìm thấy đợt kiểm kê.');
+      const open = st.status === 'open', sub = sm[2], iid = sm[3] && +sm[3];
+      const itemOut = i => ({ id: i.id, asset_id: i.asset_id, code: i.code, name: i.name, status_then: i.status_then, holder_then: i.holder_then, result: i.result, resultLabel: RESULTS_ALL[i.result] || '', note: i.note, checkedBy: i.checked_by ? userName(i.checked_by) : '', checked_at: i.checked_at });
+      const mark = (item, result, note) => {   // ghi kết quả một dòng + lịch sử tài sản
+        const now = Date.now();
+        tx(() => {
+          db.prepare('UPDATE asset_stocktake_items SET result = ?, note = ?, checked_by = ?, checked_at = ? WHERE id = ?').run(result, note, result ? u.id : null, result ? now : null, item.id);
+          if (result) db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, by_user, note) VALUES (?, ?, ?, 'inventory', ?, ?, ?)").run(item.asset_id, st.org_id, now, RESULTS_ALL[result], u.id, txt(`Đợt "${st.name}"${note ? ': ' + note : ''}`, 500));
+        });
+        return db.prepare('SELECT * FROM asset_stocktake_items WHERE id = ?').get(item.id);
+      };
+      if (!sub && !iid && m === 'GET') {
+        const size = Math.min(200, Math.max(10, +q.get('size') || 50)), rs = q.get('result') || '', s = txt(q.get('q'), 100).toLowerCase(), args = [sid]; let w = 'stocktake_id = ?';
+        if (rs === 'pending') w += " AND result = ''"; else if (RESULTS_ALL[rs]) { w += ' AND result = ?'; args.push(rs); }
+        if (s) { w += ' AND (lower(code) LIKE ? OR lower(name) LIKE ?)'; args.push(`%${s}%`, `%${s}%`); }
+        const total = db.prepare(`SELECT COUNT(*) AS c FROM asset_stocktake_items WHERE ${w}`).get(...args).c, pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, +q.get('page') || 1));
+        const items = db.prepare(`SELECT * FROM asset_stocktake_items WHERE ${w} ORDER BY (result <> ''), (result = 'surplus'), code, id LIMIT ? OFFSET ?`).all(...args, size, (page - 1) * size).map(itemOut);
+        send(res, 200, { stocktake: stRow(st), counts: stCounts(sid), items, total, page, pages, results: RESULTS }); return true;
+      }
+      if (sub === 'export' && m === 'GET') {
+        const rows = db.prepare('SELECT * FROM asset_stocktake_items WHERE stocktake_id = ? ORDER BY code, id').all(sid).map(itemOut), head = ['Mã tài sản', 'Tên', 'Trạng thái lúc kiểm kê', 'Người giữ lúc kiểm kê', 'Kết quả', 'Ghi chú', 'Người kiểm', 'Thời điểm'];
+        sendXlsx(res, `Kiem-ke-${st.id}-${today()}.xlsx`, writeXlsx({ name: 'Kiểm kê', head, widths: [22, 32, 20, 28, 20, 28, 20, 18], rows: rows.map(r => [r.code, r.name, r.status_then, r.holder_then, r.resultLabel || 'Chưa kiểm', r.note, r.checkedBy, r.checked_at ? new Date(r.checked_at).toLocaleString('vi-VN') : '']) }));
+        auth.audit(u, 'asset_export', `Kiểm kê "${st.name}": ${rows.length} dòng`, req); return true;
+      }
+      if (iid && m === 'PUT') {
+        if (!open) return no(400, 'Đợt kiểm kê đã đóng, không sửa kết quả được.');
+        const d = await readBody(req), result = String(d.result ?? ''); if (result && !RESULTS[result]) return no(400, 'Kết quả không hợp lệ.');
+        const item = db.prepare('SELECT * FROM asset_stocktake_items WHERE id = ? AND stocktake_id = ?').get(iid, sid); if (!item) return no(404, 'Không tìm thấy dòng kiểm kê.');
+        if (item.result === 'surplus') return no(400, 'Dòng "Thừa" không đổi kết quả được — bấm Bỏ dòng nếu ghi nhầm.');
+        const out = mark(item, result, txt(d.note, 500)); send(res, 200, { item: itemOut(out), counts: stCounts(sid) }); return true;
+      }
+      if (iid && m === 'DELETE') {   // bỏ dòng "Thừa" ghi nhầm (dòng trong danh sách chụp sẵn thì không xóa)
+        if (!open) return no(400, 'Đợt kiểm kê đã đóng.');
+        const item = db.prepare('SELECT * FROM asset_stocktake_items WHERE id = ? AND stocktake_id = ?').get(iid, sid); if (!item) return no(404, 'Không tìm thấy dòng kiểm kê.');
+        if (item.result !== 'surplus') return no(400, 'Chỉ bỏ được dòng "Thừa" do quét mã thêm vào.');
+        db.prepare('DELETE FROM asset_stocktake_items WHERE id = ?').run(item.id); send(res, 200, { deleted: item.id, counts: stCounts(sid) }); return true;
+      }
+      if (sub === 'scan' && m === 'POST') {
+        if (!open) return no(400, 'Đợt kiểm kê đã đóng.');
+        const d = await readBody(req), code = txt(d.code, 120).toLowerCase(), item = code && db.prepare('SELECT * FROM asset_stocktake_items WHERE stocktake_id = ? AND lower(code) = ?').get(sid, code);
+        if (!item) {   // ngoài danh sách chụp: nếu là tài sản của sở (cùng nhóm, bạn được xem) thì hỏi có ghi "Thừa" không; chưa có trong hệ thống thì báo
+          const row = code && db.prepare(`SELECT id, code, name, status, dept_id, holder_id, org_id, group_key FROM assets WHERE lower(code) = ? AND group_key = ?${org.only(u, 'org_id')}`).all(code, st.group_key).find(r => r.org_id === st.org_id && sees(u, a, r));
+          if (!row) return no(404, `Mã "${code}" không có trong hệ thống (hoặc không thuộc nhóm ${LABEL[st.group_key].toLowerCase()} bạn được xem).`);
+          if (!d.surplus) { send(res, 200, { notIn: true, asset: { id: row.id, code: row.code, name: row.name } }); return true; }
+          const id = Number(db.prepare('INSERT INTO asset_stocktake_items (stocktake_id, asset_id, code, name, status_then, holder_then) VALUES (?, ?, ?, ?, ?, ?)').run(sid, row.id, row.code, row.name, row.status, holderText(row.dept_id, row.holder_id)).lastInsertRowid);
+          const out = mark(db.prepare('SELECT * FROM asset_stocktake_items WHERE id = ?').get(id), 'surplus', 'Quét mã ngoài danh sách kiểm kê');
+          send(res, 200, { item: itemOut(out), counts: stCounts(sid), surplus: true }); return true;
+        }
+        const was = item.result, out = was === 'found' || was === 'surplus' ? item : mark(item, 'found', '');
+        send(res, 200, { item: itemOut(out), counts: stCounts(sid), already: was === 'found' || was === 'surplus' }); return true;
+      }
+      if (sub === 'close' && m === 'POST') {
+        if (!open) return no(400, 'Đợt kiểm kê đã đóng.');
+        db.prepare("UPDATE asset_stocktakes SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ?").run(Date.now(), u.id, sid);
+        const c = stCounts(sid); auth.audit(u, 'stocktake_close', `"${st.name}": ${c.checked}/${c.total} đã kiểm, ${c.missing} không thấy, ${c.damaged} hỏng, ${c.moved} sai vị trí`, req);
+        send(res, 200, { stocktake: stRow(db.prepare('SELECT * FROM asset_stocktakes WHERE id = ?').get(sid)), counts: c }); return true;
+      }
+      if (!sub && !iid && m === 'DELETE') {
+        if (!open) return no(400, 'Đợt đã đóng là bản ghi lịch sử, không xóa.');
+        tx(() => { db.prepare('DELETE FROM asset_stocktake_items WHERE stocktake_id = ?').run(sid); db.prepare('DELETE FROM asset_stocktakes WHERE id = ?').run(sid); });
+        auth.audit(u, 'stocktake_delete', `"${st.name}"`, req); send(res, 200, { deleted: sid }); return true;
+      }
+    }
+    return no(404, 'Không có API này');
+  }
+
   // ---- Thiết bị / tài sản khác (chung)
   if (p === '/api/assets' && m === 'GET') {
     const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
@@ -451,7 +624,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     if (!row || !sees(u, a, row)) return no(404, 'Không tìm thấy tài sản');
     if (row.group_key === 'cks') return no(400, 'Chứng thư chữ ký số dùng mục riêng (/api/assets/cks).');
     const g = row.group_key, t = DETAIL[g];
-    if (!im[2] && m === 'GET') { send(res, 200, { asset: assetRow(row), detail: detailOf(row), events: eventsOf(id), actions: Object.entries(FLOW[g]).filter(([, [, from]]) => row.status !== DISPOSED && (from === '*' || from.includes(row.status))).map(([k]) => ({ kind: k, label: EVENT_LABEL[k] })) }); return true; }
+    if (!im[2] && m === 'GET') { const det0 = detailOf(row) || {}, sk0 = db.prepare("SELECT s.*, i.id AS item_id, i.result FROM asset_stocktake_items i JOIN asset_stocktakes s ON s.id = i.stocktake_id WHERE i.asset_id = ? AND s.status = 'open' ORDER BY s.created_at DESC LIMIT 1").get(id); send(res, 200, { asset: assetRow(row), detail: det0, stock: sk0 && stSees(u, a, sk0) ? { id: sk0.id, name: sk0.name, item_id: sk0.item_id, result: sk0.result } : null, depr: deprOf({ ...det0, start: det0.in_use_from || det0.bought || '', endIso: endOf(id, row.status) }, today()), events: eventsOf(id), actions: Object.entries(FLOW[g]).filter(([, [, from]]) => row.status !== DISPOSED && (from === '*' || from.includes(row.status))).map(([k]) => ({ kind: k, label: EVENT_LABEL[k] })) }); return true; }
     if (!im[2] && m === 'PATCH') {   // trường thông tin (không đổi mã, trạng thái, người giữ — những việc đó đi qua sự kiện)
       const d = await readBody(req);
       if (['code', 'status', 'dept_id', 'holder_id', 'group', 'group_key', 'org_id'].some(k => k in d)) return no(400, 'Mã tài sản không sửa được; trạng thái và người giữ đổi bằng thao tác (cấp phát, thu hồi…).');
@@ -468,7 +641,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     }
     if (!im[2] && m === 'DELETE') {   // chỉ khi chưa có thao tác nào ngoài "nhập" (nhập nhầm); còn lại phải thanh lý — mã đã cấp không tái sử dụng
       if (db.prepare("SELECT 1 FROM asset_events WHERE asset_id = ? AND kind NOT IN ('create', 'update')").get(id)) return no(400, 'Tài sản đã có lịch sử cấp phát / thu hồi: không xóa được, hãy dùng "Thanh lý".');
-      tx(() => { db.prepare('DELETE FROM asset_events WHERE asset_id = ?').run(id); db.prepare(`DELETE FROM ${t.table} WHERE asset_id = ?`).run(id); db.prepare('DELETE FROM assets WHERE id = ?').run(id); });
+      tx(() => { db.prepare('DELETE FROM asset_events WHERE asset_id = ?').run(id); db.prepare('DELETE FROM asset_stocktake_items WHERE asset_id = ?').run(id); db.prepare(`DELETE FROM ${t.table} WHERE asset_id = ?`).run(id); db.prepare('DELETE FROM assets WHERE id = ?').run(id); });
       auth.audit(u, 'asset_delete', `${LABEL[g]}: ${row.code} "${row.name}"`, req);
       send(res, 200, { deleted: id }); return true;
     }
@@ -496,4 +669,26 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
 
 /** Thiết bị hết bảo hành trong [from, to] mà người u quản lý (lịch hợp nhất) */
 const warrantyBetween = (u, from, to) => { if (!ON) return []; const a = access(u); if (!a.device) return []; return db.prepare(`SELECT a.id, a.code, a.name, d.warranty_until FROM assets a JOIN asset_device d ON d.asset_id = a.id WHERE a.group_key = 'device' AND a.status <> '${DISPOSED}' AND d.warranty_until BETWEEN ? AND ?${org.only(u, 'a.org_id')}${scopeSql(a, 'device')}`).all(from, to); };
-module.exports = { ON, startAlerts, warrantyBetween, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };
+/** Nhắc kiểm kê qua kênh Thông báo (reminders.sendDigest gọi vào sáng thứ Hai): mỗi người quản lý nhóm Thiết bị / Tài sản khác MỘT tin gộp — số tài sản quá 12 tháng chưa kiểm kê (trong phạm vi của họ)
+ *  và các đợt kiểm kê mở quá 30 ngày chưa đóng (do chính họ tạo, hoặc mọi đợt của sở với người không bị giới hạn phạm vi). Không có gì cần nhắc thì không gửi. Trả về số người nhận */
+function stockReminders(now = new Date()) {
+  const chat = require('./chat'), cut = cutoff(now), old = now.getTime() - 30 * 864e5; let sent = 0;
+  const users = adb.prepare("SELECT id, role, org_id, department_id, fin_only FROM users WHERE active = 1 AND fin_only = 0 AND role <> 'prov_lead'").all();
+  for (const r of users) {
+    const u = { id: r.id, role: r.role, org_id: r.org_id, orgId: r.org_id, department_id: r.department_id, departmentId: r.department_id, finOnly: false };
+    if (u.role === 'root') continue;   // root xem mọi sở: không gửi (tránh tin tổng hợp lẫn sở)
+    const a = access(u), gs = ['device', 'other'].filter(k => a[k]); if (!gs.length) continue;
+    const lines = [];
+    for (const g of gs) {
+      const n = db.prepare(`SELECT COUNT(*) AS c FROM assets a WHERE a.group_key = ? AND a.status <> ?${org.only(u, 'a.org_id')}${scopeSql(a, g)} AND ${overdueSql}`).get(g, DISPOSED, cut).c;
+      if (n) lines.push(`• ${LABEL[g]}: ${n} tài sản quá ${CYCLE_MONTHS} tháng chưa kiểm kê`);
+      const o = db.prepare(`SELECT COUNT(*) AS c FROM asset_stocktakes s WHERE s.group_key = ? AND s.status = 'open' AND s.created_at < ?${org.only(u, 's.org_id')}${a.scope[g] ? ` AND s.created_by = ${+u.id}` : ''}`).get(g, old).c;
+      if (o) lines.push(`• ${LABEL[g]}: ${o} đợt kiểm kê mở quá 30 ngày chưa đóng`);
+    }
+    if (!lines.length) continue;
+    chat.notify(u.id, ['Nhắc kiểm kê tài sản:', ...lines, 'Bấm để mở trang Kiểm kê.'].join('\n'), 'stock', 0); sent++;
+  }
+  return sent;
+}
+
+module.exports = { ON, startAlerts, stockReminders, warrantyBetween, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };

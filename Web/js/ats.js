@@ -11,7 +11,7 @@
     device: { label: 'Thiết bị điện tử', full: 'Thiết bị điện tử', icon: 'fa-laptop' },
     other: { label: 'Tài sản khác', full: 'Tài sản khác', icon: 'fa-chair' }
   };
-  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', import: 'Nhập từ Excel', units: 'Đơn vị quản lý CTS', access: 'Phân quyền nhóm' };
+  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Đơn vị quản lý CTS', access: 'Phân quyền nhóm' };
   const CKS_FORM = [['name', 'Tên chứng thư số *', 'text'], ['device', 'Mã thiết bị', 'text'], ['code', 'Mã CTS', 'text'], ['issuer', 'Đơn vị cấp', 'select'], ['doc', 'Số văn bản đề nghị', 'text'],
     ['received', 'Thời gian nhận', 'date'], ['handover', 'Thời gian bàn giao', 'date'], ['manager', 'Đơn vị quản lý CTS', 'manager'], ['type', 'Loại thiết bị', 'select'],
     ['state', 'Tình trạng', 'select'], ['hstate', 'Thay đổi về bàn giao', 'select'], ['password', 'Mật khẩu thiết bị', 'password'], ['note', 'Ghi chú', 'textarea']];
@@ -23,11 +23,11 @@
   function buildNav() {
     const gs = groups(), a = (v, icon, t, lock) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${icon}"></i> ${t}${lock ? ' <i class="fa-solid fa-lock lk" title="Nhóm nhạy cảm: chỉ người được phân"></i>' : ''}</a>`;
     $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Tài sản</div>' + gs.map(g => a(g, G[g].icon, G[g].label, G[g].sec)).join('')
-      + '<div class="as-sep">Quản lý</div>' + a('import', 'fa-file-import', 'Nhập Excel') + (A.groups.cks ? a('units', 'fa-building', 'Đơn vị quản lý CTS') : '') + (A.canAssign ? a('access', 'fa-user-shield', 'Phân quyền') : '');
+      + (A.groups.device || A.groups.other ? '<div class="as-sep">Nghiệp vụ</div>' + a('stock', 'fa-clipboard-check', 'Kiểm kê') + a('depr', 'fa-chart-line', 'Khấu hao') : '') + '<div class="as-sep">Quản lý</div>' + a('import', 'fa-file-import', 'Nhập Excel') + (A.groups.cks ? a('units', 'fa-building', 'Đơn vị quản lý CTS') : '') + (A.canAssign ? a('access', 'fa-user-shield', 'Phân quyền') : '');
     const more = [['overview', 'fa-table-cells-large', 'Tổng quan'], ...gs.slice(0, 3).map(g => [g, G[g].icon, G[g].label]), ['more', 'fa-ellipsis', 'Thêm']];
     $('fxBnav').innerHTML = more.map(([v, i, t]) => v === 'more' ? `<button type="button" data-more class="as-bn"><i class="fa-solid ${i}"></i>${t}</button>` : `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t.replace('Thiết bị điện tử', 'Thiết bị').replace('Tài sản khác', 'Khác')}</a>`).join('');
     $('fxBnav').querySelector('[data-more]').onclick = () => {
-      const b = openDlg('Thêm', `<div class="as-more">${[['import', 'fa-file-import', 'Nhập Excel'], A.groups.cks && ['units', 'fa-building', 'Đơn vị quản lý CTS'], A.canAssign && ['access', 'fa-user-shield', 'Phân quyền']].filter(Boolean)
+      const b = openDlg('Thêm', `<div class="as-more">${[(A.groups.device || A.groups.other) && ['stock', 'fa-clipboard-check', 'Kiểm kê'], (A.groups.device || A.groups.other) && ['depr', 'fa-chart-line', 'Khấu hao'], ['import', 'fa-file-import', 'Nhập Excel'], A.groups.cks && ['units', 'fa-building', 'Đơn vị quản lý CTS'], A.canAssign && ['access', 'fa-user-shield', 'Phân quyền']].filter(Boolean)
         .map(([v, i, t]) => `<a class="fx-btn big" href="#${v}" data-close><i class="fa-solid ${i}"></i> ${t}</a>`).join('')}${A.groups.cks ? '<a class="fx-btn big" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI</a>' : ''}<a class="fx-btn big" href="index.html"><i class="fa-solid fa-arrow-left"></i> Về Quản lý công việc</a></div>`);
       b.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', () => dlg.close()));
     };
@@ -72,6 +72,7 @@
         ${A.groups.cks ? '<p><i class="fa-solid fa-lock"></i> Mật khẩu chứng thư chỉ root và người nhập admin_key xem được; quản trị viên (trừ root) không xem, không xuất biên bản.</p>' : ''}
         ${A.groups.device || A.groups.other ? `<p><i class="fa-solid fa-hashtag"></i> Mã tài sản tự sinh: <span class="as-code">${esc(A.assetCode || 'mã sở') }-ngày tháng năm-số thứ tự</span>.</p>` : ''}
         ${A.canAssign ? '<p><i class="fa-solid fa-user-shield"></i> Vào <a href="#access">Phân quyền</a> để giao nhóm tài sản cho người trong sở.</p>' : ''}
+        ${A.groups.device || A.groups.other ? '<p><i class="fa-solid fa-clipboard-check"></i> Vào <a href="#stock">Kiểm kê</a> để lập đợt kiểm kê định kỳ (nên 12 tháng một lần), <a href="#depr">Khấu hao</a> để xem giá trị còn lại, và in nhãn QR dán lên tài sản ở danh sách Thiết bị / Tài sản khác.</p>' : ''}
         ${A.groups.device ? '<p><i class="fa-solid fa-calendar-check"></i> Thiết bị sắp hết bảo hành được nhắc qua Thông báo vào 07:30 khi còn 30, 14, 7, 3, 1 và 0 ngày.</p>' : ''}</div></section></div></div>`;
   }
 
@@ -324,7 +325,7 @@
   }
 
   // ============ Thiết bị điện tử / Tài sản khác ============
-  const L = { device: { q: '', status: '', warranty: '', page: 1, size: 20, data: null }, other: { q: '', status: '', page: 1, size: 20, data: null } };
+  const L = { device: { q: '', status: '', warranty: '', page: 1, size: 20, data: null, sel: new Map() }, other: { q: '', status: '', page: 1, size: 20, data: null, sel: new Map() } };
   const money = n => n == null || n === '' ? '' : num(n);
   async function vAsset(g) {
     if (!A.groups[g]) return empty('lock', `Bạn không quản lý nhóm ${G[g].label}`);
@@ -334,13 +335,14 @@
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="aQ" value="${esc(s.q)}" placeholder="${g === 'device' ? 'Tìm mã, tên, model, serial…' : 'Tìm mã, tên, vị trí…'}" aria-label="Tìm tài sản" autocomplete="off"></label>
       <select class="fx-sel" id="aSt" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option>${d.statuses.map(x => `<option${x === s.status ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
       ${g === 'device' ? `<select class="fx-sel" id="aWr" aria-label="Lọc bảo hành"><option value="">Bảo hành: tất cả</option><option value="soon"${s.warranty === 'soon' ? ' selected' : ''}>Sắp hết (≤ 60 ngày)</option><option value="expired"${s.warranty === 'expired' ? ' selected' : ''}>Đã hết</option></select>` : ''}
+      <button type="button" class="fx-btn" id="aLab" title="In nhãn có mã QR dán lên tài sản"><i class="fa-solid fa-qrcode"></i> In nhãn QR<span id="aLabN"></span></button>
       <button type="button" class="fx-btn" id="aXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button>
       <button type="button" class="fx-btn pri" id="aAdd"><i class="fa-solid fa-plus"></i> Thêm ${g === 'device' ? 'thiết bị' : 'tài sản'}</button></div>
-      <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr>${g === 'device' ? '<th>Mã tài sản</th><th>Tên / Model</th><th>Loại</th><th>Serial</th><th>Đang giữ</th><th>Trạng thái</th><th>Bảo hành</th>'
+      <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th class="as-c"><input type="checkbox" class="as-cb" id="aAll" aria-label="Chọn cả trang"></th>${g === 'device' ? '<th>Mã tài sản</th><th>Tên / Model</th><th>Loại</th><th>Serial</th><th>Đang giữ</th><th>Trạng thái</th><th>Bảo hành</th>'
         : '<th>Mã tài sản</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Đang giữ</th><th>Nguyên giá</th><th>Trạng thái</th>'}</tr></thead><tbody>
-      ${d.items.length ? d.items.map(x => g === 'device' ? `<tr class="row" data-id="${x.id}" tabindex="0"><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}${x.model ? ` <small class="mut">${esc(x.model)}</small>` : ''}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Serial" class="as-code">${esc(x.serial || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Trạng thái">${pill(x.status)}</td><td data-l="Bảo hành">${warrantyCell(x.warranty_until, x.status)}</td></tr>`
-        : `<tr class="row" data-id="${x.id}" tabindex="0"><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Vị trí">${esc(x.location || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Nguyên giá" class="as-r">${money(x.price)}</td><td data-l="Trạng thái">${pill(x.status)}</td></tr>`).join('')
-        : `<tr><td colspan="7">${empty(G[g].icon, `Chưa có ${g === 'device' ? 'thiết bị' : 'tài sản'} nào`, s.q || s.status ? 'Thử bỏ bộ lọc.' : 'Bấm "Thêm" để nhập; nhập nhiều cái cùng lúc bằng ô Số lượng.')}</td></tr>`}</tbody></table></div>
+      ${d.items.length ? d.items.map(x => g === 'device' ? `<tr class="row" data-id="${x.id}" tabindex="0"><td class="as-c" data-l=""><input type="checkbox" class="as-cb row-cb" data-sel="${x.id}" aria-label="Chọn ${esc(x.code)}"${s.sel.has(x.id) ? ' checked' : ''}></td><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}${x.model ? ` <small class="mut">${esc(x.model)}</small>` : ''}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Serial" class="as-code">${esc(x.serial || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Trạng thái">${pill(x.status)}</td><td data-l="Bảo hành">${warrantyCell(x.warranty_until, x.status)}</td></tr>`
+        : `<tr class="row" data-id="${x.id}" tabindex="0"><td class="as-c" data-l=""><input type="checkbox" class="as-cb row-cb" data-sel="${x.id}" aria-label="Chọn ${esc(x.code)}"${s.sel.has(x.id) ? ' checked' : ''}></td><td data-l="Mã" class="as-code">${esc(x.code)}</td><td data-l="Tên">${esc(x.name)}</td><td data-l="Loại">${esc(x.kind || '')}</td><td data-l="Vị trí">${esc(x.location || '')}</td><td data-l="Đang giữ">${esc(x.holder || 'Kho')}</td><td data-l="Nguyên giá" class="as-r">${money(x.price)}</td><td data-l="Trạng thái">${pill(x.status)}</td></tr>`).join('')
+        : `<tr><td colspan="8">${empty(G[g].icon, `Chưa có ${g === 'device' ? 'thiết bị' : 'tài sản'} nào`, s.q || s.status ? 'Thử bỏ bộ lọc.' : 'Bấm "Thêm" để nhập; nhập nhiều cái cùng lúc bằng ô Số lượng.')}</td></tr>`}</tbody></table></div>
       <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="aSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === s.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span>Tổng: ${d.total}</span><nav class="as-pager" id="aPager" aria-label="Phân trang"></nav></div>`;
   }
   function bindAsset(g) {
@@ -350,6 +352,10 @@
     $('aAdd').onclick = () => assetForm(g);
     if ($('aWr')) $('aWr').onchange = ev => { s.warranty = ev.target.value; s.page = 1; render(); };
     $('aXls').onclick = () => download(`/api/assets/export?${new URLSearchParams({ group: g, q: s.q, status: s.status })}`).catch(e => toast(e.message, 'err'));
+    const sel = s.sel, upd = () => { $('aLabN').textContent = sel.size ? ` (${sel.size})` : ''; const bx = [...view.querySelectorAll('.row-cb')]; $('aAll').checked = bx.length > 0 && bx.every(b => b.checked); }, bxs = () => [...view.querySelectorAll('.row-cb')];
+    view.querySelectorAll('td.as-c').forEach(td => { td.onclick = ev => ev.stopPropagation(); });
+    bxs().forEach(b => { b.onchange = () => { const x = s.data.items.find(i => i.id === +b.dataset.sel); if (b.checked) sel.set(x.id, { code: x.code, name: x.name }); else sel.delete(x.id); upd(); }; });
+    $('aAll').onchange = ev => { bxs().forEach(b => { if (b.checked !== ev.target.checked) { b.checked = ev.target.checked; b.onchange(); } }); }; $('aLab').onclick = () => printLabels(g); upd();
     const open = tr => assetDetail(g, +tr.dataset.id);
     view.querySelectorAll('tr.row').forEach(tr => { tr.onclick = () => open(tr); tr.onkeydown = ev => { if (ev.key === 'Enter') open(tr); }; });
   }
@@ -379,8 +385,10 @@
   }
   const FIELDS = {
     device: [['kind', 'Loại (Laptop, Máy in, Switch…)', 'text'], ['brand', 'Hãng', 'text'], ['model', 'Model', 'text'], ['serial', 'Số serial', 'text'], ['bought', 'Ngày mua', 'date'], ['supplier', 'Nhà cung cấp', 'text'],
-      ['warranty_until', 'Bảo hành đến', 'date'], ['ip', 'Địa chỉ IP', 'text'], ['mac', 'Địa chỉ MAC', 'text'], ['config', 'Cấu hình', 'textarea']],
-    other: [['kind', 'Loại (Ghế, Bàn, Tủ…)', 'text'], ['price', 'Nguyên giá (đồng)', 'num'], ['in_use_from', 'Đưa vào sử dụng từ', 'date'], ['location', 'Vị trí / Phòng', 'text']]
+      ['warranty_until', 'Bảo hành đến', 'date'], ['ip', 'Địa chỉ IP', 'text'], ['mac', 'Địa chỉ MAC', 'text'], ['config', 'Cấu hình', 'textarea'],
+      ['price', 'Nguyên giá (đồng)', 'num'], ['in_use_from', 'Đưa vào sử dụng từ', 'date'], ['dep_years', 'Số năm khấu hao (để trống = không khấu hao)', 'num'], ['salvage', 'Giá trị thu hồi ước tính (đồng)', 'num']],
+    other: [['kind', 'Loại (Ghế, Bàn, Tủ…)', 'text'], ['price', 'Nguyên giá (đồng)', 'num'], ['in_use_from', 'Đưa vào sử dụng từ', 'date'], ['location', 'Vị trí / Phòng', 'text'],
+      ['dep_years', 'Số năm khấu hao (để trống = không khấu hao)', 'num'], ['salvage', 'Giá trị thu hồi ước tính (đồng)', 'num']]
   };
   const fieldHtml = (g, v) => FIELDS[g].map(([k, l, t]) => t === 'date' ? dateField(k, v[k], l) : t === 'textarea' ? `<label class="as-f wide"><span class="fx-lbl">${l}</span><textarea class="fx-in as-ta" name="${k}" rows="2">${esc(v[k] || '')}</textarea></label>`
     : `<label class="as-f"><span class="fx-lbl">${l}</span><input class="fx-in" name="${k}" type="text"${t === 'num' ? ' inputmode="numeric"' : ''} value="${esc(v[k] ?? '')}" autocomplete="off"></label>`).join('');
@@ -398,7 +406,7 @@
       ev.preventDefault(); const f = ev.target, data = Object.fromEntries(new FormData(f)), go = f.querySelector('.pri');
       try {
         readDates(f, data); data.name = (data.name || '').trim(); if (!data.name) throw new Error('Tên không được để trống.');
-        if ('price' in data) data.price = String(data.price).replace(/[^\d]/g, '');
+        for (const k of ['price', 'salvage', 'dep_years']) if (k in data) data[k] = String(data[k]).replace(/[^\d]/g, '');
         go.disabled = true;
         if (cur) { await req('PATCH', `/api/assets/${cur.asset.id}`, data); dlg.close(); toast('Đã lưu'); render(); }
         else {
@@ -410,15 +418,22 @@
   }
   async function assetDetail(g, id, tab = 'info') {
     let d; try { d = await req('GET', '/api/assets/' + id); } catch (e) { return toast(e.message, 'err'); }
-    const a = d.asset, det = d.detail || {}, e = esc, rows = [['Mã tài sản', a.code], ['Trạng thái', null], ['Đang giữ', a.holder || 'Kho'], ...FIELDS[g].map(([k, l, t]) => [l.replace(/ \(.*\)/, ''), t === 'date' ? vn(det[k]) : k === 'price' ? money(det[k]) : det[k]]), ['Ghi chú', a.note]];
+    const a = d.asset, det = d.detail || {}, e = esc, rows = [['Mã tài sản', a.code], ['Trạng thái', null], ['Đang giữ', a.holder || 'Kho'], ...FIELDS[g].map(([k, l, t]) => [l.replace(/ \(.*\)/, ''), t === 'date' ? vn(det[k]) : k === 'price' || k === 'salvage' ? money(det[k]) : k === 'dep_years' ? (det[k] ? det[k] + ' năm' : '') : det[k]]), ['Ghi chú', a.note]];
     const info = `<dl class="as-dl">${rows.map(([k, v]) => k === 'Trạng thái' ? `<dt>${k}</dt><dd>${pill(a.status)}</dd>` : k === 'Mã tài sản' ? `<dt>${k}</dt><dd><span class="as-code">${e(v)}</span> <button type="button" class="as-ia" data-copy title="Chép mã" aria-label="Chép mã"><i class="fa-regular fa-copy"></i></button></dd>` : `<dt>${e(k)}</dt><dd>${v ? e(v) : '<span class="mut">—</span>'}</dd>`).join('')}</dl>`;
+    const dp = d.depr, deprHtml = dp ? (dp.ok ? `<h4 class="as-sh2">Khấu hao (đường thẳng, tính đến hôm nay)</h4><div class="as-depr"><div><small>Nguyên giá</small><b>${num(dp.price)}</b></div><div><small>Khấu hao / tháng</small><b>${num(dp.monthly)}</b></div><div><small>Đã khấu hao</small><b>${dp.months}/${dp.totalMonths} tháng</b></div><div><small>Hao mòn lũy kế</small><b>${num(dp.accumulated)}</b></div><div><small>Giá trị còn lại</small><b>${num(dp.remaining)}</b></div></div><div class="fx-bar"><i style="width:${dp.pct}%"></i></div>`
+      : `<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Chưa tính khấu hao: ${e(dp.reason)}. Bấm Sửa để bổ sung.</p>`) : '', sk = d.stock, stockBar = sk ? `<div class="as-skbar"><div><b><i class="fa-solid fa-clipboard-check"></i> Đang kiểm kê: ${e(sk.name)}</b><small>${sk.result ? 'Đã ghi: ' + RES[sk.result][0] : 'Chưa kiểm — chọn kết quả'}</small></div><div class="as-skbtns">${Object.entries(RES).map(([k, v]) => `<button type="button" class="fx-btn sm${sk.result === k ? ' pri' : ''}" data-sk="${k}"><i class="fa-solid ${v[2]}"></i> ${v[0]}</button>`).join('')}</div></div>` : '';
     const hist = `<div class="as-tl">${d.events.map(x => `<div><b>${e(x.kindLabel)}</b>${x.from_text || x.to_text ? `<br><small>${e(x.from_text || '')}${x.from_text && x.to_text ? ' → ' : ''}${e(x.to_text || '')}</small>` : ''}<br><small class="mut">${when(x.at)} · ${e(x.byName)}${x.note ? ' · ' + e(x.note) : ''}</small></div>`).join('') || '<p class="mut">Chưa có lịch sử.</p>'}</div>`;
     const b = openDlg(a.name, `<div class="as-tabs sm"><button type="button" data-t="info" class="${tab === 'info' ? 'on' : ''}">Thông tin</button><button type="button" data-t="hist" class="${tab === 'hist' ? 'on' : ''}">Lịch sử (${d.events.length})</button></div>
-      <div>${tab === 'info' ? info : hist}</div><div class="as-dacts">${d.actions.map(x => `<button type="button" class="fx-btn" data-ev="${x.kind}">${e(x.label)}</button>`).join('')}
+      ${stockBar}<div>${tab === 'info' ? info + deprHtml : hist}</div><div class="as-dacts"><button type="button" class="fx-btn" data-lab><i class="fa-solid fa-qrcode"></i> In nhãn</button>${d.actions.map(x => `<button type="button" class="fx-btn" data-ev="${x.kind}">${e(x.label)}</button>`).join('')}
       ${a.status !== 'ĐÃ THANH LÝ' ? '<button type="button" class="fx-btn" data-edit><i class="fa-solid fa-pen"></i> Sửa</button>' : ''}<button type="button" class="fx-btn danger" data-del><i class="fa-solid fa-trash"></i> Xóa</button></div>`, { wide: true });
     b.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => assetDetail(g, id, x.dataset.t); });
     const cp = b.querySelector('[data-copy]'); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(a.code).then(() => toast('Đã chép mã ' + a.code)); };
     b.querySelector('[data-edit]')?.addEventListener('click', () => assetForm(g, d));
+    b.querySelector('[data-lab]').onclick = () => labelDlg({ items: [{ code: a.code, name: a.name }], title: 'In nhãn: ' + a.code });
+    b.querySelectorAll('[data-sk]').forEach(x => { x.onclick = async () => {
+      let note = ''; if (x.dataset.sk !== 'found') { note = await ask(`Ghi chú cho kết quả "${RES[x.dataset.sk][0]}" (không bắt buộc)`, { prompt: true, placeholder: 'Ví dụ: để ở phòng 204', ok: 'Lưu' }); if (note === null) return; }
+      try { await req('PUT', `/api/assets/stocktakes/${d.stock.id}/items/${d.stock.item_id}`, { result: x.dataset.sk, note }); toast('Đã ghi kết quả kiểm kê'); assetDetail(g, id, tab); } catch (er) { toast(er.message, 'err'); }
+    }; });
     b.querySelector('[data-del]').onclick = async () => {
       if (!await ask(`Xóa "${a.name}" (${a.code})?\nChỉ xóa được khi chưa có thao tác cấp phát / thu hồi nào (nhập nhầm). Mã đã cấp không dùng lại.`, { danger: true, ok: 'Xóa' })) return;
       try { await req('DELETE', '/api/assets/' + id); dlg.close(); toast('Đã xóa'); render(); } catch (er) { toast(er.message, 'err'); }
@@ -552,18 +567,251 @@
       ${accRows(d)}</tbody></table></div>`;
   }
 
+  // ============ In nhãn / mã QR (Lần 248) ============
+  // Nhãn = mã QR + mã tài sản + tên. QR chứa địa chỉ taisan.html#asset/<mã>: quét bằng điện thoại → mở đúng tài sản (phải đăng nhập, quyền như thường; đang có đợt kiểm kê mở thì bấm kết quả ngay trong hộp chi tiết).
+  const LABELS = { a4_24: ['A4 · 24 nhãn/trang (63 × 35 mm)', 63, 35, 3], a4_40: ['A4 · 40 nhãn/trang (47 × 28 mm)', 47, 28, 4], roll: ['Tem cuộn 50 × 30 mm (mỗi nhãn một trang)', 50, 30, 1] };
+  const qrSvg = text => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 1, margin: 0, scalable: true }); };
+  const labelUrl = code => `${location.origin}/taisan.html#asset/${encodeURIComponent(code)}`;
+  const labelHtml = (it, p, withName) => `<div class="as-lab"><span class="as-lab-q">${qrSvg(labelUrl(it.code))}</span><div class="as-lab-t"><b>${esc(it.code)}</b>${withName ? `<span>${esc(it.name)}</span>` : ''}</div></div>`;
+  /** o: { items: [{ code, name }], all: { n, load: async () => items } | null, title } */
+  function labelDlg(o) {
+    const e = esc, preset = (() => { try { return localStorage.getItem('qlts-label') || 'a4_24'; } catch { return 'a4_24'; } })();
+    const b = openDlg(o.title || 'In nhãn tài sản', `<form class="as-fg" novalidate>
+      ${o.all ? `<div class="as-f wide"><span class="fx-lbl">In cho</span><div class="as-rad"><label><input type="radio" name="src" value="sel"${o.items.length ? ' checked' : ' disabled'}> Các dòng đã chọn (${o.items.length})</label><label><input type="radio" name="src" value="all"${o.items.length ? '' : ' checked'}> Tất cả đang lọc (${num(o.all.n)})</label></div></div>` : ''}
+      <label class="as-f wide"><span class="fx-lbl">Khổ giấy / tem</span><select class="fx-in" name="preset">${Object.entries(LABELS).map(([k, v]) => `<option value="${k}"${k === preset ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+      <label class="as-f wide as-inl"><input type="checkbox" class="as-cb" name="nm" checked> <span>In kèm tên tài sản</span></label>
+      <div class="as-f wide"><span class="fx-lbl">Xem trước</span><div class="as-lab-pv" id="labPv"></div></div>
+      <p class="as-hint wide"><i class="fa-solid fa-print"></i> Chọn "Lưu dạng PDF" hoặc máy in ở hộp thoại in. Nên đặt tỷ lệ in <b>100%</b> (không "Vừa trang") để nhãn đúng kích thước. <span id="labCount"></span></p>
+      <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Đóng</button><button class="fx-btn big pri" id="labGo"><i class="fa-solid fa-print"></i> In</button></div></form>`, { wide: true });
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    const f = b.querySelector('form'), pv = b.querySelector('#labPv'), cnt = b.querySelector('#labCount');
+    const cur = () => LABELS[f.preset.value], count = () => f.src && f.src.value === 'all' ? o.all.n : o.items.length;
+    const draw = () => {
+      const [, w, h] = cur(), it = (f.src && f.src.value === 'all' ? [{ code: 'mã-sẽ-hiện-ở-đây', name: 'Tên tài sản' }] : o.items).slice(0, 3);
+      pv.style.setProperty('--lw', w + 'mm'); pv.style.setProperty('--lh', h + 'mm'); pv.innerHTML = it.map(x => labelHtml(x, cur(), f.nm.checked)).join('');
+      const per = f.preset.value === 'a4_24' ? 24 : f.preset.value === 'a4_40' ? 40 : 1; cnt.textContent = `${num(count())} nhãn · khoảng ${Math.ceil(count() / per)} trang.`;
+    };
+    f.addEventListener('change', draw); draw();
+    f.onsubmit = async ev => {
+      ev.preventDefault(); const go = b.querySelector('#labGo'); go.disabled = true;
+      try {
+        const items = f.src && f.src.value === 'all' ? await o.all.load() : o.items; if (!items.length) throw new Error('Không có tài sản nào để in.');
+        try { localStorage.setItem('qlts-label', f.preset.value); } catch { /* bỏ qua */ }
+        const [, w, h, cols] = cur(), roll = f.preset.value === 'roll', host = $('asPrint'), css = document.createElement('style'), withName = f.nm.checked;
+        css.textContent = `@page { size: ${roll ? `${w}mm ${h}mm; margin: 0` : 'A4; margin: 8mm'}; }`;
+        host.style.setProperty('--lw', w + 'mm'); host.style.setProperty('--lh', h + 'mm'); host.style.setProperty('--lc', cols); host.className = roll ? 'roll' : '';
+        host.innerHTML = items.map(x => labelHtml(x, null, withName)).join(''); document.head.append(css); dlg.close(); document.body.classList.add('as-printing');
+        const done = () => { document.body.classList.remove('as-printing'); css.remove(); host.innerHTML = ''; removeEventListener('afterprint', done); };
+        addEventListener('afterprint', done); setTimeout(() => window.print(), 250); setTimeout(done, 120000);
+      } catch (er) { go.disabled = false; toast(er.message, 'err'); }
+    };
+  }
+  /** Nút "In nhãn QR" ở danh sách: có dòng đã chọn → in các dòng đó; không → in tất cả đang lọc (hỏi lại khi quá nhiều) */
+  function printLabels(g) {
+    const s = L[g], items = [...s.sel.values()], total = s.data ? s.data.total : 0;
+    if (!items.length && !total) return toast('Chưa có tài sản nào để in.', 'err');
+    const load = async () => {
+      const out = []; for (let pg = 1; pg <= 25; pg++) { const r = await req('GET', '/api/assets?' + new URLSearchParams({ group: g, q: s.q, status: s.status, page: pg, size: 200, warranty: g === 'device' ? s.warranty || '' : '' })); out.push(...r.items.map(x => ({ code: x.code, name: x.name }))); if (pg >= r.pages) break; }
+      return out;
+    };
+    labelDlg({ items, all: total ? { n: total, load } : null, title: `In nhãn ${G[g].label.toLowerCase()}` });
+  }
+  /** Mở tài sản theo mã (từ mã QR): đưa về danh sách của nhóm rồi mở hộp chi tiết */
+  async function openByCode(code) {
+    try { const r = await req('GET', '/api/assets/by-code?code=' + encodeURIComponent(code)); history.replaceState(null, '', '#' + r.group); await render(); assetDetail(r.group, r.id); }
+    catch (e) { history.replaceState(null, '', '#overview'); await render(); toast(e.message, 'err'); }
+  }
+
+  // ============ Kiểm kê định kỳ (Lần 248) ============
+  // Mỗi đợt chụp sẵn danh sách tài sản của một nhóm (hoặc một phòng / đơn vị, hoặc chỉ tài sản quá 12 tháng chưa kiểm) → đối chiếu từng cái: Có mặt / Không thấy / Hỏng / Sai vị trí.
+  // Quét mã QR (điện thoại mở hộp chi tiết, hoặc máy quét mã vạch gõ vào ô "Quét / nhập mã") = Có mặt. Đóng đợt = bản ghi lịch sử; kết quả cũng ghi vào lịch sử từng tài sản.
+  const RES = { found: ['Có mặt', 'ok', 'fa-circle-check'], missing: ['Không thấy', 'bad', 'fa-circle-question'], damaged: ['Hỏng / cần xử lý', 'warn', 'fa-triangle-exclamation'], moved: ['Sai vị trí / người giữ', 'info', 'fa-location-dot'], surplus: ['Thừa (ngoài danh sách)', 'warn', 'fa-circle-plus'] };
+  const RES_PICK = Object.entries(RES).filter(([k]) => k !== 'surplus');   // 4 kết quả chọn tay; 'Thừa' chỉ do quét mã ngoài danh sách
+  const resPill = r => r ? `<span class="as-st ${RES[r][1]}">${RES[r][0]}</span>` : '<span class="as-st grey">Chưa kiểm</span>';
+  const ST = { page: 1, size: 50, result: '', q: '' };
+  const dmy = t => t ? vn(new Date(t).toISOString().slice(0, 10)) : '';
+  function vStock(sub) { return /^\d+$/.test(sub || '') ? vStockOne(+sub) : vStockList(); }
+  async function vStockList() {
+    const d = await req('GET', '/api/assets/stocktakes'), e = esc, gs = ['device', 'other'].filter(g => A.groups[g]);
+    setTimeout(() => {
+      view.querySelectorAll('[data-new]').forEach(x => { x.onclick = () => stockNew(x.dataset.new, x.dataset.overdue === '1'); });
+      view.querySelectorAll('tr[data-st]').forEach(tr => { tr.onclick = () => { location.hash = 'stock/' + tr.dataset.st; }; tr.onkeydown = ev => { if (ev.key === 'Enter') location.hash = 'stock/' + tr.dataset.st; }; });
+    }, 0);
+    const card = g => { const c = d.cycle.groups[g]; return `<div class="fx-card as-gcard as-sc"><div class="as-gh"><span class="as-gic ${g}"><i class="fa-solid ${G[g].icon}"></i></span><div><b>${G[g].full}</b><small>${num(c.total)} tài sản đang quản lý</small></div></div>
+      <p class="as-sc-l">${c.overdue ? `<span class="as-st warn">${num(c.overdue)} cái quá ${d.cycle.months} tháng chưa kiểm kê</span>` : `<span class="as-st ok">Không có tài sản nào quá hạn kiểm kê</span>`}</p>
+      <p class="mut as-sc-l">Đợt kiểm kê gần nhất: <b>${c.last ? dmy(c.last) : 'chưa có'}</b></p>
+      <div class="as-toolbar"><button type="button" class="fx-btn pri" data-new="${g}"><i class="fa-solid fa-plus"></i> Tạo đợt kiểm kê</button><button type="button" class="fx-btn" data-new="${g}" data-overdue="1"${c.overdue ? '' : ' disabled'}><i class="fa-solid fa-hourglass-half"></i> Chỉ tài sản đến hạn</button></div></div>`; };
+    const row = s => `<tr class="row" data-st="${s.id}" tabindex="0"><td data-l="Tên đợt"><b>${e(s.name)}</b></td><td data-l="Nhóm">${e(s.groupLabel)}</td><td data-l="Phạm vi">${e(s.dept) || 'Cả sở'}</td>
+      <td data-l="Tiến độ"><div class="as-pg"><div class="fx-bar"><i style="width:${s.counts.total ? Math.round(s.counts.checked / s.counts.total * 100) : 0}%"></i></div><small>${num(s.counts.checked)} / ${num(s.counts.total)}</small></div></td>
+      <td data-l="Kết quả"><small>${s.counts.missing ? `<span class="as-st bad">${s.counts.missing} không thấy</span> ` : ''}${s.counts.damaged ? `<span class="as-st warn">${s.counts.damaged} hỏng</span> ` : ''}${s.counts.moved ? `<span class="as-st info">${s.counts.moved} sai vị trí</span> ` : ''}${s.counts.surplus ? `<span class="as-st warn">${s.counts.surplus} thừa</span>` : ''}</small></td>
+      <td data-l="Trạng thái">${s.status === 'open' ? '<span class="as-st info">Đang kiểm kê</span>' : '<span class="as-st ok">Đã đóng</span>'}</td><td data-l="Tạo">${dmy(s.created_at)} · ${e(s.createdBy)}</td></tr>`;
+    return `<div class="as-groups as-sgroups">${gs.map(card).join('')}</div><h2 class="as-sh">Các đợt kiểm kê</h2>
+      <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th>Tên đợt</th><th>Nhóm</th><th>Phạm vi</th><th>Tiến độ</th><th>Kết quả</th><th>Trạng thái</th><th>Tạo</th></tr></thead><tbody>
+      ${d.items.length ? d.items.map(row).join('') : `<tr><td colspan="7">${empty('clipboard-check', 'Chưa có đợt kiểm kê nào', 'Bấm "Tạo đợt kiểm kê" ở trên. Danh sách tài sản được chụp sẵn lúc tạo đợt.')}</td></tr>`}</tbody></table></div>
+      <p class="as-note"><i class="fa-solid fa-circle-info"></i> Chu kỳ kiểm kê: ${d.cycle.months} tháng. Một tài sản được coi là "đã kiểm kê" khi có kết quả trong một đợt; chưa từng kiểm thì tính từ ngày nhập.</p>`;
+  }
+  async function stockNew(g, overdue) {
+    let hp; try { hp = await people(g); } catch (e) { return toast(e.message, 'err'); }
+    const b = openDlg(`Tạo đợt kiểm kê — ${G[g].label}`, `<form class="as-fg" novalidate>
+      <label class="as-f wide"><span class="fx-lbl">Tên đợt</span><input class="fx-in" name="name" type="text" value="Kiểm kê ${esc(G[g].label.toLowerCase())} ${UI.two(new Date().getMonth() + 1)}/${new Date().getFullYear()}" autocomplete="off"></label>
+      <label class="as-f wide"><span class="fx-lbl">Phạm vi</span><select class="fx-in" name="dept_id"><option value="">${hp.depts.length && A.scoped && A.scoped.includes(g) ? '— Mọi phòng trong phạm vi của bạn —' : '— Cả sở —'}</option>${hp.depts.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>
+      <label class="as-f wide as-inl"><input type="checkbox" class="as-cb" name="overdue"${overdue ? ' checked' : ''}> <span>Chỉ tài sản quá ${12} tháng chưa kiểm kê</span></label>
+      <label class="as-f wide"><span class="fx-lbl">Ghi chú</span><input class="fx-in" name="note" type="text" autocomplete="off" placeholder="Không bắt buộc"></label>
+      <p class="as-hint wide"><i class="fa-solid fa-camera"></i> Danh sách được chụp ngay lúc tạo (không gồm tài sản đã thanh lý). Tài sản nhập sau đó không tự vào đợt này.</p>
+      <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Tạo đợt</button></div></form>`, { wide: true });
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    b.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault(); const f = ev.target, go = f.querySelector('.pri'); go.disabled = true;
+      try { const r = await req('POST', '/api/assets/stocktakes', { group: g, name: f.elements.name.value, dept_id: f.dept_id.value || null, overdue: f.overdue.checked, note: f.note.value }); dlg.close(); toast(`Đã tạo đợt kiểm kê (${num(r.total)} tài sản)`); location.hash = 'stock/' + r.id; }
+      catch (er) { go.disabled = false; toast(er.message, 'err'); }
+    };
+  }
+  async function vStockOne(id) {
+    const d = await req('GET', `/api/assets/stocktakes/${id}?` + new URLSearchParams({ result: ST.result, q: ST.q, page: ST.page, size: ST.size })), s = d.stocktake, c = d.counts, e = esc, open = s.status === 'open';
+    ST.page = d.page;
+    setTimeout(() => bindStockOne(id, d), 0);
+    const chip = (k, t, n) => `<button type="button" class="as-chip${ST.result === k ? ' on' : ''}" data-rf="${k}">${t} <em>${num(n)}</em></button>`;
+    const act = x => open && x.result === 'surplus' ? '<div class="as-racts"><button type="button" class="as-ia" data-del title="Bỏ dòng (ghi nhầm)" aria-label="Bỏ dòng"><i class="fa-solid fa-trash"></i></button></div>' : open ? `<div class="as-racts">${RES_PICK.map(([k, v]) => `<button type="button" class="as-ia as-r-${v[1]}${x.result === k ? ' on' : ''}" data-r="${k}" title="${v[0]}" aria-label="${v[0]}"><i class="fa-solid ${v[2]}"></i></button>`).join('')}${x.result ? '<button type="button" class="as-ia" data-r="" title="Bỏ kết quả" aria-label="Bỏ kết quả"><i class="fa-solid fa-rotate-left"></i></button>' : ''}</div>` : '';
+    return `<div class="as-sthead"><a class="as-back" href="#stock"><i class="fa-solid fa-chevron-left"></i> Các đợt kiểm kê</a>
+      <div class="fx-card as-stinfo"><div><h2 class="as-h2">${e(s.name)} ${open ? '<span class="as-st info">Đang kiểm kê</span>' : '<span class="as-st ok">Đã đóng</span>'}</h2>
+        <p class="mut">${e(s.groupLabel)} · ${e(s.dept) || 'Cả sở'} · tạo ${dmy(s.created_at)} bởi ${e(s.createdBy)}${s.closed_at ? ` · đóng ${dmy(s.closed_at)} bởi ${e(s.closedBy)}` : ''}${s.note ? ` · ${e(s.note)}` : ''}</p>
+        <div class="as-pg wide"><div class="fx-bar"><i style="width:${c.total ? Math.round(c.checked / c.total * 100) : 0}%"></i></div><small>Đã kiểm ${num(c.checked)} / ${num(c.total)} (${c.total ? Math.round(c.checked / c.total * 100) : 0}%)</small></div></div>
+        <div class="as-toolbar"><button type="button" class="fx-btn" id="stXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button>${open ? '<button type="button" class="fx-btn pri" id="stClose"><i class="fa-solid fa-lock"></i> Đóng đợt</button><button type="button" class="fx-btn danger" id="stDel"><i class="fa-solid fa-trash"></i> Xóa đợt</button>' : ''}</div></div></div>
+      <div class="as-chips">${chip('', 'Tất cả', c.total)}${chip('pending', 'Chưa kiểm', c.total - c.checked)}${Object.entries(RES).map(([k, v]) => chip(k, v[0], c[k])).join('')}</div>
+      <div class="as-toolbar">${open ? '<label class="as-search as-scan"><i class="fa-solid fa-qrcode"></i><input type="text" id="stScan" placeholder="Quét / nhập mã tài sản rồi Enter = Có mặt" aria-label="Quét hoặc nhập mã tài sản" autocomplete="off"></label><button type="button" class="fx-btn" id="stCam"><i class="fa-solid fa-camera"></i> Quét bằng camera</button>' : ''}
+        <label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="stQ" value="${e(ST.q)}" placeholder="Tìm trong đợt theo mã / tên…" aria-label="Tìm trong đợt" autocomplete="off"></label></div>
+      <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th>Mã tài sản</th><th>Tên</th><th>Lúc kiểm kê</th><th>Người giữ lúc đó</th><th>Kết quả</th><th>Ghi chú</th>${open ? '<th class="as-act-h">Đối chiếu</th>' : ''}</tr></thead><tbody>
+      ${d.items.length ? d.items.map(x => `<tr data-it="${x.id}"><td data-l="Mã" class="as-code">${e(x.code)}</td><td data-l="Tên">${e(x.name)}</td><td data-l="Lúc kiểm kê">${pill(x.status_then)}</td><td data-l="Người giữ">${e(x.holder_then || 'Kho')}</td><td data-l="Kết quả">${resPill(x.result)}${x.checked_at ? `<br><small class="mut">${when(x.checked_at)} · ${e(x.checkedBy)}</small>` : ''}</td><td data-l="Ghi chú">${e(x.note)}</td>${open ? `<td data-l="">${act(x)}</td>` : ''}</tr>`).join('') : `<tr><td colspan="7">${empty('clipboard-check', 'Không có dòng nào', 'Thử bỏ bộ lọc.')}</td></tr>`}</tbody></table></div>
+      <div class="as-foot"><span>Hiển thị ${d.items.length} / ${num(d.total)} dòng</span><nav class="as-pager" id="stPager" aria-label="Phân trang"></nav></div>`;
+  }
+  /** Quét mã QR bằng camera (điện thoại / máy có webcam). Dùng BarcodeDetector nếu trình duyệt có (Chrome), không thì thư viện jsQR (js/jsqr.js, nạp khi cần — iPhone Safari không có BarcodeDetector).
+   *  Mã trong QR là địa chỉ nhãn (…/taisan.html#asset/<mã>) hoặc chính mã tài sản. handle(mã) trả dòng thông báo; quét liên tục tới khi đóng hộp. */
+  async function camScan(handle, onDone) {
+    const b = openDlg('Quét mã bằng camera', '<div class="as-cam"><video playsinline muted autoplay></video><p class="as-cam-msg" role="status" aria-live="polite">Đang mở camera…</p><p class="mut as-cam-tip">Đưa mã QR trên nhãn vào khung hình; quét xong tự ghi "Có mặt" và chờ mã tiếp theo.</p></div>'), vid = b.querySelector('video'), msg = b.querySelector('.as-cam-msg');
+    let stream = null, alive = true, last = '', lastAt = 0, busy = false;
+    const stop = () => { alive = false; if (stream) stream.getTracks().forEach(t => t.stop()); dlg.removeEventListener('close', stop); if (onDone) onDone(); };
+    dlg.addEventListener('close', stop);
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Trình duyệt không cho dùng camera (cần mở bằng địa chỉ https).');
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      if (!alive) { stream.getTracks().forEach(t => t.stop()); return; }
+      vid.srcObject = stream; await vid.play(); msg.textContent = 'Sẵn sàng — hãy đưa mã QR vào khung hình.';
+    } catch (e) { msg.textContent = e && e.name === 'NotAllowedError' ? 'Chưa cho phép dùng camera. Hãy cấp quyền camera cho trang này rồi mở lại.' : (e.message || 'Không mở được camera.'); return; }
+    const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+    if (!det && !window.jsQR) await new Promise(r => { const sc = document.createElement('script'); sc.src = 'js/jsqr.js'; sc.onload = sc.onerror = r; document.head.append(sc); });
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    const read = async () => {
+      if (det) { const r = await det.detect(vid).catch(() => []); return r[0] ? r[0].rawValue : ''; }
+      if (!window.jsQR || !vid.videoWidth) return '';
+      const sc = Math.min(1, 640 / vid.videoWidth); cv.width = Math.round(vid.videoWidth * sc); cv.height = Math.round(vid.videoHeight * sc);
+      cx.drawImage(vid, 0, 0, cv.width, cv.height); const im = cx.getImageData(0, 0, cv.width, cv.height), r = jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' }); return r ? r.data : '';
+    };
+    const codeOf = t => { const m = String(t).match(/#asset\/([^#?\s]+)/); try { return m ? decodeURIComponent(m[1]) : String(t).trim(); } catch { return String(t).trim(); } };
+    const loop = async () => {
+      if (!alive) return;
+      if (!busy) {
+        const raw = await read(); const code = raw && codeOf(raw);
+        if (code && !(code === last && Date.now() - lastAt < 4000)) {   // cùng mã trong 4 giây: bỏ qua (không quét đôi)
+          busy = true; last = code; lastAt = Date.now(); msg.textContent = 'Đang ghi…'; if (navigator.vibrate) navigator.vibrate(60);
+          msg.textContent = await handle(code); busy = false; lastAt = Date.now();
+        }
+      }
+      setTimeout(loop, 180);
+    };
+    loop();
+  }
+  function bindStockOne(id, d) {
+    enhance(view); pager($('stPager'), d.page, d.pages, p => { ST.page = p; render(true); });
+    view.querySelectorAll('[data-rf]').forEach(x => { x.onclick = () => { ST.result = x.dataset.rf; ST.page = 1; render(true); }; });
+    let t; $('stQ').oninput = ev => { clearTimeout(t); t = setTimeout(async () => { ST.q = ev.target.value; ST.page = 1; const pos = ev.target.selectionStart; await render(true); const i = $('stQ'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 300); };
+    $('stXls').onclick = () => download(`/api/assets/stocktakes/${id}/export`).catch(e => toast(e.message, 'err'));
+    // Ghi "Có mặt" theo mã. Mã ngoài danh sách chụp: hỏi có ghi "Thừa" không. Trả về dòng thông báo ngắn (camera hiện lại trong hộp quét)
+    const doScan = async code => {
+      try {
+        let r = await req('POST', `/api/assets/stocktakes/${id}/scan`, { code });
+        if (r.notIn) {
+          if (!await ask(`${r.asset.code} · ${r.asset.name}
+Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhận là "Thừa" (có thật nhưng ngoài danh sách)?`, { ok: 'Ghi Thừa' })) return `${r.asset.code} — bỏ qua (ngoài danh sách)`;
+          r = await req('POST', `/api/assets/stocktakes/${id}/scan`, { code, surplus: true });
+          return `＋ ${r.item.code} · ghi Thừa`;
+        }
+        return r.already ? `${r.item.code} — đã kiểm trước đó` : `✓ ${r.item.code} · ${r.item.name}`;
+      } catch (e) { return '✗ ' + e.message; }
+    };
+    const scan = $('stScan');
+    if (scan) {
+      scan.focus();
+      scan.onkeydown = async ev => {
+        if (ev.key !== 'Enter') return; const code = scan.value.trim(); if (!code) return; scan.value = '';
+        const m = await doScan(code); toast(m, m.startsWith('✗') ? 'err' : undefined);
+        await render(true); const i = $('stScan'); if (i) i.focus();
+      };
+    }
+    if ($('stCam')) $('stCam').onclick = () => camScan(doScan, () => render(true));
+    view.querySelectorAll('[data-del]').forEach(b => { b.onclick = async () => { try { await req('DELETE', `/api/assets/stocktakes/${id}/items/${b.closest('tr').dataset.it}`); render(true); } catch (e) { toast(e.message, 'err'); } }; });
+    view.querySelectorAll('[data-r]').forEach(b => {
+      b.onclick = async () => {
+        const tr = b.closest('tr'), result = b.dataset.r; let note = '';
+        if (result && result !== 'found') { note = await ask(`Ghi chú cho kết quả "${RES[result][0]}" (không bắt buộc)`, { prompt: true, placeholder: 'Ví dụ: để ở phòng 204, màn hình nứt…', ok: 'Lưu' }); if (note === null) return; }
+        try { await req('PUT', `/api/assets/stocktakes/${id}/items/${tr.dataset.it}`, { result, note }); render(true); } catch (e) { toast(e.message, 'err'); }
+      };
+    });
+    if ($('stClose')) $('stClose').onclick = async () => {
+      const left = d.counts.total - d.counts.checked;
+      if (!await ask(`Đóng đợt "${d.stocktake.name}"?${left ? `\nCòn ${num(left)} tài sản chưa kiểm — vẫn đóng được, các dòng đó giữ trạng thái "Chưa kiểm" và vẫn được tính là quá hạn.` : ''}\nĐã đóng thì không sửa kết quả được nữa.`, { ok: 'Đóng đợt' })) return;
+      try { await req('POST', `/api/assets/stocktakes/${id}/close`, {}); toast('Đã đóng đợt kiểm kê'); render(); } catch (e) { toast(e.message, 'err'); }
+    };
+    if ($('stDel')) $('stDel').onclick = async () => {
+      if (!await ask(`Xóa đợt "${d.stocktake.name}"? Kết quả đã ghi trong đợt này mất (lịch sử từng tài sản vẫn giữ dòng "Kiểm kê").`, { danger: true, ok: 'Xóa' })) return;
+      try { await req('DELETE', '/api/assets/stocktakes/' + id); toast('Đã xóa đợt'); location.hash = 'stock'; } catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  // ============ Khấu hao (Lần 248) ============
+  // Đường thẳng theo tháng: (nguyên giá − giá trị thu hồi) / (số năm × 12), tính từ tháng liền sau tháng đưa vào sử dụng, dừng khi hết hạn hoặc thanh lý. Không phải sổ kế toán — để theo dõi giá trị còn lại.
+  const D = { group: '', asOf: '', disposed: false, missing: false, q: '', page: 1, size: 20 };
+  async function vDepr() {
+    if (!A.groups.device && !A.groups.other) return empty('lock', 'Bạn không quản lý nhóm nào có khấu hao');
+    const asOf = D.asOf || today(), d = await req('GET', `/api/assets/depreciation?group=${D.group}&as_of=${asOf}&disposed=${D.disposed ? 1 : 0}`), e = esc, t = d.totals, q = D.q.toLowerCase().trim();
+    const rows = d.rows.filter(r => (!D.missing || !r.ok) && (!q || (r.code + ' ' + r.name).toLowerCase().includes(q))), pages = Math.max(1, Math.ceil(rows.length / D.size)); D.page = Math.min(D.page, pages);
+    const list = rows.slice((D.page - 1) * D.size, D.page * D.size);
+    setTimeout(() => bindDepr(rows.length, pages), 0);
+    return `<div class="as-kpis">${kpi('Tài sản tính khấu hao', t.count)}${kpi('Tổng nguyên giá', t.price)}${kpi('Hao mòn lũy kế', t.accumulated, 'w')}${kpi('Giá trị còn lại', t.remaining, 's')}${kpi('Chưa đủ thông tin', t.missing, t.missing ? 'd' : '')}</div>
+      <div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="dQ" value="${e(D.q)}" placeholder="Tìm mã, tên…" aria-label="Tìm tài sản" autocomplete="off"></label>
+        <select class="fx-sel" id="dGroup" aria-label="Nhóm"><option value="">Mọi nhóm</option>${['device', 'other'].filter(g => A.groups[g]).map(g => `<option value="${g}"${D.group === g ? ' selected' : ''}>${G[g].label}</option>`).join('')}</select>
+        ${dateField('asof', asOf, 'Tính đến ngày')}
+        <button type="button" class="as-chip${D.missing ? ' on' : ''}" id="dMiss">Chỉ dòng chưa đủ thông tin</button><button type="button" class="as-chip${D.disposed ? ' on' : ''}" id="dDisp">Kể cả đã thanh lý</button>
+        <button type="button" class="fx-btn" id="dXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button></div>
+      <div class="fx-card as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Mã tài sản</th><th>Tên</th><th>Bắt đầu</th><th class="as-r">Nguyên giá</th><th class="as-r">KH / tháng</th><th>Đã KH</th><th class="as-r">Hao mòn lũy kế</th><th class="as-r">Còn lại</th></tr></thead><tbody>
+      ${list.length ? list.map(r => r.ok ? `<tr><td data-l="Mã" class="as-code">${e(r.code)}</td><td data-l="Tên">${e(r.name)}${r.disposed ? ' <span class="as-st bad">Đã thanh lý</span>' : ''}<br><small class="mut">${e(G[r.group].label)}${r.kind ? ' · ' + e(r.kind) : ''}</small></td><td data-l="Bắt đầu">${vn(r.start)}</td><td data-l="Nguyên giá" class="as-r">${num(r.price)}</td><td data-l="KH / tháng" class="as-r">${num(r.monthly)}</td>
+        <td data-l="Đã KH"><div class="as-pg"><div class="fx-bar"><i style="width:${r.pct}%"></i></div><small>${r.months}/${r.totalMonths} tháng · ${r.pct}%</small></div></td><td data-l="Hao mòn" class="as-r">${num(r.accumulated)}</td><td data-l="Còn lại" class="as-r"><b>${num(r.remaining)}</b></td></tr>`
+        : `<tr><td data-l="Mã" class="as-code">${e(r.code)}</td><td data-l="Tên">${e(r.name)}<br><small class="mut">${e(G[r.group].label)}${r.kind ? ' · ' + e(r.kind) : ''}</small></td><td colspan="6" data-l="Khấu hao"><span class="as-st warn">Chưa đủ thông tin</span> <small class="mut">${e(r.reason)} — mở tài sản → Sửa để bổ sung</small></td></tr>`).join('')
+        : `<tr><td colspan="8">${empty('chart-line', 'Không có dòng nào', D.q || D.missing ? 'Thử bỏ bộ lọc.' : 'Nhập nguyên giá, ngày đưa vào sử dụng và số năm khấu hao khi thêm / sửa tài sản (hoặc trong file Excel).')}</td></tr>`}</tbody></table></div>
+      <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="dSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === D.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span>Tổng: ${rows.length}</span><nav class="as-pager" id="dPager" aria-label="Phân trang"></nav></div>
+      <p class="as-note"><i class="fa-solid fa-circle-info"></i> Khấu hao đường thẳng theo tháng, tính từ tháng liền sau tháng đưa vào sử dụng (thiết bị chưa có ngày này thì lấy ngày mua); dừng khi hết số năm hoặc khi thanh lý. Chỉ để theo dõi giá trị còn lại, không thay sổ kế toán.</p>`;
+  }
+  function bindDepr(n, pages) {
+    enhance(view); dateInit(view); pager($('dPager'), D.page, pages, p => { D.page = p; render(true); });
+    let t; $('dQ').oninput = ev => { clearTimeout(t); t = setTimeout(async () => { D.q = ev.target.value; D.page = 1; const pos = ev.target.selectionStart; await render(true); const i = $('dQ'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 300); };
+    $('dGroup').onchange = ev => { D.group = ev.target.value; D.page = 1; render(true); }; $('dSize').onchange = ev => { D.size = +ev.target.value; D.page = 1; render(true); };
+    $('dMiss').onclick = () => { D.missing = !D.missing; D.page = 1; render(true); }; $('dDisp').onclick = () => { D.disposed = !D.disposed; D.page = 1; render(true); };
+    const dt = view.querySelector('input[name="asof"]'); dt.onchange = () => { const v = UI.toIso(dt.value); if (v) { D.asOf = v; D.page = 1; render(true); } else if (v === '') { D.asOf = ''; render(true); } };
+    $('dXls').onclick = () => download(`/api/assets/depreciation-export?group=${D.group}&as_of=${D.asOf || today()}&disposed=${D.disposed ? 1 : 0}`).catch(e => toast(e.message, 'err'));
+  }
+
   // ============ Định tuyến ============
   let busy = 0;
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
+    if (v0 === 'asset' && sub) return openByCode(decodeURIComponent(sub));   // mã QR trên nhãn: taisan.html#asset/<mã>
     if (['cks', 'device', 'other'].includes(v) && !A.groups[v]) v = 'overview';
-    if (v === 'units' && !A.groups.cks) v = 'overview'; if (v === 'access' && !A.canAssign) v = 'overview';
+    if (v === 'units' && !A.groups.cks) v = 'overview'; if (v === 'access' && !A.canAssign) v = 'overview'; if (['stock', 'depr'].includes(v) && !(A.groups.device || A.groups.other)) v = 'overview';
     $('fxTitle').textContent = TITLES[v]; document.title = TITLES[v] + ' · Quản lý tài sản';
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === v)); moveInd();
     const my = ++busy, y = view.scrollTop;
     if (!keep && view.dataset.v !== v + (sub || '')) view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';
     try {
-      const html = await ({ overview: vOverview, cks: () => vCks(sub), device: () => vAsset('device'), other: () => vAsset('other'), import: vImport, units: vUnits, access: vAccess }[v])();
+      const html = await ({ overview: vOverview, cks: () => vCks(sub), device: () => vAsset('device'), other: () => vAsset('other'), stock: () => vStock(sub), depr: vDepr, import: vImport, units: vUnits, access: vAccess }[v])();
       if (my !== busy) return; view.innerHTML = html; view.dataset.v = v + (sub || ''); enhance(view); dateInit(view);
       view.classList.remove('fx-enter'); if (!UI.REDUCE && !keep) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = keep ? y : 0;
     } catch (e) { if (my === busy) view.innerHTML = guardErr(e); }

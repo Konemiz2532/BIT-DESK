@@ -274,11 +274,10 @@ function seedDepartments() {
   log(`Phòng: tạo "${cfg.DEPARTMENT_SEED}", gán ${n} lĩnh vực vào phòng này`);
 }
 
-// ===== Danh mục nhiệm vụ (fields) và đơn vị quản lý CTS (units): xem / thêm / sửa / xóa =====
+// ===== Danh mục nhiệm vụ (fields): xem / thêm / sửa / xóa (đơn vị quản lý CTS cũ → QLTS: /api/assets/units) =====
 async function catalog(req, res, kind, id) {
   const m = req.method, isField = kind === 'fields', key = isField ? 'code' : 'name', u = req.user;
   if (m === 'GET' && !id) {
-    if (!isField) return send(res, 200, db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM cts c WHERE c.manager = u.name AND c.org_id IS u.org_id) AS used FROM units u WHERE 1 = 1${org.only(u, 'u.org_id')} ORDER BY u.id`).all());
     const dm = dutyMap(), L = fieldLinks();
     return send(res, 200, db.prepare(`SELECT f.id, f.code, f.name, f.description, f.is_default, f.org_id, (SELECT COUNT(*) FROM tasks t WHERE t.field = f.code AND t.org_id IS f.org_id) AS used FROM fields f WHERE 1 = 1${org.only(u, 'f.org_id')} ORDER BY f.id`).all()
       .filter(f => fieldVisible(u, f, L.get(f.id) || [])).map(f => {
@@ -336,9 +335,6 @@ async function catalog(req, res, kind, id) {
       if (v.code !== cur.code) db.prepare('UPDATE tasks SET field = ? WHERE field = ? AND org_id IS ?').run(v.code, cur.code, cur.org_id);
       db.prepare('UPDATE fields SET code = @code, name = @name, description = @description, is_default = @is_default WHERE id = @id').run({ code: v.code, name: v.name, description: v.description, is_default: v.is_default, id });
       if (v.duty_ids) setFieldDuties(id, v.duty_ids);
-    } else {
-      if (v.name !== cur.name) db.prepare('UPDATE cts SET manager = ? WHERE manager = ? AND org_id IS ?').run(v.name, cur.name, cur.org_id);
-      db.prepare('UPDATE units SET name = @name WHERE id = @id').run({ ...v, id });
     }
   });
   if (isField && v.code !== cur.code) sheetWrite.syncFields(); // đổi mã danh mục → mã mới vào ô thả xuống của Google Sheet
@@ -445,7 +441,7 @@ async function api(req, res, p) {
     try { return send(res, 200, { tasks: await syncTasks() }); }
     catch (e) { log('Lỗi cập nhật nhiệm vụ:', e.message); return send(res, 502, { error: 'Chưa cập nhật được dữ liệu nhiệm vụ mới. Vui lòng thử lại sau.' }); }
   }
-  const cm = p.match(/^\/api\/(fields|units)(?:\/(\d+))?$/);
+  const cm = p.match(/^\/api\/(fields)(?:\/(\d+))?$/);   // /api/units đã trả 410 ở trên (QLTS có /api/assets/units)
   if (cm) return catalog(req, res, cm[1], cm[2] && +cm[2]);
 
   const tm = p.match(/^\/api\/tasks\/(\d+)$/);
@@ -515,6 +511,29 @@ const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
 // đã tạo sẵn trong một phiên token thật (auth.js enrollLinks), không có mã đó thì mọi API /api/auth/device-enroll/* đều báo "hết hạn / không hợp lệ"
 const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+// Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
+// + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
+// Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
+const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'meetings', 'packages', 'fields', 'calendar', 'reports', 'profile', 'settings', 'admin', 'messages']);
+const isView = rel => /^\/[^/]+\.html$/i.test(rel) && VIEW_NAMES.has(rel.slice(1, -5));
+const viewCache = new Map();   // tên|loại → { raw, data, html }
+function viewHtml(name, frag) {
+  const vw = loadFile(path.join(WEB, 'index', 'views', name + '.html')).data.toString('utf8');
+  let out = vw;
+  if (!frag) {
+    const sh = loadFile(path.join(WEB, 'index', 'shell.html')).data.toString('utf8');
+    const m = (re, d = '') => { const x = re.exec(vw); return x ? x[1] || x[0] : d; };
+    const main = m(/<main[\s\S]*<\/main>/), scripts = [...vw.matchAll(/<script src="[^"]+"><\/script>/g)].map(x => '  ' + x[0]).join('\n').trim();
+    out = sh.replace('__DOCTITLE__', () => m(/<title>([^<]*)<\/title>/)).replace(/__PAGE__/g, () => m(/data-page="([^"]+)"/)).replace(/__DTITLE__/g, () => m(/data-title="([^"]*)"/))
+      .replace('<!--VIEW-->', () => main).replace('<!--VIEW_SCRIPTS-->', () => scripts);
+    out = out.replace(`<a href="${name}.html" class="sidebar-link"`, `<a href="${name}.html" class="sidebar-link active"`);
+    if (name === 'messages') out = out.replace('id="btnChat" class="hdr-icon"', 'id="btnChat" class="hdr-icon active"');   // trang Tin nhắn: nút Tin nhắn sáng
+  }
+  const key = name + (frag ? '|f' : ''), h = viewCache.get(key) || {};
+  if (h.raw !== out) { h.raw = out; h.data = Buffer.from(out, 'utf8'); h.html = null; }
+  viewCache.set(key, h);
+  return htmlOf(h);
+}
 const FIN_ONLY_PAGES = ['/chitieu.html', '/change-password.html'];   // Lần 135: tài khoản chỉ dùng QLCT chỉ mở được các trang HTML này (trang khác → về Quản lý chi tiêu); file js / css / asset vẫn tải được (không chứa dữ liệu)
 const FIN_ONLY_DENY = { code: 'FIN_ONLY', error: 'Tài khoản này chỉ dùng Quản lý chi tiêu.' };
 const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó
@@ -526,7 +545,7 @@ function serveStatic(req, res, p) {
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
-  if (/^\/(index|QLCT|QLTS)\//i.test(rel)) return plain(res, 404, 'Không tìm thấy trang');
+  if (/^\/(index|QLCT|QLTS)\//i.test(rel) || rel === '/shell.html') return plain(res, 404, 'Không tìm thấy trang');
   const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
@@ -545,6 +564,10 @@ function serveStatic(req, res, p) {
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
     if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
     if (!tier.pageAllowed(user, rel)) return redirect(res, '/'); // quản trị viên phiên OTP: trang bị ẩn hoàn toàn (Đấu thầu)
+  }
+  if (isView(rel)) {
+    try { return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding, X-Requested-With', 'Cache-Control': 'no-store' }, viewHtml(rel.slice(1, -5), req.headers['x-requested-with'] === 'qlcv'), '.html'); }
+    catch { return plain(res, 404, 'Không tìm thấy trang'); }
   }
   let c; try { c = loadFile(f); } catch { return plain(res, 404, 'Không tìm thấy trang'); }
   const ext = path.extname(f), head = { 'Content-Type': MIME[ext] || 'application/octet-stream', Vary: 'Accept-Encoding' };

@@ -62,6 +62,7 @@
     const btn = B.firstElementChild;
     btn.onclick = ev => {
       ev.stopPropagation(); const on = !pop.classList.contains('open'); close(); if (!on) return;
+      ['chatMenu', 'noticeMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });   // chỉ mở một bảng xổ xuống
       const r = btn.getBoundingClientRect(), w = Math.min(300, innerWidth - 24);
       pop.style.top = r.bottom + 8 + 'px'; pop.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px';
       pop.classList.add('open'); B.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); (pop.querySelector('.cur') || pop.firstElementChild).focus();
@@ -84,13 +85,14 @@
   }
 
   window.Switcher = {
+    close,
     /** cur = chức năng đang mở; u = user của /api/auth/me (fin, qlts, qltsOn, finOnly). Gọi lại được: dựng lại từ đầu */
     mount(c, u) {
       u = u || {}; cur = c;
       [A, B, pop].forEach(x => x && x.remove()); A = B = pop = null;
       list = FEATURES.filter(f => f.id === c || f.ok(u));
-      if (list.length < 2) return;   // chỉ một chức năng: không cần nút chuyển
-      css(); mountA(); mountB(); hook();
+      if (list.length < 2) { window.dispatchEvent(new Event('switcher-ready')); return; }   // chỉ một chức năng: không cần nút chuyển
+      css(); mountA(); mountB(); hook(); window.dispatchEvent(new Event('switcher-ready'));
     },
   };
 })();
