@@ -158,7 +158,8 @@ function visibleTasks(u) {
 }
 /** Trạng thái nhiệm vụ — GIỐNG HỆT Utils.calcStatus (Web/js/utils.js), dùng khi lọc ở server (trang Nhiệm vụ phân trang). Sửa một bên thì sửa cả hai */
 function taskStatus(t, now = new Date()) {
-  if (t.done || t.progress >= 1) return 'Hoàn thành';
+  if (t.source === 'web') { if (t.done) return 'Hoàn thành'; if (t.review === 'pending') return 'Chờ xác nhận'; }   // nhiệm vụ web: chỉ cấp trên xác nhận mới hoàn thành (tiến độ không còn tự hoàn thành)
+  else if (t.done || t.progress >= 1) return 'Hoàn thành';
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const st = reminders.parseDay(t.start_date); if (st && st > today) return 'Lên lịch';
   const dl = reminders.parseDay(t.deadline); if (!dl) return 'Thường xuyên';
@@ -176,7 +177,16 @@ function taskRows(u, list) {
   }).map(r => { const c = ck.get(r.id); return c ? { ...r, ck_total: c.t, ck_done: c.d } : r; });
 }
 /** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
-const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: !tier.restricted(u), deletable: !tier.restricted(u) && webDeletable(u, t),
+/** Cấp trên gần nhất xác nhận hoàn thành nhiệm vụ web (Lần 253): chuyên viên → lãnh đạo phòng của phòng lúc tạo; lãnh đạo phòng (hoặc phòng không có lãnh đạo) → lãnh đạo Sở cùng sở. Rỗng = chưa có ai (người chủ trì tự xác nhận) */
+const reviewersOf = t => auth.nearestLeaders(t.owner_id, t.department_id, t.org_id);   // Lần 255: dùng chung với phiếu đề nghị, theo tổ chức cấp 1-2-3-4
+/** Được xác nhận / chỉnh / trả lại / mở lại: không phải chính người chủ trì, và là cấp trên gần nhất hoặc cấp cao hơn (quản trị hệ thống, lãnh đạo Sở, quản trị viên cấp sở) */
+const canReview = (u, t) => !!u && u.id !== t.owner_id && auth.canWrite(u) && !tier.restricted(u) && webVisible(u, t) && (seesAllTasks(u) || reviewersOf(t).some(a => a.id === u.id));
+const reviewInfo = (u, t) => {
+  const x = { can_report: t.owner_id === u.id && !t.done && t.review !== 'pending' && auth.canWrite(u) && !tier.restricted(u), can_review: false, can_reopen: false, can_withdraw: false, reviewers: [] };
+  if (t.review === 'pending' || t.done) { const rv = reviewersOf(t), cr = canReview(u, t); x.reviewers = rv.map(a => a.full_name || a.username); x.can_review = cr && t.review === 'pending'; x.can_reopen = cr && !!t.done; x.can_withdraw = t.owner_id === u.id && t.review === 'pending'; }
+  return x;
+};
+const webRow = (u, t, names = userNames(), files = attachments.listFor('task', [t.id])) => ({ ...t, ...reviewInfo(u, t), confirmed_by_name: names.get(t.confirmed_by) || '', owner: names.get(t.owner_id) || t.owner, mine: t.owner_id === u.id, editable: !tier.restricted(u), deletable: !tier.restricted(u) && webDeletable(u, t),
   department_name: auth.deptLabel(t.department_id), assigned_by_name: names.get(t.assigned_by) || '', created_by_name: names.get(t.created_by) || '', files: files.get(t.id) || [] });
 // File đính kèm Ghi chú / Kết quả: chỉ nhiệm vụ nhập trên web chưa xóa. Xem được nhiệm vụ = tải được file; thêm / xóa file: người sửa được nhiệm vụ (cũng là webVisible)
 const liveWebTask = id => { const t = getTask(id); return t && t.source === 'web' && !t.deleted_at ? t : null; };
@@ -197,8 +207,8 @@ function cleanTask(d, u, cur) {
     if (d.field && (!db.prepare(`SELECT 1 FROM fields WHERE code = ?${org.only(u)}`).get(d.field) || hiddenFieldCodes(u, true).has(d.field))) return { error: 'Danh mục nhiệm vụ không hợp lệ' };
     set.field = d.field || '';
   }
-  for (const k of ['reject', 'done']) if (k in d) set[k] = d[k] && d[k] !== '0' ? 1 : 0;
-  if ('progress' in d) { const n = Number(d.progress); if (!(n >= 50 && n <= 100)) return { error: 'Tiến độ phải từ 50 đến 100%' }; set.progress = Math.round(n) / 100; } // tạo mới mặc định 60%, không cho xuống dưới 50%
+  if ('reject' in d) set.reject = d.reject && d.reject !== '0' ? 1 : 0;   // 'done' không nhận ở đây: nhiệm vụ web hoàn thành qua báo cáo + xác nhận của cấp trên (/api/tasks/:id/report | review)
+  if ('progress' in d) { const n = Number(d.progress); if (!(n >= 50 && n <= 95)) return { error: 'Tiến độ phải từ 50 đến 95% (hoàn thành do cấp trên xác nhận)' }; set.progress = Math.round(n) / 100; } // tạo mới mặc định 60%, không cho xuống dưới 50% / lên 100%
   for (const k of ['start_date', 'deadline']) if (k in d) { const v = String(d[k] || '').trim(); if (v && !DATE_RE.test(v)) return { error: 'Ngày không hợp lệ' }; set[k] = v; }
   if ('dl_hour' in d) { const h = Number(d.dl_hour); if (!(Number.isInteger(h) && h >= 0 && h <= 23)) return { error: 'Giờ hạn không hợp lệ' }; set.dl_hour = h; }
   const start = 'start_date' in set ? set.start_date : cur && cur.start_date, end = 'deadline' in set ? set.deadline : cur && cur.deadline;
@@ -373,17 +383,17 @@ async function api(req, res, p) {
     const lim = new Date(); lim.setHours(0, 0, 0, 0); lim.setDate(lim.getDate() + Math.max(3, cfg.SOON_DAYS) + 1);
     return send(res, 200, taskRows(req.user, visibleTasks(req.user).filter(t => {
       const dl = reminders.parseDay(t.deadline);
-      return !t.done && !(t.progress >= 1) && dl && dl <= lim;
+      return !t.done && t.review !== 'pending' && !(t.source !== 'web' && t.progress >= 1) && dl && dl <= lim;
     })));
   }
   // Trang Tổng quan: chỉ các trường để đếm / vẽ biểu đồ (trình duyệt tự tính trạng thái như trang Nhiệm vụ), nhiệm vụ giống hệt nhau gộp một dòng.
-  // { owners: [tên], depts: { id: tên phòng }, rows: [[chỉ số owners, web 1 | sheet 0, phòng (web), priority, field, reject, done, progress, start_date, deadline, dl_hour, số nhiệm vụ]] }
+  // { owners: [tên], depts: { id: tên phòng }, rows: [[chỉ số owners, web 1 | sheet 0, phòng (web), priority, field, reject, done (0 chưa | 1 xong | 2 xong quá hạn | 3 chờ xác nhận), progress, start_date, deadline, dl_hour, số nhiệm vụ]] }
   if (m === 'GET' && p === '/api/tasks/summary') {
     const names = userNames(), owners = [], oi = new Map(), groups = new Map();
     for (const t of visibleTasks(req.user)) {
       const web = t.source === 'web', owner = web ? names.get(t.owner_id) || t.owner : t.owner;
       if (!oi.has(owner)) { oi.set(owner, owners.length); owners.push(owner); }
-      const row = [oi.get(owner), web ? 1 : 0, web ? t.department_id || 0 : 0, t.priority || '', t.field || '', t.reject ? 1 : 0, t.done ? 1 : 0, t.progress || 0, t.start_date || '', t.deadline || '', t.dl_hour];
+      const row = [oi.get(owner), web ? 1 : 0, web ? t.department_id || 0 : 0, t.priority || '', t.field || '', t.reject ? 1 : 0, !t.done ? (t.review === 'pending' ? 3 : 0) : t.done_kind === 'late' ? 2 : 1, t.progress || 0, t.start_date || '', t.deadline || '', t.dl_hour];
       const k = JSON.stringify(row), g = groups.get(k);
       if (g) g[11]++; else groups.set(k, [...row, 1]);
     }
@@ -444,6 +454,53 @@ async function api(req, res, p) {
   const cm = p.match(/^\/api\/(fields)(?:\/(\d+))?$/);   // /api/units đã trả 410 ở trên (QLTS có /api/assets/units)
   if (cm) return catalog(req, res, cm[1], cm[2] && +cm[2]);
 
+  // Hoàn thành nhiệm vụ web (Lần 253): chuyên viên báo (kèm minh chứng) → cấp trên gần nhất chấp nhận / chỉnh trong hạn ↔ quá hạn / trả lại
+  const rv = p.match(/^\/api\/tasks\/(\d+)\/(report|review|withdraw)$/);
+  if (rv && m === 'POST') {
+    if (!authed(req)) return send(res, 403, { error: NO_WRITE });
+    const u = req.user, t = liveWebTask(+rv[1]), d = await readBody(req), act = rv[2], now = Date.now(), KT = { ontime: 'trong hạn', late: 'quá hạn' };
+    const note = String(d.note ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
+    if (!t || !webVisible(u, t)) return send(res, 404, { error: 'Không tìm thấy nhiệm vụ' });
+    const upd = set => db.prepare(`UPDATE tasks SET ${Object.keys(set).map(k => `${k} = @${k}`).join(', ')}, updated_at = @now WHERE id = @id`).run({ ...set, now, id: t.id });
+    const done = () => send(res, 200, webRow(u, getTask(t.id))), bad = (c, e) => send(res, c, { error: e });
+    if (act === 'report') {
+      if (t.owner_id !== u.id) return bad(403, 'Chỉ người chủ trì báo hoàn thành được.');
+      if (t.done) return bad(400, 'Nhiệm vụ đã hoàn thành.');
+      if (t.review === 'pending') return bad(400, 'Nhiệm vụ đang chờ cấp trên xác nhận.');
+      if (!KT[d.kind]) return bad(400, 'Hãy chọn hoàn thành trong hạn hay quá hạn.');
+      if (!String(t.result || '').trim() && !(attachments.listFor('task', [t.id]).get(t.id) || []).some(f => f.slot === 'result')) return bad(400, 'Cần minh chứng: ghi nội dung ở mục Kết quả hoặc đính kèm file vào mục Kết quả (bấm Sửa).');
+      const rvs = reviewersOf(t);
+      if (!rvs.length) { upd({ done: 1, review: '', claim_kind: d.kind, done_kind: d.kind, done_at: now, confirmed_by: u.id, confirmed_at: now, review_note: '' }); auth.audit(u, 'task_done', `#${t.id} hoàn thành ${KT[d.kind]} (chưa có cấp trên: tự xác nhận)`, req); return done(); }
+      upd({ review: 'pending', claim_kind: d.kind, done_at: now, review_note: '' });
+      auth.audit(u, 'task_report', `#${t.id} báo hoàn thành ${KT[d.kind]}`, req);
+      reminders.taskEvent('report', u, t, getTask(t.id), { to: rvs.map(a => a.id) }); return done();
+    }
+    if (act === 'withdraw') {
+      if (t.owner_id !== u.id || t.review !== 'pending') return bad(400, 'Không có báo cáo nào để thu hồi.');
+      upd({ review: '', claim_kind: '', done_at: null }); auth.audit(u, 'task_withdraw', `#${t.id}`, req); return done();
+    }
+    if (!canReview(u, t)) return bad(403, 'Chỉ cấp trên gần nhất của người chủ trì mới xác nhận được.');
+    const a = String(d.action || '');
+    if (a === 'accept' || a === 'adjust') {
+      if (t.review !== 'pending') return bad(400, 'Nhiệm vụ này không chờ xác nhận.');
+      const kind = a === 'accept' ? t.claim_kind : d.kind; if (!KT[kind]) return bad(400, 'Hãy chọn hoàn thành trong hạn hay quá hạn.');
+      upd({ done: 1, review: '', done_kind: kind, confirmed_by: u.id, confirmed_at: now, review_note: note });
+      auth.audit(u, 'task_confirm', `#${t.id} xác nhận hoàn thành ${KT[kind]}${kind !== t.claim_kind ? ` (chuyên viên báo ${KT[t.claim_kind]})` : ''}`, req);
+      reminders.taskEvent('confirm', u, t, getTask(t.id), { from: t.claim_kind }); return done();
+    }
+    if (a === 'return') {
+      if (t.review !== 'pending') return bad(400, 'Nhiệm vụ này không chờ xác nhận.');
+      if (!note) return bad(400, 'Hãy ghi lý do trả lại.');
+      upd({ review: '', claim_kind: '', done_at: null, review_note: note }); auth.audit(u, 'task_return', `#${t.id} trả lại: ${note.slice(0, 80)}`, req);
+      reminders.taskEvent('return', u, t, getTask(t.id)); return done();
+    }
+    if (a === 'reopen') {
+      if (!t.done) return bad(400, 'Nhiệm vụ chưa hoàn thành.');
+      upd({ done: 0, review: '', claim_kind: '', done_kind: '', done_at: null, confirmed_by: null, confirmed_at: null, review_note: note }); auth.audit(u, 'task_reopen', `#${t.id}`, req);
+      reminders.taskEvent('reopen', u, t, getTask(t.id)); return done();
+    }
+    return bad(400, 'Thao tác không hợp lệ.');
+  }
   const tm = p.match(/^\/api\/tasks\/(\d+)$/);
   const wt = tm && getTask(+tm[1]);
   if (wt && wt.source === 'web' && ['PATCH', 'DELETE'].includes(m)) { // nhiệm vụ nhập trên web: sửa mọi trường, giao lại, xóa mềm
@@ -606,8 +663,8 @@ function sendPacked(req, res, head, c, ext) {
   const ae = String(req.headers['accept-encoding'] || ''), enc = !PACK.has(ext) || c.data.length < 1024 ? null : /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
   let body = c.data;
   if (enc) {
-    body = c.enc[enc] ||= enc === 'br' ? zlib.brotliCompressSync(c.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: c.data.length } })
-      : zlib.gzipSync(c.data, { level: 9 });
+    body = c.enc[enc] ||= enc === 'br' ? zlib.brotliCompressSync(c.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: c.data.length > 400000 ? 5 : 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: c.data.length } })
+      : zlib.gzipSync(c.data, { level: c.data.length > 400000 ? 6 : 9 });
     head['Content-Encoding'] = enc;
   }
   res.writeHead(200, { ...head, 'Content-Length': body.length });
@@ -615,7 +672,7 @@ function sendPacked(req, res, head, c, ext) {
 }
 
 // CSP CHẶN THẬT (từ Lần 35, trước đó Report-Only): không có script viết thẳng trong HTML, không onclick=…, không eval — thêm script mới phải để file .js riêng
-const CSP = ["default-src 'self'", "script-src 'self' https://cdn.jsdelivr.net", "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+const CSP = ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net","style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
   "font-src 'self' data: https://cdnjs.cloudflare.com", "img-src 'self' data: blob:", "connect-src 'self' wss://127.0.0.1:8987", "object-src 'none'", "base-uri 'self'",
   "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 /** DEBUG_HEADERS: in header proxy để biết proxy (Tailscale Funnel...) gửi gì → cấu hình TRUST_PROXY / PUBLIC_ORIGINS cho đúng */

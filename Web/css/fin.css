@@ -498,9 +498,9 @@ dialog.fx-dlg { overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: n
     opacity: 0; transform: translateY(24px) scale(.85); transition: opacity .16s, transform .26s cubic-bezier(.2,.9,.3,1.25); -webkit-tap-highlight-color: transparent; }
   .fx-fact i { display: flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: 9px; background: var(--b-ffffff); font-size: 13px; }
   .fx-fact.tx { background: var(--pri); } .fx-fact.tx i { color: var(--pri); }
-  .fx-fact.bill { background: var(--b-12305a); } .fx-fact.bill i { color: var(--t-12305a); }
+  .fx-fact.bill, .fx-fact.scan { background: var(--b-12305a); } .fx-fact.bill i, .fx-fact.scan i { color: var(--t-12305a); }
   .fx-fabm.open .fx-fabm-list { pointer-events: auto; }
-  .fx-fabm.open .fx-fact { opacity: 1; transform: none; } .fx-fabm.open .fx-fact.tx { transition-delay: 0s; } .fx-fabm.open .fx-fact.bill { transition-delay: .05s; }  /* nhảy lên từ nút + */
+  .fx-fabm.open .fx-fact { opacity: 1; transform: none; } .fx-fabm.open .fx-fact.tx { transition-delay: 0s; } .fx-fabm.open .fx-fact.bill { transition-delay: .05s; } .fx-fabm.open .fx-fact.scan { transition-delay: .1s; }  /* nhảy lên từ nút + */
   .fx-fact:active { transform: scale(.95) !important; }
 }
 @media (min-width: 861px) { .fx-fabm { display: none; } }
@@ -654,3 +654,18 @@ main:focus { outline: none; }
   .fx-fact.more { background: var(--pri); text-decoration: none; } .fx-fact.more i { color: var(--pri); }
   .fx-fabm.open .fx-fact.more { opacity: 1; transform: none; }
 }
+
+/* ===== Chụp hóa đơn (Lần 252): khối ở đầu form hóa đơn; ảnh đọc ngay trên máy (js/fin-scan.js) ===== */
+.fx-scan { margin: 0 0 14px; padding: 12px; border: 1px dashed var(--pri); border-radius: 14px; background: var(--pri-l); }
+.fx-scan-b { display: flex; gap: 10px; }
+.fx-scan-b .fx-btn { flex: 1; min-height: 44px; justify-content: center; }
+.fx-scan-cam { background: var(--pri); border-color: var(--pri); color: var(--t-ffffff); }
+.fx-scan-cam:hover:not(:disabled) { background: var(--pri-d); }
+.fx-scan-b .fx-btn:disabled { opacity: .55; cursor: progress; }
+.fx-scan-s { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--pri-ink); }
+.fx-scan-s.ok { color: var(--ink); } .fx-scan-s.bad { color: var(--red); }
+.fx-scan-bar { height: 6px; margin-top: 10px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.fx-scan-bar i { display: block; height: 100%; width: 100%; background: var(--pri); transform-origin: left; transform: scaleX(.04); transition: transform .25s; }
+@media (prefers-reduced-motion: reduce) { .fx-scan-bar i { transition: none; } }
+@media (pointer: fine) { .fx-scan-cam { display: none; } .fx-scan-b [data-act="scan-pick"] { background: var(--pri); border-color: var(--pri); color: var(--t-ffffff); } }  /* máy tính: không có máy ảnh rời → chỉ nút Chọn ảnh */
+.fx-dlg-b .fx-flash:not(.fx-amt) { animation: fx-autofill 1s ease-out; }

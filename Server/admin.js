@@ -35,14 +35,14 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   // Phạm vi: root = toàn Sở; quản trị viên phòng = phòng / đơn vị mình + phòng con (myDep = phòng của chính họ)
   const root = auth.isRoot(me), myDep = me.departmentId || null, inSc = dep => auth.inScope(me, dep);
   /** Thấy tài khoản này ở trang Quản trị: root thấy hết; quản trị viên phòng thấy người trong phạm vi (kể cả quản trị viên phòng con) và chính mình */
-  const sees = u => root ? (u.role === 'root' || u.role === 'prov_lead' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 159: lãnh đạo cấp tỉnh do root cấp, chỉ root thấy / quản   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
+  const sees = u => root ? (u.role === 'root' || u.role === 'prov_lead' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 159: lãnh đạo cấp 1 do root cấp, chỉ root thấy / quản   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
   /** Được sửa / khóa / xóa / cấp key cho tài khoản này: root — mọi người; quản trị viên phòng — người trong phạm vi, trừ root và quản trị viên */
   // Lần 145: quản trị viên cấp trên quản cả quản trị viên của nút CẤP DƯỚI (bổ nhiệm / hạ quyền); không quản người ngang cấp hoặc chính mình
   const manages = u => root ? (u.role === 'root' || u.role === 'prov_lead' || org.ok(me, u)) : u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
     && (!auth.ADMINS.includes(u.role) || (u.role === 'admin' && u.department_id != null && u.department_id !== myDep));
   const NOT_MINE = { error: 'Tài khoản này không thuộc phạm vi quản trị của bạn.' };
   /** Kiểm tra quyền sẽ đặt cho tài khoản (role, phòng dep, id tài khoản đang sửa). Trả lỗi hoặc '' */
-  /** Sở mặc định để lãnh đạo cấp tỉnh xem khi vừa đăng nhập: sở thuộc nhánh có tên "Văn phòng…" (nếu có), không thì sở đầu tiên của nhánh */
+  /** Sở mặc định để lãnh đạo cấp 1 xem khi vừa đăng nhập: sở thuộc nhánh có tên "Văn phòng…" (nếu có), không thì sở đầu tiên của nhánh */
   const viewOrgOf = br => (adb.prepare("SELECT id FROM departments WHERE level = 2 AND parent_id = ? ORDER BY (name LIKE '%Văn phòng%') DESC, sort_order, id").get(br) || {}).id ?? null;
   const soPick = d => { const v = root && d && +d.org_id; return v && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(v) ? v : org.mine(me); };   // root chọn sở ngay ở ô "Thuộc đơn vị" (cấp Sở); không chọn → sở đang xem
   const roleRule = (role, dep, id = 0, so0 = null) => {
@@ -130,14 +130,14 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
     if (deptOf(d) === false) return ok(400, { error: 'Phòng không hợp lệ' });
-    // Lần 159: lãnh đạo cấp tỉnh (chỉ root tạo) gắn với một nút CẤP 1 (vd UBND tỉnh), không thuộc sở / phòng nào; sở mặc định để xem = sở "Văn phòng…" của nhánh
+    // Lần 159: lãnh đạo cấp 1 (chỉ root tạo) gắn với một nút CẤP 1 (vd UBND tỉnh), không thuộc sở / phòng nào; sở mặc định để xem = sở "Văn phòng…" của nhánh
     const prov = d.role === 'prov_lead'; let branch = null;
     if (prov || d.branch_id) {
       if (!root) return ok(403, ROOT_ONLY);
-      if (!prov) return ok(400, { error: 'Chỉ quyền "Lãnh đạo cấp tỉnh" mới gắn với cơ quan cấp 1.' });
+      if (!prov) return ok(400, { error: 'Chỉ quyền "Lãnh đạo cấp 1" mới gắn với cơ quan cấp 1.' });
       branch = +d.branch_id;
-      if (!branch || !adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 1').get(branch)) return ok(400, { error: 'Lãnh đạo cấp tỉnh phải gắn với một cơ quan cấp 1 (vd UBND tỉnh): hãy bấm "Chọn" ở ô "Thuộc đơn vị" rồi chọn cơ quan cấp 1.' });
-      if (deptOf(d) != null) return ok(400, { error: 'Lãnh đạo cấp tỉnh không thuộc phòng nào.' });
+      if (!branch || !adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 1').get(branch)) return ok(400, { error: 'Lãnh đạo cấp 1 phải gắn với một cơ quan cấp 1 (vd UBND tỉnh): hãy bấm "Chọn" ở ô "Thuộc đơn vị" rồi chọn cơ quan cấp 1.' });
+      if (deptOf(d) != null) return ok(400, { error: 'Lãnh đạo cấp 1 không thuộc phòng nào.' });
       if (!viewOrgOf(branch)) return ok(400, { error: 'Cơ quan cấp 1 này chưa có sở nào để xem.' });
     }
     const rr = roleRule(d.role, deptOf(d), 0, soPick(d)) || soRule(d.role, deptOf(d)) || depRule(deptOf(d)); if (rr) return ok(400, { error: rr });
@@ -168,13 +168,14 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     return ok(200, { values: feats.map(oid, defId) });
   }
   // ===== Cấu hình riêng từng sở (Lần 146): logo + file mẫu biên bản. Quản trị viên cấp sở / root (đang xem một sở). Cần phiên token (không có trong danh sách OTP) =====
-  const oc = p.match(/^\/api\/admin\/org-config(?:\/(logo|template\/(token|mat|simpki)))?$/);
+  const oc = p.match(/^\/api\/admin\/org-config(?:\/(logo|type|template\/(token|mat|simpki)))?$/);
   if (oc) {
     const orgcfg = require('./orgcfg'), so = org.of(me);
     if (!root && !auth.isSoAdmin(me)) return ok(403, { error: 'Chỉ quản trị viên cấp sở (hoặc root) cấu hình sở.' });
     if (so == null) return ok(400, { error: 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi cấu hình.' });
-    const node = adb.prepare('SELECT id, name FROM departments WHERE id = ?').get(so), defId = org.defaultOrgId();
-    if (!oc[1] && m === 'GET') return ok(200, { orgId: so, orgName: node.name, isDefault: so === defId, logoV: orgcfg.logoV(so), templates: orgcfg.templateInfo(so, defId) });
+    const node = adb.prepare('SELECT id, name, org_type FROM departments WHERE id = ?').get(so), defId = org.defaultOrgId();
+    if (oc[1] === 'type' && m === 'PUT') { const b = await readBody(req), t = b.org_type === 'dn' ? 'dn' : 'nn'; adb.prepare('UPDATE departments SET org_type = ? WHERE id = ?').run(t, so); A('org_config', `Loại tổ chức ${node.name}: ${t === 'dn' ? 'doanh nghiệp' : 'cơ quan nhà nước'}`); return ok(200, { orgType: t }); }
+    if (!oc[1] && m === 'GET') return ok(200, { orgId: so, orgName: node.name, orgType: node.org_type === 'dn' ? 'dn' : 'nn', isDefault: so === defId, logoV: orgcfg.logoV(so), templates: orgcfg.templateInfo(so, defId) });
     if (m === 'PUT' && +req.headers['content-length'] > (oc[1] === 'logo' ? 450 * 1024 : 3.2 * 1024 * 1024)) return ok(413, { error: oc[1] === 'logo' ? 'Logo lớn hơn 400 KB. Hãy dùng ảnh nhỏ hơn (khoảng 256 × 256 điểm ảnh).' : 'File mẫu lớn hơn 3 MB.' });
     try {
       if (oc[1] === 'logo' && m === 'PUT') { orgcfg.setLogo(so, await readRaw(req, 450 * 1024), String(req.headers['content-type'] || '').split(';')[0].trim()); A('org_config', `Logo ${node.name}: tải lên`); return ok(200, { logoV: orgcfg.logoV(so) }); }
@@ -212,7 +213,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       const set = r.set, changes = [];
       if ('department_id' in d) {
         const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
-        if (dep != null && u.role === 'prov_lead') return ok(400, { error: 'Lãnh đạo cấp tỉnh không thuộc phòng nào.' });
+        if (dep != null && u.role === 'prov_lead') return ok(400, { error: 'Lãnh đạo cấp 1 không thuộc phòng nào.' });
         if (dep !== (u.department_id || null) && u.role === 'root') return ok(400, { error: 'Quản trị hệ thống (root) thuộc cấp Sở, không gán vào phòng.' });
         if (dep !== (u.department_id || null) && depRule(dep)) return ok(400, { error: depRule(dep) });
         // Lần 139: chuyển sang đơn vị của SỞ KHÁC không làm bằng sửa tài khoản — tài khoản cũ vô hiệu hóa, tạo tài khoản mới ở sở kia (giữ nguyên lịch sử dữ liệu)
@@ -232,7 +233,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       if ('role' in d && d.role !== u.role) {
         if (u.id === me.id) return ok(400, { error: 'Không thể tự đổi quyền của chính mình' });
         if (u.role === 'root') return ok(400, { error: 'Không đổi được quyền của quản trị hệ thống (root).' });
-        if (d.role === 'prov_lead' || u.role === 'prov_lead') return ok(400, { error: 'Không đổi quyền từ / sang "Lãnh đạo cấp tỉnh" bằng sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới.' });
+        if (d.role === 'prov_lead' || u.role === 'prov_lead') return ok(400, { error: 'Không đổi quyền từ / sang "Lãnh đạo cấp 1" bằng sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới.' });
         const rr = roleRule(d.role, 'department_id' in set ? set.department_id : u.department_id || null, u.id); if (rr) return ok(400, { error: rr });
         set.role = d.role; changes.push(`quyền ${u.role} → ${d.role}`);
       } else if (u.role === 'admin' && 'department_id' in set) { // quản trị viên chuyển phòng: phòng mới chưa có quản trị viên, không để trống
@@ -387,10 +388,10 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   }
   const nk = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
   /** Tạo sở mới (nút cấp 2 dưới nút tỉnh), nhân bộ mẫu từ sở mặc định. Trả id */
-  const makeOrg = (name, short, l1Id) => {
+  const makeOrg = (name, short, l1Id, orgType) => {
     const l1 = { id: l1Id ?? (adb.prepare('SELECT parent_id FROM departments WHERE id = ?').get(org.defaultOrgId()) || {}).parent_id ?? adb.prepare('SELECT id FROM departments WHERE level = 1 ORDER BY id').get().id };
     const nid = adb.prepare("INSERT INTO departments (name, short_name, kind, parent_id, level, sort_order, created_at) VALUES (?, ?, 'so', ?, 2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments), ?)").run(name, short, l1.id, Date.now()).lastInsertRowid;
-    adb.prepare('UPDATE departments SET org_id = id WHERE id = ?').run(nid); org.cloneTemplate(nid, org.defaultOrgId());
+    adb.prepare('UPDATE departments SET org_id = id WHERE id = ?').run(nid); if (orgType === 'dn') adb.prepare("UPDATE departments SET org_type = 'dn' WHERE id = ?").run(nid); org.cloneTemplate(nid, org.defaultOrgId());
     return nid;
   };
   // Tạo các sở còn thiếu trong danh sách đã duyệt (cfg.ORG_SEED) — chỉ root; sở đã có (so tên) bỏ qua
@@ -456,7 +457,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       const l1 = body.parent_id ? adb.prepare('SELECT id FROM departments WHERE id = ? AND level = 1').get(+body.parent_id) : adb.prepare('SELECT id FROM departments WHERE level = 1 ORDER BY sort_order, id').get();
       if (!l1) return ok(400, { error: 'Hãy chọn cơ quan cấp 1 (UBND tỉnh…) cho sở này' });
       if (org.list().some(o => nk(o.name) === nk(name))) return ok(409, { error: `Đã có sở "${name}"` });
-      const id = makeOrg(name, short, l1.id); A('department_create', `Sở: ${name}`);
+      const id = makeOrg(name, short, l1.id, body.org_type); A('department_create', `${body.org_type === 'dn' ? 'Doanh nghiệp' : 'Sở'}: ${name}`);
       return ok(201, adb.prepare('SELECT * FROM departments WHERE id = ?').get(id));
     }
     if (!root) { body.parent_id = myDep; body.kind = 'phong'; } // phòng con của đơn vị mình

@@ -457,7 +457,10 @@
   }
   // ===== Hóa đơn (Lần 107): nơi mua / mục chi / ngày giờ / tài khoản nhập một lần, nhiều sản phẩm (tên + đơn giá) → server tách thành từng khoản chi =====
   const billRow = () => `<div class="fx-brow"><div class="fx-combo"><input class="fx-in" name="iname" maxlength="200" autocomplete="off" placeholder="Tên sản phẩm" aria-label="Tên sản phẩm" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div><div class="fx-qbox fx-bq"><button type="button" class="fx-step" data-step="-1" aria-label="Giảm số lượng"><i class="fa-solid fa-minus"></i></button><input name="iqty" inputmode="decimal" autocomplete="off" value="1" aria-label="Số lượng"><button type="button" class="fx-step" data-step="1" aria-label="Tăng số lượng"><i class="fa-solid fa-plus"></i></button></div><div class="fx-amt"><input name="iprice" inputmode="numeric" autocomplete="off" placeholder="Đơn giá" aria-label="Đơn giá"><span>₫</span></div><button type="button" class="fx-ibtn" data-act="del-item" aria-label="Bỏ sản phẩm"><i class="fa-solid fa-xmark"></i></button></div>`;
-  const billBody = acc => `<label class="fx-lbl">Chi từ tài khoản</label>${accPick('account_id', acc)}<label class="fx-lbl">Mục chi tiêu</label><div class="fx-chips" data-pick="category_id">${catChips(acc, 0)}</div>
+  const scanBox = () => `<div class="fx-scan" data-scan><div class="fx-scan-b"><button type="button" class="fx-btn fx-scan-cam" data-act="scan-cam"><i class="fa-solid fa-camera"></i> Chụp hóa đơn</button><button type="button" class="fx-btn" data-act="scan-pick"><i class="fa-regular fa-image"></i> Chọn ảnh</button></div>
+    <input type="file" accept="image/*" capture="environment" hidden data-scan-in="cam"><input type="file" accept="image/*" hidden data-scan-in="pick">
+    <div class="fx-scan-bar" data-scan-bar hidden><i></i></div><p class="fx-scan-s" data-scan-s role="status" aria-live="polite">Máy tự đọc nơi mua, ngày giờ và các món — ảnh được đọc ngay trên máy này, không gửi đi đâu và không lưu lại.</p></div>`;
+  const billBody = acc => `${window.FinScan && FinScan.supported() ? scanBox() : ''}<label class="fx-lbl">Chi từ tài khoản</label>${accPick('account_id', acc)}<label class="fx-lbl">Mục chi tiêu</label><div class="fx-chips" data-pick="category_id">${catChips(acc, 0)}</div>
     <label class="fx-lbl">Nơi mua (tùy chọn)</label><div class="fx-combo"><input class="fx-in" name="place" maxlength="100" autocomplete="off" placeholder="Ví dụ: Nhà thuốc Long Châu" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div>
     ${dateTime(today(), nowHM())}<label class="fx-lbl">Sản phẩm trong hóa đơn</label><div class="fx-bill" data-bill>${billRow()}</div>
     <button type="button" class="fx-btn fx-addi" data-act="add-item"><i class="fa-solid fa-plus"></i> Thêm sản phẩm</button>
@@ -493,6 +496,48 @@
       if (ev.target.name === 'iname') { ev.preventDefault(); ev.target.closest('.fx-brow').querySelector('[name="iprice"]').focus(); return; }
       if (ev.target.name === 'iprice') { ev.preventDefault(); const r = ev.target.closest('.fx-brow'); if (!r.nextElementSibling) f.querySelector('[data-act="add-item"]').click(); else r.nextElementSibling.querySelector('input').focus(); }
     });
+    // ----- Chụp / chọn ảnh hóa đơn → điền sẵn (đọc chữ ngay trên máy: js/fin-scan.js + js/ocr/) -----
+    const sc = f.querySelector('[data-scan]');
+    if (sc) {
+      const st = sc.querySelector('[data-scan-s]'), bar = sc.querySelector('[data-scan-bar]'), btns = sc.querySelectorAll('button');
+      const flash = el => { const x = el.closest('.fx-amt, .fx-combo') || el; x.classList.remove('fx-flash'); void x.offsetWidth; x.classList.add('fx-flash'); };
+      const say = (t, kind) => { st.textContent = t; st.className = 'fx-scan-s' + (kind ? ' ' + kind : ''); };
+      const fillFrom = r => {
+        const hasItems = items().some(x => x.name || x.amount);
+        let list = r.items; if (!list.length && r.total) list = [{ name: '', qty: 1, price: r.total }]; // chỉ đọc được tổng: một dòng tổng để người dùng đặt tên
+        if (r.place) { f.elements.place.value = r.place; flash(f.elements.place); }
+        if (r.day) { f.elements.day.value = r.day; flash(f.elements.day); }
+        if (r.tm) { f.elements.tm.value = r.tm; flash(f.elements.tm); }
+        if (list.length) {
+          box.innerHTML = list.map(() => billRow()).join('');
+          [...box.querySelectorAll('.fx-brow')].forEach((row, i) => {
+            const it = list[i]; row.querySelector('[name="iname"]').value = it.name; row.querySelector('[name="iqty"]').value = qtyTxt(it.qty); row.querySelector('[name="iprice"]').value = it.price.toLocaleString('vi-VN'); initRow(row);
+          });
+          sync(); total();
+        }
+        const parts = [r.place ? 'nơi mua' : '', r.day ? 'ngày giờ' : '', list.length ? (r.items.length ? r.items.length + ' sản phẩm' : 'tổng tiền') : ''].filter(Boolean);
+        if (!parts.length) { say('Chưa đọc được chữ nào. Hãy chụp lại: gần hơn, đủ sáng, hóa đơn phẳng và nằm trọn trong khung.', 'bad'); return; }
+        let msg = 'Đã điền ' + parts.join(', ') + '. Hãy kiểm tra lại từng dòng trước khi lưu.';
+        if (r.total && r.items.length && r.total !== r.sum) msg += ' Tổng trên hóa đơn ' + vnd(r.total) + ' khác tổng các món đọc được ' + vnd(r.sum) + ' (có thể do giảm giá hoặc đọc sót).';
+        else if (r.total && !r.items.length) msg += ' Chưa tách được từng món — hãy đặt tên cho dòng tổng, hoặc nhập lại từng món.';
+        say(msg, 'ok');
+        if (!r.items.length && list.length) box.querySelector('[name="iname"]').focus();
+      };
+      const run = async file => {
+        if (!file) return;
+        if (hasText() && !await ask('Thay các sản phẩm đã nhập bằng nội dung đọc từ ảnh?', { ok: 'Thay bằng ảnh' })) return;
+        btns.forEach(b => { b.disabled = true; }); bar.hidden = false; const fill = bar.firstElementChild; fill.style.transform = 'scaleX(.04)'; say('Đang xử lý ảnh…');
+        try {
+          const r = await FinScan.read(file, (t, pr) => { say(t); fill.style.transform = 'scaleX(' + Math.max(.04, pr || 0) + ')'; }, { today: today() });
+          fillFrom(r);
+        } catch (e) { say(e.message || 'Không đọc được ảnh này', 'bad'); }
+        finally { btns.forEach(b => { b.disabled = false; }); bar.hidden = true; }
+      };
+      const hasText = () => items().some(x => x.name || x.amount);
+      sc.querySelectorAll('[data-scan-in]').forEach(inp => { inp.addEventListener('change', () => { const file = inp.files && inp.files[0]; inp.value = ''; run(file); }); });
+      sc.querySelector('[data-act="scan-cam"]').onclick = () => sc.querySelector('[data-scan-in="cam"]').click();
+      sc.querySelector('[data-act="scan-pick"]').onclick = () => sc.querySelector('[data-scan-in="pick"]').click();
+    }
     bindCombo(f); box.querySelectorAll('.fx-brow').forEach(initRow); sync(); total();
     f.addEventListener('submit', async ev => {
       ev.preventDefault(); const err = f.querySelector('[data-err]'), btn = f.querySelector('button.pri'); err.textContent = '';
@@ -601,13 +646,13 @@
     });
   }
   /** Thêm / sửa giao dịch trong hộp thoại (thêm mới: có thẻ Chi tiêu / Thu nhập / Chuyển tiền) */
-  function txDialog(t, kind = 'out', acc) {
+  function txDialog(t, kind = 'out', acc, opt) {
     const draw = k => {
       const b = openDlg(t ? 'Sửa giao dịch' : k === 'bill' ? 'Thêm hóa đơn' : 'Thêm giao dịch', `${t ? '' : `<div class="fx-tabs">${[['out', 'Chi tiêu'], ['bill', 'Hóa đơn'], ['in', 'Thu nhập'], ['move', 'Chuyển tiền']].filter(([v]) => v !== 'move' || D.accounts.length > 1).map(([v, l]) => `<button type="button" data-k="${v}"${v === k ? ' class="on"' : ''}>${l}</button>`).join('')}</div>`}
         <form data-kind="${k}">${k === 'bill' ? billBody(acc && accOf(acc) ? acc : D.accounts[0].id) : formBody(k, t, { acc })}</form>`);
       b.querySelectorAll('[data-k]').forEach(x => { x.onclick = () => draw(x.dataset.k); });
       const f = b.querySelector('form');
-      if (k === 'bill') { bindBill(f, () => dlg.close()); setTimeout(() => f.querySelector('[name="iname"]').focus()); return; }
+      if (k === 'bill') { bindBill(f, () => dlg.close()); const cam = opt && opt.scan && f.querySelector('[data-scan-in="cam"]'); if (cam) { opt = null; cam.click(); return; } setTimeout(() => f.querySelector('[name="iname"]').focus()); return; } // opt.scan: mở thẳng máy ảnh (cùng lượt bấm nên trình duyệt cho phép)
       bindForm(f, t, () => dlg.close()); setTimeout(() => f.elements.amount && !t && f.elements.amount.focus());
     };
     draw(t ? t.kind : kind);
@@ -950,12 +995,12 @@
   $('fxAdd').onclick = () => txDialog(null, 'out', S.view === 'accounts' ? S.accId : 0);
   // Điện thoại (Lần 107): bấm nút + giữa thanh dưới → nhảy lên 2 lựa chọn Thêm giao dịch / Thêm hóa đơn (nền mờ nằm dưới thanh dưới để + còn bấm lại được)
   const fabBox = document.createElement('div'); fabBox.className = 'fx-fabm';
-  fabBox.innerHTML = '<div class="fx-fabm-scrim"></div><div class="fx-fabm-list"><button type="button" class="fx-fact bill" data-k="bill"><i class="fa-solid fa-receipt"></i><span>Thêm hóa đơn</span></button><button type="button" class="fx-fact tx" data-k="out"><i class="fa-solid fa-pen"></i><span>Thêm giao dịch</span></button></div>';
+  fabBox.innerHTML = '<div class="fx-fabm-scrim"></div><div class="fx-fabm-list"><button type="button" class="fx-fact scan" data-k="scan"><i class="fa-solid fa-camera"></i><span>Chụp hóa đơn</span></button><button type="button" class="fx-fact bill" data-k="bill"><i class="fa-solid fa-receipt"></i><span>Thêm hóa đơn</span></button><button type="button" class="fx-fact tx" data-k="out"><i class="fa-solid fa-pen"></i><span>Thêm giao dịch</span></button></div>';
   document.body.append(fabBox);
   const fabOpen = () => fabBox.classList.contains('open'), fabSet = on => { fabBox.classList.toggle('open', on); $('fxFab').classList.toggle('open', on); $('fxFab').setAttribute('aria-expanded', on); };
   $('fxFab').onclick = () => fabSet(!fabOpen());
   fabBox.querySelector('.fx-fabm-scrim').onclick = () => fabSet(false);
-  fabBox.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { fabSet(false); txDialog(null, b.dataset.k, S.view === 'accounts' ? S.accId : 0); }; });
+  fabBox.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { fabSet(false); const scan = b.dataset.k === 'scan'; txDialog(null, scan ? 'bill' : b.dataset.k, S.view === 'accounts' ? S.accId : 0, scan ? { scan: true } : null); }; });
   window.addEventListener('hashchange', () => fabSet(false));
   // Điện thoại (Lần 226): nút "Thêm" ở thanh dưới → nhảy lên 4 lựa chọn Ngân sách / Tiết kiệm / Khoản vay / Thống kê (cùng kiểu với nút +)
   const moreBox = document.createElement('div'); moreBox.className = 'fx-fabm fx-morem';

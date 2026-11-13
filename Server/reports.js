@@ -28,7 +28,7 @@ function build(u, q, { visibleTasks, taskStatus, deptOf }) {
     if (d < per.from && !finished && d < today) { T.backlog++; if (backlog.length < 60) backlog.push({ id: t.id, task: t.task, owner: t.owner || '', dept: deptOf(t), deadline: d, days: Math.round((new Date(today) - new Date(d)) / 864e5) }); }
     if (d < per.from || d > per.to) continue;
     T.due++; const k = finished ? 'done' : st === 'Trễ' ? 'late' : 'open'; T[k]++;
-    for (const [m, key] of [[byDept, deptOf(t) || '(Chưa rõ phòng)'], [byPrio, t.priority || '(Chưa đặt)'], [byField, t.field || '(Chưa có danh mục)']]) { const r = by(m, key); r.total++; r[k]++; }
+    for (const [m, key] of [[byDept, deptOf(t) || '(Chưa rõ phòng)'], [byPrio, t.priority || '(Chưa đặt)'], [byField, t.field || '(Chưa có danh mục)']].filter(([m]) => m !== byField || t.source !== 'web')) { const r = by(m, key); r.total++; r[k]++; }
   }
   const rows = m => [...m].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'vi'));
   const meet = db.prepare(`SELECT status, COUNT(*) AS c FROM meetings WHERE day >= ? AND day <= ?${org.only(u)} GROUP BY status`).all(per.from, per.to), mt = { total: 0, active: 0, cancelled: 0 };

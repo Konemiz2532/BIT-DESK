@@ -55,7 +55,8 @@ const Utils = {
 
   /** Trạng thái nhiệm vụ — server có bản giống hệt (taskStatus, Server/server.js) để lọc trang Nhiệm vụ: sửa một bên thì sửa cả hai */
   calcStatus(t) {
-    if (t.done || t.progress >= 1) return 'Hoàn thành';
+    if (t.source === 'web') { if (t.done) return 'Hoàn thành'; if (t.review === 'pending') return 'Chờ xác nhận'; }   // nhiệm vụ web: chỉ cấp trên xác nhận mới hoàn thành (giống taskStatus ở server)
+    else if (t.done || t.progress >= 1) return 'Hoàn thành';
     const today = new Date(); today.setHours(0, 0, 0, 0);
     if (t.start && t.start > today) return 'Lên lịch';
     if (!t.deadline) return 'Thường xuyên';
@@ -65,7 +66,7 @@ const Utils = {
 
   /** "Ngày còn lại": Quá hạn / Trễ 2h / Còn 3h / 5 ngày */
   remaining(t) {
-    if (t.status === 'Hoàn thành' || !t.deadline) return '';
+    if (t.status === 'Hoàn thành' || t.status === 'Chờ xác nhận' || !t.deadline) return '';
     const now = new Date(), today = new Date(); today.setHours(0, 0, 0, 0);
     const dl = new Date(t.deadline); dl.setHours(0, 0, 0, 0);
     if (dl < today) return 'Quá hạn';
@@ -189,13 +190,48 @@ const Utils = {
   }
 };
 
+/** Thuật ngữ theo LOẠI TỔ CHỨC (Lần 256): phần mềm phục vụ cả cơ quan nhà nước ('nn': Sở…) lẫn doanh nghiệp ('dn': Công ty…). Chỉ đổi cách gọi, không đổi quyền.
+ *  Terms.me() = theo tổ chức của người đang đăng nhập; Terms.of(loại); Terms.forOrg(id sở) tra theo cây tổ chức đã tải (window.__orgTypes). */
+const Terms = {
+  T: { nn: { org: 'Sở', orgLc: 'sở', lead: 'Lãnh đạo Sở', top: 'Cấp Sở', topLc: 'cấp sở', admin: 'Quản trị viên cấp sở' },
+       dn: { org: 'Công ty', orgLc: 'công ty', lead: 'Ban giám đốc', top: 'Cấp công ty', topLc: 'cấp công ty', admin: 'Quản trị viên công ty' } },
+  of(t) { return this.T[t === 'dn' ? 'dn' : 'nn']; },
+  me() { return this.of((window.__user || (window.Account && Account.user) || {}).orgType); },
+  forOrg(id) { return this.of(id != null && window.__orgTypes ? window.__orgTypes[id] : null); },
+  /** Doanh nghiệp: đổi cách gọi của cơ quan nhà nước trong MỌI chữ hiển thị (kể cả câu lỗi do máy chủ trả về). Cơ quan nhà nước: giữ nguyên. Không đụng "cơ sở", "sở hữu"… */
+  RULES: (() => {
+    const W = (s, f = 'u') => new RegExp('(?<![\\p{L}])' + s + '(?![\\p{L}])', 'g' + f), SO = '(?<![\\p{L}])(?<![Cc]ơ\\s)sở(?![\\p{L}])(?!\\s+(?:hữu|dĩ|trường|thích|tại|cứ|làm|thú))';
+    return [[W('Lãnh đạo Sở'), 'Ban giám đốc'], [W('lãnh đạo Sở'), 'ban giám đốc'], [W('lãnh đạo sở'), 'ban giám đốc'], [W('Quản trị viên cấp sở'), 'Quản trị viên công ty'], [W('quản trị viên cấp sở'), 'quản trị viên công ty'],
+      [W('Giám đốc, Phó Giám đốc Sở'), 'Giám đốc, Phó Giám đốc'], [W('cơ quan ngang sở'), 'tổ chức cùng cấp'], [W('Cấp Sở'), 'Cấp công ty'], [W('cấp [Ss]ở'), 'cấp công ty'],
+      [new RegExp(SO.replace('sở', 'Sở'), 'gu'), 'Công ty'], [new RegExp(SO, 'gu'), 'công ty'], [W('SỞ'), 'CÔNG TY']];
+  })(),
+  text(s) { if (typeof s !== 'string' || !s || this.me() !== this.T.dn) return s; for (const [re, to] of this.RULES) s = s.replace(re, to); return s; },
+  /** Đổi chữ trong cây DOM (chữ, title, placeholder, aria-label) — chỉ chạy với tổ chức doanh nghiệp; không đụng ô nhập / script / style */
+  dom(root) {
+    if (this.me() !== this.T.dn || !root) return;
+    const SKIP = /^(SCRIPT|STYLE|TEXTAREA|INPUT|CODE)$/, ATTR = ['title', 'placeholder', 'aria-label'];
+    const el = n => { if (n.nodeType !== 1 || SKIP.test(n.tagName) || n.closest('[data-nolocal]')) return; for (const a of ATTR) { const v = n.getAttribute(a); if (v) { const t = this.text(v); if (t !== v) n.setAttribute(a, t); } } };
+    if (root.nodeType === 3) { if (root.parentElement && !SKIP.test(root.parentElement.tagName) && !root.parentElement.closest('[data-nolocal]')) { const t = this.text(root.nodeValue); if (t !== root.nodeValue) root.nodeValue = t; } return; }
+    if (root.nodeType !== 1) return; el(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) { if (n.nodeType === 3) this.dom(n); else el(n); }
+  },
+  /** Bật cho tài khoản thuộc doanh nghiệp: đổi chữ hiện có + theo dõi chữ mới vẽ ra (idempotent) */
+  start() {
+    if (this.me() !== this.T.dn || this._ob) return;
+    this.dom(document.body);
+    this._ob = new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') this.dom(m.target); else m.addedNodes.forEach(n => this.dom(n)); } });
+    this._ob.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+};
+
 /** Hộp thoại giữa màn hình thay cho confirm / alert / prompt của trình duyệt. Trả về Promise:
  *  Dlg.confirm(msg) → true / false, Dlg.alert(msg) → khi đóng, Dlg.prompt(msg) → chuỗi đã nhập hoặc null nếu hủy.
  *  opts: { title, ok, cancel, danger, placeholder, value }. Câu hỏi xóa / thu hồi / vô hiệu hóa... tự dùng nút đỏ */
 const Dlg = {
   open(kind, msg, o = {}) {
     return new Promise(resolve => {
-      const e = Utils.esc, d = document.createElement('dialog');
+      const e = Utils.esc, d = document.createElement('dialog'); msg = Terms.text(msg); if (o.title) o = { ...o, title: Terms.text(o.title) };
       const danger = o.danger ?? (kind === 'confirm' && /^\s*(xóa|thu hồi|vô hiệu|rời|mời .* ra|đăng xuất|cấp lại)/i.test(msg));
       const title = o.title || (kind === 'alert' ? 'Thông báo' : kind === 'prompt' ? 'Nhập thông tin' : 'Xác nhận');
       const icon = kind === 'alert' ? 'fa-circle-info' : danger ? 'fa-triangle-exclamation' : kind === 'prompt' ? 'fa-pen' : 'fa-circle-question';

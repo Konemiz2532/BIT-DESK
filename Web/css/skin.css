@@ -25,7 +25,7 @@ html[data-theme="dark"] body.ats :is(.fx-btn.pri,.fx-tabs button.on,.fx-me .av,.
 
 /* ===== KHUNG CHUNG + QLCV ===== */
 body{background:var(--sk-page);color:var(--sk-ink)}
-body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}
+body::before,body::after{content:"";position:fixed;z-index:-1;pointer-events:none;border-radius:50%;filter:blur(50px);opacity:var(--sk-blobo)}
 body::before{right:-120px;top:-140px;width:760px;height:540px;background:var(--sk-blob1)}
 body::after{left:260px;bottom:-200px;width:760px;height:480px;background:var(--sk-blob2)}
 .app-sidebar,.app-main-wrap{position:relative;z-index:1}

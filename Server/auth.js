@@ -53,6 +53,8 @@ if (!colsOf('departments').includes('kind')) {
   adb.exec("ALTER TABLE departments ADD COLUMN kind TEXT NOT NULL DEFAULT 'phong'");
   adb.exec("UPDATE departments SET kind = 'donvi' WHERE lower(trim(name)) LIKE 'chi cục%' OR lower(trim(name)) LIKE 'trung tâm%'");
 }
+// Lần 256: loại tổ chức của nút cấp 2 — 'nn' cơ quan nhà nước (sở, ban, ngành…; mặc định) | 'dn' doanh nghiệp. Chỉ đổi cách GỌI trên giao diện (Sở / Công ty, Lãnh đạo Sở / Ban giám đốc), không đổi quyền
+if (!colsOf('departments').includes('org_type')) adb.exec("ALTER TABLE departments ADD COLUMN org_type TEXT NOT NULL DEFAULT 'nn'");
 if (!colsOf('departments').includes('parent_id')) adb.exec('ALTER TABLE departments ADD COLUMN parent_id INTEGER REFERENCES departments(id)');
 // Bản cũ: tên phòng UNIQUE toàn bảng → dựng lại bảng bỏ ràng buộc (giữ nguyên id). Tắt khóa ngoại trong lúc dựng để không xóa lây position_departments
 if (/\bUNIQUE\b/i.test((adb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'departments'").get() || {}).sql || '')) {
@@ -192,6 +194,19 @@ const isRoot = u => !!u && u.role === 'root';
 const isAdmin = u => !!u && ADMINS.includes(u.role);
 const DEPT_LEADS = ['dept_lead', 'sub_lead']; // lãnh đạo cấp phòng: xem nhiệm vụ / lĩnh vực của phòng mình (dept_lead ở đơn vị trực thuộc: cả phòng con)
 // Quản trị viên phòng xem nhiệm vụ / gói thầu của phòng mình như lãnh đạo phòng (không vào danh sách người duyệt — DEPT_LEADS)
+/** Cấp trên gần nhất của một người, theo TỔ CHỨC CẤP 1-2-3-4 (Lần 255) — không ngầm định "Sở": phần mềm phục vụ cả cơ quan nhà nước lẫn doanh nghiệp.
+ *  Bắt đầu từ đơn vị của người đó (người là lãnh đạo thì từ đơn vị cha), đi lên từng cấp 4 → 3 tới khi có lãnh đạo (DEPT_LEADS), rồi tới lãnh đạo đứng đầu tổ chức cấp 2 (unit_lead: giám đốc / phó giám đốc, lãnh đạo Sở…).
+ *  Dùng chung cho xác nhận hoàn thành nhiệm vụ và ký duyệt phiếu đề nghị. Rỗng = chưa có ai. */
+function nearestLeaders(ownerId, deptId, orgId) {
+  const o = adb.prepare('SELECT id, role FROM users WHERE id = ?').get(ownerId); if (!o) return [];
+  const tree = new Map(deptTree().map(d => [d.id, d])), q = (where, ...a) => adb.prepare(`SELECT id, full_name, username FROM users WHERE active = 1 AND id <> ? AND ${where} ORDER BY full_name`).all(ownerId, ...a);
+  let dep = deptId ? tree.get(deptId) : null, r = [];
+  if (dep && (DEPT_LEADS.includes(o.role) || o.role === 'admin')) dep = tree.get(dep.parent_id);
+  for (let i = 0; dep && dep.level >= 3 && !r.length && i < 8; i++, dep = tree.get(dep.parent_id))
+    r = q(`department_id = ? AND role IN (${DEPT_LEADS.map(() => '?').join(',')})`, dep.id, ...DEPT_LEADS);
+  if (!r.length && orgId != null) r = q("org_id = ? AND role = 'unit_lead'", orgId);
+  return r;
+}
 const isDeptLead = u => !!u && (DEPT_LEADS.includes(u.role) || u.role === 'admin');
 // Ràng buộc CHECK của cột role thiếu quyền nào trong ROLES (CSDL cũ: editor / viewer; bản trước 8.18: chưa có sub_lead) → dựng lại bảng users,
 // quyền không còn dùng → chuyên viên. Giữ nguyên id, không mất phiên đăng nhập (tắt khóa ngoại trong lúc dựng)
@@ -386,7 +401,7 @@ const deptParentId = id => { const r = id && adb.prepare('SELECT p.id FROM depar
 const isDept = id => !!id && !!adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level >= 3').get(+id);
 
 // ----- Cây 4 cấp (Lần 136): nút, tổ tiên, sở của một nút, quyền nhìn / sửa -----
-const nodeRows = () => adb.prepare('SELECT id, name, short_name, kind, parent_id, level, sort_order FROM departments ORDER BY level, sort_order, id').all();
+const nodeRows = () => adb.prepare('SELECT id, name, short_name, kind, parent_id, level, sort_order, org_type FROM departments ORDER BY level, sort_order, id').all();
 /** Đường từ gốc tới nút id: [nút tỉnh, nút sở, ..., nút id] */
 function ancestorsOf(id) {
   const by = new Map(nodeRows().map(r => [r.id, r])), out = [];
@@ -439,14 +454,14 @@ function canAddUnder(u, parentId, kind) {
 }
 /** Cây hiển thị cho người dùng u: [{ id, parent_id, level, name, short_name, kind, canAdd: [loại con thêm được], canEdit }] */
 function orgTreeFor(u) {
-  return visibleNodes(u).map(n => ({ id: n.id, parent_id: n.parent_id, level: n.level, name: n.name, short_name: n.short_name, kind: n.kind, asset_code: n.level === 2 ? n.asset_code || '' : '',
+  return visibleNodes(u).map(n => ({ id: n.id, parent_id: n.parent_id, level: n.level, name: n.name, short_name: n.short_name, kind: n.kind, org_type: n.level === 2 && n.org_type === 'dn' ? 'dn' : 'nn', asset_code: n.level === 2 ? n.asset_code || '' : '',
     canAdd: childKinds(n).filter(k => canAddUnder(u, n.id, k)), canEdit: canEditNode(u, n.id) }));
 }
 /** Nguồn nhiệm vụ của một phòng: 'sheet' | 'web'. Không thuộc phòng (cấp Sở) → web */
 const taskSource = id => id ? (deptTree().find(d => d.id === id) || {}).tasks_from || 'web' : 'web';
 const deptLabel = id => id ? (deptTree().find(d => d.id === id) || {}).label || '' : '';
 const deptShort = id => id ? (adb.prepare('SELECT short_name FROM departments WHERE id = ?').get(id) || {}).short_name || '' : '';
-const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), branchId: u.branch_id ?? null, features: u.role === 'root' ? null : require('./features').map((orgOfUser(u) || {}).id, (defaultOrg() || {}).id), orgName: (orgOfUser(u) || {}).name || '', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
+const publicUser = u => ({ id: u.id, username: u.username, duties: dutiesOf(u.id), departmentId: u.department_id || null, departmentName: deptLabel(u.department_id), departmentShort: deptShort(u.department_id), orgLogo: require('./orgcfg').logoV((orgOfUser(u) || {}).id), branchId: u.branch_id ?? null, features: u.role === 'root' ? null : require('./features').map((orgOfUser(u) || {}).id, (defaultOrg() || {}).id), orgName: (orgOfUser(u) || {}).name || '', orgType: (orgOfUser(u) || {}).org_type === 'dn' ? 'dn' : 'nn', email: u.email || '', fullName: u.full_name || u.username, role: u.role, mustChange: !!u.must_change_password,
   phone: u.phone || '', position: u.position || '', department: u.department || '', avatar: u.avatar || '', hasCover: !!u.cover, coverV: u.updated_at || 0, hasKey: !!u.admin_key_hash,
   keyAt: u.admin_key_at || null, keyUsedAt: u.admin_key_used_at || null, lastLoginAt: u.last_login_at || null, createdAt: u.created_at,
   passwordChangedAt: u.password_changed_at || null, twofa: !!u.totp_secret, finOnly: !!u.fin_only, orgId: u.role === 'root' ? null : u.org_id ?? null });
@@ -472,13 +487,13 @@ function sessionUser(req, res) {
   if (u.role === 'prov_lead') {   // Lần 159: lãnh đạo cấp tỉnh chọn SỞ ĐANG XEM trong các sở thuộc nhánh của mình (không có "tất cả"); chưa chọn → sở mặc định của tài khoản (Văn phòng UBND tỉnh)
     const r = adb.prepare('SELECT active_org FROM sessions WHERE id = ?').get(u.sid), a = r ? r.active_org : null;
     const okA = a && u.branchId && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2 AND parent_id = ?').get(a, u.branchId);
-    const act = okA ? a : (u.orgId ?? null), node = act ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(act) : null;
-    return { ...u, activeOrg: act, orgName: node ? node.name : '', orgLogo: require('./orgcfg').logoV(act) };
+    const act = okA ? a : (u.orgId ?? null), node = act ? adb.prepare('SELECT name, org_type FROM departments WHERE id = ?').get(act) : null;
+    return { ...u, activeOrg: act, orgName: node ? node.name : '', orgType: node && node.org_type === 'dn' ? 'dn' : 'nn', orgLogo: require('./orgcfg').logoV(act) };
   }
   if (u.role !== 'root') return u;
   const r = adb.prepare('SELECT active_org FROM sessions WHERE id = ?').get(u.sid), a = r ? r.active_org : null, def = (defaultOrg() || {}).id ?? null;
-  const act = a === 0 ? null : (a && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(a) ? a : def), node = act ? adb.prepare('SELECT name FROM departments WHERE id = ?').get(act) : null;
-  return { ...u, activeOrg: act, orgName: node ? node.name : 'Tất cả các sở', orgLogo: require('./orgcfg').logoV(act ?? (defaultOrg() || {}).id) };
+  const act = a === 0 ? null : (a && adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 2').get(a) ? a : def), node = act ? adb.prepare('SELECT name, org_type FROM departments WHERE id = ?').get(act) : null;
+  return { ...u, activeOrg: act, orgName: node ? node.name : 'Tất cả các sở', orgType: node && node.org_type === 'dn' ? 'dn' : 'nn', orgLogo: require('./orgcfg').logoV(act ?? (defaultOrg() || {}).id) };
 }
 function sessionUserBase(req, res) {
   const t = getCookie(req); if (!t) return null;
@@ -1094,6 +1109,6 @@ function cleanup() {
 }
 cleanup(); setInterval(cleanup, 36e5).unref();
 
-module.exports = { branchOfOrg, isSoAdmin, tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
+module.exports = { branchOfOrg, isSoAdmin, tokensOf, tokenCertProblem, addToken, removeToken, tokenCheck, adb, ROLES, ADMINS, isRoot, isAdmin, adminScope, inScope, adminsOver, SYS_POSITION, DEPT_LEADS, isDeptLead, nearestLeaders, sessionUser, handle, canWrite, unlocked, KEY_REQUIRED, csrfOk, ensureFirstAdmin, hashPassword, genPassword, checkPolicy,
   genKey, keyHash, audit, ipOf, isHttps, lockedFor, lockState, tempExpired, tempHours, profileFields, updateUser, publicUser, sessionList, dutiesOf, setDuties, hasDuty, canSee, isLead, positionList, positionFits, deptTree, deptSubtree, deptParentId, deptLabel, taskSource,
   isDept, repairOrgIds, dropUnique, ancestorsOf, defaultOrg, orgOfDept, orgOfUser, nodeOf, visibleNodes, canEditNode, childKinds, canAddUnder, orgTreeFor };

@@ -312,7 +312,7 @@ class ProposalPage {
     const U = window.__user || {}, root = U.role === 'root', allOrgs = root && !U.activeOrg, ro = !root ? ' disabled' : '';   // Lần 144: loại phiếu là danh mục chung; quản trị viên sở chỉ chọn người nhận + bật / tắt cho sở mình
     d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button><h3><i class="fa-solid fa-sliders"></i> Loại phiếu đề nghị</h3>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Danh mục loại phiếu dùng chung cho mọi sở${root ? ' (bạn quản tên, mẫu, thứ tự)' : ''}. Mỗi sở chọn <b>lĩnh vực</b> của mình cho từng loại: phiếu gửi tới <b>lãnh đạo</b> được gán lĩnh vực đó (Quản trị → Tài khoản).
-        ${allOrgs ? '<b>Đang xem tất cả các sở:</b> chọn một sở ở menu tài khoản (Đang xem sở) để gắn người nhận; ô "Dùng" ở đây bật / tắt loại phiếu cho cả tỉnh.' : ''}Loại đã có phiếu thì không xóa được, chỉ ẩn.</p>
+        ${allOrgs ? '<b>Đang xem tất cả các sở:</b> chọn một sở ở menu tài khoản (Đang xem sở) để gắn người nhận; ô "Dùng" ở đây bật / tắt loại phiếu cho mọi tổ chức.' : ''}Loại đã có phiếu thì không xóa được, chỉ ẩn.</p>
       <div class="table-wrap"><table><thead><tr><th>Tên loại</th><th>Mẫu</th><th>Lĩnh vực → người nhận</th><th>Dùng</th><th></th></tr></thead><tbody>
         ${list.map(t => `<tr data-id="${t.id}"><td><input name="name" value="${e(t.name)}" maxlength="100"${ro}></td>
           <td><select name="form"${ro}>${Object.entries(FORMS).map(([k, v]) => `<option value="${k}"${k === t.form ? ' selected' : ''}>${e(v.split(' (')[0])}</option>`).join('')}</select></td>

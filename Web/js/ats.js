@@ -94,7 +94,7 @@
   const refit = () => { Minutes.fill(C.rows, today()); C.noOf = new Map([...C.rows].sort((a, b) => b.id - a.id).map((r, i) => [r.id, i + 1])); };
   const kpi = (l, v, cls = '') => `<div class="fx-card as-kpi ${cls}"><small>${l}</small><b>${num(v)}</b></div>`;
   async function vCks(sub) {
-    if (!A.groups.cks) return empty('lock', 'Nhóm chữ ký số chỉ dành cho người được phân', 'Liên hệ quản trị viên cấp sở để được phân nhóm.');
+    if (!A.groups.cks) return empty('lock', 'Nhóm chữ ký số chỉ dành cho người được phân', 'Liên hệ ' + Terms.me().admin.toLowerCase() + ' để được phân nhóm.');
     sub = ['stats', 'list', 'min'].includes(sub) ? sub : 'stats';
     await loadCks();
     const tab = (k, t) => `<a href="#cks/${k}" class="${sub === k ? 'on' : ''}">${t}</a>`;
@@ -539,7 +539,7 @@
     const walk = (x, depth) => {
       const k = String(x.id), n = count(x); if (!n) return;
       if (!head(k, depth, 'l' + Math.min(x.level, 4), x.level <= 2 ? 'fa-sitemap' : 'fa-people-group', x.name, n)) return;
-      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', 'Lãnh đạo cấp sở'); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
+      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', 'Lãnh đạo ' + Terms.me().topLc); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
       (kids.get(k) || []).forEach(c => walk(c, depth + 1));
       if (x.level === 2) leaf('none' + k, depth + 1, 'fa-circle-question', 'Chưa thuộc phòng');
     };
@@ -547,7 +547,7 @@
     return out.join('') || `<tr><td colspan="${cols}">${empty('users', 'Chưa có người dùng nào trong sở')}</td></tr>`;
   }
   async function vAccess() {
-    if (!A.canAssign) return empty('lock', 'Chỉ root và quản trị viên cấp sở phân nhóm được');
+    if (!A.canAssign) return empty('lock', 'Chỉ root và ' + Terms.me().admin.toLowerCase() + ' phân nhóm được');
     const d = await req('GET', '/api/assets/access'), e = esc; ACC = d;
     setTimeout(() => {
       const tog = g => { const id = g.dataset.g; if (accShut.has(id)) accShut.delete(id); else accShut.add(id); $('acBody').innerHTML = accRows(ACC); };
@@ -828,7 +828,7 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
     try {
       ME = (await req('GET', '/api/auth/me')).user; A = await req('GET', '/api/assets/me'); A.restricted = !!(ME.tier && ME.tier !== 'token' && ME.role === 'admin'); Gate.sync(ME.unlockMs || 0);
     } catch (e) { view.innerHTML = guardErr(e); return; }
-    if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ quản trị viên cấp sở để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
+    if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ ' + Terms.me().admin.toLowerCase() + ' để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
     buildNav(); header(); render();
   })();
 })();

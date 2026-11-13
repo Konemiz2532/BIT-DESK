@@ -15,7 +15,7 @@ const PKG_DATES = [['close_date', 'Đóng thầu'], ['contract_end', 'Hết hạ
 function events(u, from, to, visibleTasks) {
   const out = [], today = isoD(new Date());
   for (const t of visibleTasks(u)) {
-    if (t.done || t.progress >= 1) continue;
+    if (t.done || (t.source !== 'web' && t.progress >= 1)) continue;
     const dl = reminders.parseDay(t.deadline); if (!dl) continue; const d = isoD(dl);
     if (d < from || d > to) continue;
     out.push({ kind: 'task', id: t.id, title: t.task, date: d, time: `${p2(t.dl_hour || 17)}:00`, who: t.owner || '', late: d < today, link: `tasks.html?task=${t.id}` });

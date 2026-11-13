@@ -76,6 +76,8 @@ tbody tr:hover { background: var(--b-f9fbff); }
 .badge.status-open { background:#3c78d81a; color:var(--t-3c78d8); }
 .badge.status-done { background:#27ae601a; color:var(--t-15803d); }
 .badge.status-late { background:#c0392b1a; color:var(--t-c0392b); }
+.badge.status-review { background:#d977061a; color:var(--t-b45309); }
+.badge.status-donelate { background:#27ae601a; color:var(--t-a16207); }   /* hoàn thành quá hạn (Lần 253) */
 .badge.status-sched { background:#8e44ad1a; color:var(--t-8e44ad); }
 .badge.status-freq { background:#16a0851a; color:var(--t-16a085); }
 

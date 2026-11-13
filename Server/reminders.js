@@ -23,7 +23,7 @@ const short = (s, n = 90) => { s = String(s || '').replace(/\s+/g, ' ').trim(); 
 
 /** Nhiệm vụ cần nhắc: { late, days } — late: đã trễ (days = số ngày quá hạn), không thì sắp đến hạn (days = số ngày còn lại); null = không nhắc */
 function dueOf(t, now) {
-  if (t.done || t.progress >= 1) return null;
+  if (t.done || t.review === 'pending' || (t.source !== 'web' && t.progress >= 1)) return null;   // nhiệm vụ web: chỉ hoàn thành khi cấp trên xác nhận; đã báo hoàn thành (chờ xác nhận) thì không nhắc trễ
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const st = parseDay(t.start_date); if (st && st > today) return null;
   const dl = parseDay(t.deadline); if (!dl) return null;
@@ -111,7 +111,7 @@ const LABEL = { task: 'nội dung', priority: 'ưu tiên', field: 'danh mục', 
   progress: 'tiến độ', start_date: 'ngày bắt đầu', deadline: 'hạn', dl_hour: 'giờ hạn' };
 const hanOf = t => { const d = parseDay(t.deadline); return d ? ` (hạn ${dmy(d)}${t.dl_hour != null && t.dl_hour !== 17 ? ' ' + p2(t.dl_hour) + ':00' : ''})` : ''; };
 /** kind: create | assign | edit | delete | restore. u = người thao tác; before / after = dòng tasks trước / sau */
-function taskEvent(kind, u, before, after) {
+function taskEvent(kind, u, before, after, extra = {}) {
   const t = after || before, who = u.fullName, name = id => { const r = id && adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(id); return r ? r.full_name || r.username : ''; };
   const send = (id, text) => { if (id && id !== u.id) chat.notify(id, text, 'task', t.id); };
   const q = `"${short(t.task, 120)}"`;
@@ -124,6 +124,11 @@ function taskEvent(kind, u, before, after) {
     const ch = Object.keys(LABEL).filter(k => String(before[k] ?? '') !== String(after[k] ?? '')); if (!ch.length) return;
     return send(t.owner_id, `${who} đã sửa nhiệm vụ ${q} của bạn: ${ch.map(k => LABEL[k]).join(', ')}${ch.includes('deadline') || ch.includes('dl_hour') ? hanOf(after) : ''}.`);
   }
+  const KT = k => k === 'late' ? 'quá hạn' : k === 'ontime' ? 'trong hạn' : '';
+  if (kind === 'report') return (extra.to || []).forEach(id => send(id, `${who} báo hoàn thành ${KT(after.claim_kind)} nhiệm vụ ${q}, có minh chứng — chờ bạn xác nhận.`));
+  if (kind === 'confirm') return send(t.owner_id, `${who} đã xác nhận nhiệm vụ ${q} hoàn thành ${KT(after.done_kind)}${extra.from && extra.from !== after.done_kind ? ` (bạn báo ${KT(extra.from)}, cấp trên chỉnh lại${after.review_note ? ': ' + short(after.review_note, 160) : ''})` : after.review_note ? ': ' + short(after.review_note, 160) : ''}.`);
+  if (kind === 'return') return send(t.owner_id, `${who} chưa chấp nhận kết quả nhiệm vụ ${q}: ${short(after.review_note, 200)}. Nhiệm vụ trở lại trạng thái đang thực hiện.`);
+  if (kind === 'reopen') return send(t.owner_id, `${who} đã mở lại nhiệm vụ ${q}${after.review_note ? ': ' + short(after.review_note, 160) : ''}.`);
   if (kind === 'delete') return send(t.owner_id, `${who} đã xóa nhiệm vụ ${q} của bạn (nằm trong Thùng rác, khôi phục được).`);
   if (kind === 'restore') return send(t.owner_id, `${who} đã khôi phục nhiệm vụ ${q} của bạn.`);
 }

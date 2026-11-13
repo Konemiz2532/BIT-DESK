@@ -19,7 +19,7 @@ class Api {
     }
     if (res.ok && raw) return res; // tải file (biên bản .docx)
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (${res.status})`);
+    if (!res.ok) throw new Error(Terms.text(data.error) || `Lỗi máy chủ (${res.status})`);
     return data;
   }
 
@@ -47,6 +47,8 @@ class Api {
     return { id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
       departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
       reject: !!r.reject, done: !!r.done, progress: r.progress || 0, files: r.files || [],
+      review: r.review || '', claimKind: r.claim_kind || '', doneKind: r.done_kind || '', reviewNote: r.review_note || '', confirmedBy: r.confirmed_by_name || '', doneAt: r.done_at || 0, reviewers: r.reviewers || [],
+      canReport: !!r.can_report, canReview: !!r.can_review, canReopen: !!r.can_reopen, canWithdraw: !!r.can_withdraw,   // Lần 253: báo hoàn thành → cấp trên gần nhất xác nhận
       start: Utils.parseDate(r.start_date), deadline: Utils.parseDate(r.deadline), dlHour: r.dl_hour || 17 };
   }
   /** Trang Nhiệm vụ: một trang đã lọc / sắp xếp ở server. o = { page, size, q, field, status, dept, owner, task } →
@@ -62,7 +64,7 @@ class Api {
     const { owners, depts, rows } = await this.req('GET', '/api/tasks/summary'), out = [];
     for (const [o, web, dep, priority, field, reject, done, progress, s, d, h, n] of rows) {
       const t = { owner: owners[o] || '', source: web ? 'web' : 'sheet', departmentId: dep || null, departmentName: dep ? depts[dep] || '' : '', priority, field,
-        reject: !!reject, done: !!done, progress: progress || 0, startRaw: s, deadlineRaw: d, start: Utils.parseDate(s), deadline: Utils.parseDate(d), dlHour: h || 17 };
+        reject: !!reject, done: done === 1 || done === 2, doneKind: done === 2 ? 'late' : done === 1 ? 'ontime' : '', review: done === 3 ? 'pending' : '', progress: progress || 0, startRaw: s, deadlineRaw: d, start: Utils.parseDate(s), deadline: Utils.parseDate(d), dlHour: h || 17 };
       for (let i = 0; i < n; i++) out.push({ ...t, id: -(out.length + 1) });
     }
     return out;
@@ -72,6 +74,8 @@ class Api {
   /** Thêm nhiệm vụ trên web: { canCreate, assignees: [{ id, name, departmentName }], source: 'sheet' | 'web' } */
   async taskMeta() { return CONFIG.DEMO ? { canCreate: false, assignees: [] } : this.req('GET', '/api/tasks/meta'); }
   async createTask(d) { return this.req('POST', '/api/tasks', d); }
+  /** Hoàn thành nhiệm vụ web: report {kind} (chủ trì) · withdraw · review {action: accept | adjust {kind} | return {note} | reopen {note}} (cấp trên gần nhất) → dòng nhiệm vụ mới */
+  async taskFlow(id, step, body = {}) { return this.req('POST', `/api/tasks/${id}/${step}`, body); }
   async deleteTask(id) { return this.req('DELETE', `/api/tasks/${id}`); }
   async taskTrash() { return CONFIG.DEMO ? [] : this.req('GET', '/api/tasks/trash'); }
   async restoreTask(id) { return this.req('POST', `/api/tasks/${id}/restore`, {}); }

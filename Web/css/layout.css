@@ -107,6 +107,7 @@ th.stk-l1, th.stk-l2, th.stk-r { background: var(--b-eef1f6); z-index: 2; }
 tbody tr:hover td.stk-l1, tbody tr:hover td.stk-l2, tbody tr:hover td.stk-r { background: var(--b-f9fbff); }
 
 #taskTable { min-width: 1750px; } #taskTable .col-task { min-width: 320px; width: 320px; }
+#taskTable.no-field th:nth-child(5), #taskTable.no-field td:nth-child(5) { display: none; }   /* Lần 254: nhiệm vụ web không có Danh mục */
 #taskTable tbody td.col-task { cursor: pointer; } #taskTable tbody td.col-task:hover { color: var(--t-2563eb); }   /* bấm tên nhiệm vụ = xem chi tiết (Lần 69) */
 #taskTable td { vertical-align: top; } #taskTable td:nth-child(n+6) { min-width: 90px; }
 #taskTable tr.web-owned td { background: var(--b-fffbea); }
@@ -222,7 +223,7 @@ dialog.td-dlg::backdrop, dialog.imp-dlg::backdrop { background: rgba(15, 23, 42,
 .b-ghost:hover { background: var(--b-e2e8f0); }
 
 .st-pill { font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.st-done { background: var(--b-dcfce7); color: var(--t-15803d); } .st-open { background: var(--b-dbeafe); color: var(--t-1d4ed8); } .st-late { background: var(--b-fee2e2); color: var(--t-b91c1c); }
+.st-done { background: var(--b-dcfce7); color: var(--t-15803d); } .st-open { background: var(--b-dbeafe); color: var(--t-1d4ed8); } .st-late { background: var(--b-fee2e2); color: var(--t-b91c1c); } .st-review { background: var(--b-fef3c7); color: var(--t-92400e); } .st-donelate { background: var(--b-fef3c7); color: var(--t-a16207); }
 .st-sched { background: var(--b-ede9fe); color: var(--t-6d28d9); } .st-freq { background: var(--b-ccfbf1); color: var(--t-0f766e); }
 .td-body { padding: 20px 24px 4px; } .td-lbl { margin: 0 0 6px; font-size: 12px; color: var(--t-64748b); }
 .td-title { margin: 0 0 14px; font-size: 16px; font-weight: 500; line-height: 1.55; color: var(--t-0f2557); white-space: pre-wrap; word-break: break-word; }
@@ -234,7 +235,16 @@ dialog.td-dlg::backdrop, dialog.imp-dlg::backdrop { background: rgba(15, 23, 42,
 .td-prog { padding: 16px 24px 0; } .td-prow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 13px; color: var(--t-64748b); }
 .td-pct { font-size: 18px; font-weight: 500; color: var(--t-12306b); }
 .td-bar { height: 8px; background: var(--b-e2e8f0); border-radius: 999px; overflow: hidden; } .td-bar div { height: 100%; background: var(--b-2563eb); }
-.td-done { margin: 8px 0 0; font-size: 12px; color: var(--t-64748b); } .td-done.yes { color: var(--t-15803d); }
+.td-done { margin: 8px 0 0; font-size: 12px; color: var(--t-64748b); } .td-done.yes { color: var(--t-15803d); } .td-done.pend { color: var(--t-b45309); font-weight: 600; }
+.dlg-foot { flex-wrap: wrap; } .dlg-foot [data-flow] { white-space: nowrap; }
+.td-rnote { display: block; margin-top: 2px; font-weight: 400; color: var(--t-64748b); white-space: pre-wrap; }
+/* Lần 253: chọn hoàn thành trong hạn / quá hạn */
+.flow-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 0; }
+.flow-kinds label { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 10px; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+.flow-kinds input { position: absolute; opacity: 0; pointer-events: none; }
+.flow-kinds label:has(input:checked) { border-color: var(--l-16a34a); background: var(--b-dcfce7); color: var(--t-15803d); }
+.flow-kinds label:has(input[value="late"]:checked) { border-color: var(--t-b45309); background: var(--b-fef3c7); color: var(--t-92400e); }
+.flow-kinds label:has(input:focus-visible) { outline: 2px solid var(--l-3b82f6); outline-offset: 2px; }
 .td-info { padding: 12px 24px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
 .td-info .td-card { padding: 12px 14px; } .td-k { margin: 0; font-size: 12px; color: var(--t-64748b); } .td-k i { margin-right: 5px; }
 .td-v { margin: 4px 0 0; font-size: 15px; font-weight: 500; color: var(--t-0f2557); } .td-v small { font-weight: 400; color: var(--t-64748b); font-size: 13px; }

@@ -93,13 +93,8 @@ const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, or
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
   LEFT JOIN departments dp ON dp.id = u.department_id
   WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3)) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
-/** Người ký duyệt: trưởng phòng (lãnh đạo phòng) của phòng người trình; phòng không có / người trình là trưởng phòng → lãnh đạo Sở cùng sở */
-const approversOf = p => {
-  const q = (where, ...a) => adb.prepare(`SELECT id, full_name, username FROM users WHERE active = 1 AND id <> ? AND ${where}`).all(p.created_by, ...a);
-  let r = p.creator_dept_id ? q(`department_id = ? AND role IN (${auth.DEPT_LEADS.map(() => '?').join(',')})`, p.creator_dept_id, ...auth.DEPT_LEADS) : [];
-  if (!r.length && p.org_id != null) r = q("org_id = ? AND role = 'unit_lead'", p.org_id);
-  return r;
-};
+/** Người ký duyệt: cấp trên gần nhất của người trình theo tổ chức cấp 1-2-3-4 (auth.nearestLeaders): lãnh đạo phòng → đơn vị cha → … → lãnh đạo đứng đầu tổ chức (giám đốc / lãnh đạo Sở) */
+const approversOf = p => auth.nearestLeaders(p.created_by, p.creator_dept_id, p.org_id);
 const isApprover = (u, p) => !!u && p.status === 'approval' && approversOf(p).some(a => a.id === u.id);
 const signOn = oid => features.on(oid, 'propsign', org.defaultOrgId());
 const isHandler = (u, p) => handlersOf(p.duty_id).some(h => h.id === u.id);
@@ -253,7 +248,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
       if (!auth.tokensOf(u.id, true).length) return ok(400, { error: 'Phiếu đề nghị phải ký số bằng token. Tài khoản của bạn chưa đăng ký token còn hạn (Thông tin tài khoản → Bảo mật đăng nhập).' });
       const ap = approversOf({ created_by: u.id, creator_dept_id: v.creator_dept_id, org_id: v.org_id });
       if (!ap.length) return ok(400, { error: 'Chưa có trưởng phòng (hoặc lãnh đạo Sở) để ký duyệt phiếu của bạn. Hãy báo quản trị viên.' });
-      if (!ap.some(a => auth.tokensOf(a.id, true).length)) return ok(400, { error: `Người ký duyệt (${ap.map(a => a.full_name || a.username).join(', ')}) chưa đăng ký token còn hạn. Hãy báo quản trị viên.` });
+      // Người ký duyệt chưa có token KHÔNG chặn việc trình (người dùng chốt 13/11/2026): phiếu cứ trình, khi duyệt họ cần token thì mới phải đăng ký
       v.status = 'draft'; v.flow = 1;
     }
     if (d.meeting_id) { // chuẩn bị cho một cuộc họp trong Lịch họp

@@ -68,8 +68,8 @@ p{margin:4pt 0}.c{text-align:center}table.l{border-collapse:collapse;width:100%}
 table.s{width:100%;margin-top:14pt}table.s td{text-align:center;vertical-align:top;width:50%}</style></head><body>
 <p class="c"><b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br><b>Độc lập - Tự do - Hạnh phúc</b><br>-----------------</p>
 <p class="c" style="margin-top:14pt"><b style="font-size:15pt">BIÊN BẢN BÀN GIAO</b><br><b>Chứng thư số chuyên dùng</b><br>Số: ${esc(code)}</p>
-<p>${docs ? `Căn cứ văn bản đề nghị số: ${esc(docs)}.<br>` : ''}Hôm nay, ${when}, tại Sở Khoa học và Công nghệ tỉnh Ninh Bình, chúng tôi gồm:</p>
-<p><b>I. BÊN GIAO:</b> Sở Khoa học và Công nghệ tỉnh Ninh Bình (Phòng Chuyển đổi số)<br>Đại diện: ........................................ Chức vụ: ........................................</p>
+<p>${docs ? `Căn cứ văn bản đề nghị số: ${esc(docs)}.<br>` : ''}Hôm nay, ${when}, tại ${esc((window.__user && window.__user.orgName) || CONFIG.ORG_NAME)}, chúng tôi gồm:</p>
+<p><b>I. BÊN GIAO:</b> ${esc((window.__user && window.__user.orgName) || CONFIG.ORG_NAME)}${window.__user && window.__user.departmentName ? ' (' + esc(window.__user.departmentName) + ')' : ''}<br>Đại diện: ........................................ Chức vụ: ........................................</p>
 <p><b>II. BÊN NHẬN:</b> ${esc(g.manager)}<br>Đại diện: ........................................ Chức vụ: ........................................</p>
 <p><b>III. NỘI DUNG BÀN GIAO:</b> Bên giao bàn giao cho bên nhận ${g.rows.length} chứng thư số chuyên dùng, gồm:</p>
 <table class="l"><tr><th>STT</th><th>Tên chứng thư số</th><th>Mã thiết bị</th><th>Loại thiết bị</th><th>Ghi chú</th></tr>${body}</table>
