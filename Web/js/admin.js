@@ -19,8 +19,8 @@ const LOGIN_REASONS = { login: 'Đăng nhập', bad_password: 'Sai mật khẩu'
   no_2fa: 'Admin chưa đăng ký 2 lớp' };
 /** Thứ tự trong danh sách tài khoản: theo thứ tự chức vụ ở tab Chức vụ; chức vụ trống / không có trong danh sách: xếp sau, theo quyền */
 const ROLE_RANK = { prov_lead: 0, unit_lead: 1, dept_lead: 2, sub_lead: 3, admin: 4, specialist: 4, root: 4 };
-/** Tên sở (nút cấp 2 trong cây tổ chức); chưa tải cây thì tên mặc định trong cấu hình */
-const orgNameOf = id => ((window.__orgTree || []).find(n => n.id === id) || {}).name || orgName();   // Lần 161: tên sở theo id (root xem toàn bộ ở Quản trị)
+/** Tên tổ chức (nút cấp 2 trong cây tổ chức); chưa tải cây thì tên mặc định trong cấu hình */
+const orgNameOf = id => ((window.__orgTree || []).find(n => n.id === id) || {}).name || orgName();   // Lần 161: tên tổ chức theo id (root xem toàn bộ ở Quản trị)
 const orgName = () => (window.__user && window.__user.orgName) || (((window.__orgTree || []).find(n => n.level === 2)) || {}).name || CONFIG.ORG_NAME;
 const PROFILE_FORM = [['fullName', 'Họ và tên *'], ['email', 'Email'], ['phone', 'Số điện thoại'], ['position', 'Chức vụ'], ['department', 'Đơn vị công tác (ghi chú)']];
 
@@ -33,10 +33,10 @@ window.PageInit = api => {
   const fail = err => Utils.showError(err.message);
   // root (quản trị hệ thống): toàn bộ; quản trị viên phòng: chỉ phạm vi phòng mình (máy chủ đã lọc dữ liệu và tự chặn — ở đây chỉ ẩn nút / lựa chọn không dùng được)
   const isRoot = () => document.body.classList.contains('is-root');
-  const roleBadge = (r, u) => { const k = u ? Role.legacy(u) : r; return `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[k] || 's-ok'}">${e(k === 'admin' && u && !u.departmentId ? Terms.forOrg(u.orgId).admin : k === 'unit_lead' && u ? Terms.forOrg(u.orgId).lead : k === 'specialist' && u ? Terms.forOrg(u.orgId).staff : ROLE_NAMES[k] || k)}</span>`; };
+  const roleBadge = (r, u) => { const k = u ? Role.legacy(u) : r; return `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[k] || 's-ok'}">${e(k === 'admin' && u && !u.departmentId ? 'Quản trị viên tổ chức' : ROLE_NAMES[k] || k)}</span>`; };
   const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
   const exp = u => u.mustChange && u.tempExpired;   // mật khẩu tạm quá hạn: điện thoại thay nhãn Hoạt động bằng nhãn này (máy tính: nhãn + ghi chú như cũ)
-  // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Sở → như cũ
+  // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Tổ chức → như cũ
   const deptCell = u => {
     const d = S.departments.find(x => x.id === u.departmentId) || {}, full = `<b>${e(u.departmentName)}</b>`;
     if (d.depth > 0) return `<b class="m-hide">${e(u.departmentName)}</b>`;
@@ -47,12 +47,12 @@ window.PageInit = api => {
     return `<div class="user-cell">${a}<div><b>${e(u.fullName || u.full_name)}</b><small>${e(u.username)}${u.id === meId() || u.user_id === meId() ? ' • bạn' : ''}</small></div></div>`; };
 
   // ===== Tabs =====
-  /** Lần 146: Cấu hình sở — logo + file mẫu biên bản của sở đang quản (quản trị viên cấp sở, hoặc root đang xem một sở) */
+  /** Lần 146: Cấu hình tổ chức — logo + file mẫu biên bản của tổ chức đang quản (quản trị viên tổ chức, hoặc root đang xem một tổ chức) */
   async function loadOrgCfg() {
     let c; try { c = await api.req('GET', '/api/admin/org-config'); } catch (err) { $('ocBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
-    $('ocName').textContent = c.orgName; window.__orgTypes = { ...(window.__orgTypes || {}), [c.orgId]: c.orgType };
-    const SRC = { org: '<span class="badge s-ok">Mẫu riêng của sở</span>', default: '<span class="badge s-info">Mẫu chung (sở mặc định)</span>', none: '<span class="badge s-warn">Chưa có — chưa xuất được</span>' };
-    $('ocBody').innerHTML = `<h3>Logo</h3><div class="oc-logo"><img id="ocImg" alt="Logo sở" src="${c.logoV ? '/api/org/logo?v=' + c.logoV : 'asset/logo_cds.png'}" style="height:72px;max-width:220px;object-fit:contain;background:var(--card, #fff);border:1px solid var(--line, #ddd);border-radius:8px;padding:6px">
+    $('ocName').textContent = c.orgName;
+    const SRC = { org: '<span class="badge s-ok">Mẫu riêng của tổ chức</span>', default: '<span class="badge s-info">Mẫu chung (tổ chức mặc định)</span>', none: '<span class="badge s-warn">Chưa có — chưa xuất được</span>' };
+    $('ocBody').innerHTML = `<h3>Logo</h3><div class="oc-logo"><img id="ocImg" alt="Logo tổ chức" src="${c.logoV ? '/api/org/logo?v=' + c.logoV : 'asset/logo_cds.png'}" style="height:72px;max-width:220px;object-fit:contain;background:var(--card, #fff);border:1px solid var(--line, #ddd);border-radius:8px;padding:6px">
         <div class="oc-act"><label class="btn ghost"><i class="fa-solid fa-upload"></i> Tải logo (PNG / JPG / WEBP, ≤ 400 KB)<input type="file" id="ocLogo" accept="image/png,image/jpeg,image/webp" hidden></label>
         ${c.logoV ? '<button type="button" class="btn ghost danger" id="ocLogoDel"><i class="fa-solid fa-trash"></i> Dùng logo mặc định</button>' : '<span class="muted-s">Đang dùng logo mặc định</span>'}</div></div>
       <h3 style="margin-top:20px">File mẫu biên bản</h3><div class="table-wrap"><table><thead><tr><th>Biên bản</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
@@ -62,16 +62,14 @@ window.PageInit = api => {
     const put = async (url, file, type) => { const r = await fetch(url, { method: 'PUT', credentials: 'same-origin', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': type }, body: file }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Không tải lên được'); };
     $('ocLogo').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await put('/api/admin/org-config/logo', f, f.type); Utils.toast('Đã đổi logo'); Account.refresh && Account.refresh(); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } };
     if ($('ocLogoDel')) $('ocLogoDel').onclick = async () => { try { await api.req('DELETE', '/api/admin/org-config/logo'); Account.refresh && Account.refresh(); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } };
-    $('ocBody').insertAdjacentHTML('afterbegin', `<h3>Loại tổ chức</h3><div class="oc-type"><select id="ocType" aria-label="Loại tổ chức"><option value="nn"${c.orgType === 'dn' ? '' : ' selected'}>Cơ quan nhà nước (Sở, ban, ngành…)</option><option value="dn"${c.orgType === 'dn' ? ' selected' : ''}>Doanh nghiệp (Công ty…)</option></select><p class="muted-s" style="margin:6px 0 16px">Chỉ đổi cách gọi trên giao diện (Sở ↔ Công ty, Lãnh đạo Sở ↔ Ban giám đốc); quyền và dữ liệu giữ nguyên.</p></div>`);
-    $('ocType').onchange = async ev => { try { await api.req('PUT', '/api/admin/org-config/type', { org_type: ev.target.value }); Utils.toast('Đã đổi loại tổ chức'); Account.refresh && Account.refresh(); window.__orgTypes[c.orgId] = ev.target.value; await loadUsers(); } catch (err) { Dlg.alert(err.message); } };
     $('ocBody').querySelectorAll('[data-tpl]').forEach(inp => { inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await put('/api/admin/org-config/template/' + inp.closest('tr').dataset.key, f, 'application/octet-stream'); Utils.toast('Đã tải file mẫu'); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
-    $('ocBody').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => { if (!await Dlg.confirm('Xóa file mẫu riêng của sở? (Sở mặc định quay về mẫu chung; sở khác sẽ chưa xuất được biên bản.)')) return; try { await api.req('DELETE', '/api/admin/org-config/template/' + b.closest('tr').dataset.key); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
+    $('ocBody').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => { if (!await Dlg.confirm('Xóa file mẫu riêng của tổ chức? (Tổ chức mặc định quay về mẫu chung; tổ chức khác sẽ chưa xuất được biên bản.)')) return; try { await api.req('DELETE', '/api/admin/org-config/template/' + b.closest('tr').dataset.key); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
   }
-  /** Lần 155: bảng sở × chức năng (chỉ root) */
+  /** Lần 155: bảng tổ chức × chức năng (chỉ root) */
   async function loadFeatures() {
     let c; try { c = await api.req('GET', '/api/admin/org-features'); } catch (err) { $('featBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
-    $('featBody').innerHTML = `<div class="table-wrap"><table><thead><tr><th>Sở</th>${c.features.map(f => `<th style="text-align:center">${e(f.label)}</th>`).join('')}</tr></thead><tbody>
-      ${c.orgs.map(o => `<tr data-org="${o.id}"><td><b>${e(o.name)}</b>${o.isDefault ? ' <small class="muted-s">(sở mặc định)</small>' : ''}</td>
+    $('featBody').innerHTML = `<div class="table-wrap"><table><thead><tr><th>Tổ chức</th>${c.features.map(f => `<th style="text-align:center">${e(f.label)}</th>`).join('')}</tr></thead><tbody>
+      ${c.orgs.map(o => `<tr data-org="${o.id}"><td><b>${e(o.name)}</b>${o.isDefault ? ' <small class="muted-s">(tổ chức mặc định)</small>' : ''}</td>
         ${c.features.map(f => `<td style="text-align:center"><input type="checkbox" data-feat="${f.key}" ${o.values[f.key] ? 'checked' : ''} aria-label="${e(f.label)} - ${e(o.name)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     $('featBody').querySelectorAll('[data-feat]').forEach(cb => { cb.onchange = async () => {
       try { await api.req('PUT', '/api/admin/org-features', { orgId: +cb.closest('tr').dataset.org, feature: cb.dataset.feat, enabled: cb.checked }); Utils.toast(cb.checked ? 'Đã bật' : 'Đã tắt'); }
@@ -104,21 +102,21 @@ window.PageInit = api => {
   // ===== Tài khoản =====
   S.openGroups = new Set((() => { try { return JSON.parse(localStorage.getItem('admin:openGroups') || '["admin"]'); } catch { return ['admin']; } })());
   async function loadUsers() {
-    [S.users, S.duties, S.departments, S.positions, S.orgTree] = await Promise.all([...['users', 'duties', 'departments', 'positions'].map(k => api.req('GET', '/api/admin/' + k)), api.req('GET', '/api/org/tree')]); window.__orgTree = S.orgTree; window.__orgTypes = Object.fromEntries((S.orgTree || []).filter(n => n.level === 2).map(n => [n.id, n.org_type])); // Lần 137: cây 4 cấp người dùng được nhìn thấy
+    [S.users, S.duties, S.departments, S.positions, S.orgTree] = await Promise.all([...['users', 'duties', 'departments', 'positions'].map(k => api.req('GET', '/api/admin/' + k)), api.req('GET', '/api/org/tree')]); window.__orgTree = S.orgTree; // Lần 137: cây 4 cấp người dùng được nhìn thấy
     S.loaded.users = true;
-    S.orgDepts = S.departments; if (isRoot()) try { S.orgDepts = await api.req('GET', '/api/admin/departments?all=1'); } catch { /* phiên OTP */ }   // trang Cơ cấu tổ chức của root: phòng của mọi sở
-    try { // khối sở trong bảng tài khoản: mở sẵn lần đầu thấy sở đó, sau đó nhớ lựa chọn của người dùng
+    S.orgDepts = S.departments; if (isRoot()) try { S.orgDepts = await api.req('GET', '/api/admin/departments?all=1'); } catch { /* phiên OTP */ }   // trang Cơ cấu tổ chức của root: phòng của mọi tổ chức
+    try { // khối tổ chức trong bảng tài khoản: mở sẵn lần đầu thấy tổ chức đó, sau đó nhớ lựa chọn của người dùng
       const seen = new Set(JSON.parse(localStorage.getItem('admin:orgSeen') || '[]'));
       (S.orgTree || []).filter(n => n.level === 1 || n.level === 2).forEach(n => { if (!seen.has(n.id)) { seen.add(n.id); S.openGroups.add((n.level === 1 ? 'br' : 'org') + n.id); } });   // Lần 160: thêm tầng cơ quan cấp 1
       localStorage.setItem('admin:orgSeen', JSON.stringify([...seen])); localStorage.setItem('admin:openGroups', JSON.stringify([...S.openGroups]));
     } catch { /* bỏ qua */ }
-    S.orgMissing = []; if (isRoot()) try { S.orgMissing = (await api.req('GET', '/api/admin/orgs/missing')).missing || []; } catch { /* phiên OTP: chưa tạo sở được */ }
-    $('orgSeed').hidden = !S.orgMissing.length; $('orgSeed').textContent = S.orgMissing.length ? ` Tạo các sở còn thiếu (${S.orgMissing.length})` : '';
+    S.orgMissing = []; if (isRoot()) try { S.orgMissing = (await api.req('GET', '/api/admin/orgs/missing')).missing || []; } catch { /* phiên OTP: chưa tạo tổ chức được */ }
+    $('orgSeed').hidden = !S.orgMissing.length; $('orgSeed').textContent = S.orgMissing.length ? ` Tạo các tổ chức còn thiếu (${S.orgMissing.length})` : '';
     $('cUsers').textContent = S.users.length; $('cKeys').textContent = S.users.filter(u => u.hasKey && !isAdminRole(u.role)).length; $('cDuties').textContent = S.duties.length; $('cPos').textContent = S.positions.length; $('cOrg').textContent = S.departments.length;
     const sel = $('uDuty'), cur = sel.value; sel.length = 1;
     S.duties.forEach(d => sel.add(new Option(`${d.code} — ${d.name}`, d.id))); sel.value = cur;
     const os = $('oDept'), oc = os.value;
-    os.innerHTML = '<option value="">Tất cả nơi</option><option value="shared">Dùng chung mọi nơi</option><option value="so">Cấp Sở</option>' + Utils.deptOptions(S.departments);
+    os.innerHTML = '<option value="">Tất cả nơi</option><option value="shared">Dùng chung mọi nơi</option><option value="so">Cấp tổ chức</option>' + Utils.deptOptions(S.departments);
     os.value = [...os.options].some(o => o.value === oc) ? oc : '';
     fillOrgFilter();
     renderUsers(); renderDuties(); renderDepartments(); renderPositions(); renderKeys(); Utils.showError('');
@@ -127,7 +125,7 @@ window.PageInit = api => {
         <button type="button" class="icon-act" data-act="edit" title="Sửa thông tin, quyền"><i class="fa-solid fa-pen"></i></button>
         <button type="button" class="icon-act" data-act="reset" title="Cấp lại mật khẩu tạm"><i class="fa-solid fa-key"></i></button>
         ${isRoot() && u.finStatus ? `<button type="button" class="icon-act${u.finStatus === 'active' ? ' on' : ''}" data-act="fin" title="${{ active: 'Đang được dùng Quản lý chi tiêu — bấm để thu hồi', pending: 'Đang chờ duyệt — bấm để duyệt Quản lý chi tiêu' }[u.finStatus] || 'Cấp quyền dùng Quản lý chi tiêu ngay'}"><i class="fa-solid fa-wallet"></i></button>` : ''}
-        ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang sở khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
+        ${u.active && !isAdminRole(u.role) ? '<button type="button" class="icon-act" data-act="transfer" title="Chuyển công tác sang tổ chức khác"><i class="fa-solid fa-right-left"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="logout" title="Đăng xuất mọi thiết bị"${u.sessions ? '' : ' disabled'}><i class="fa-solid fa-right-from-bracket"></i></button>
         ${u.fails ? '<button type="button" class="icon-act" data-act="unlock" title="Gỡ khóa đăng nhập / admin_key"><i class="fa-solid fa-unlock"></i></button>' : ''}
         <button type="button" class="icon-act" data-act="toggle" title="${u.active ? 'Vô hiệu hóa' : 'Kích hoạt lại'}"${u.id === meId() ? ' disabled' : ''}><i class="fa-solid ${u.active ? 'fa-user-slash' : 'fa-user-check'}"></i></button>
@@ -141,10 +139,10 @@ window.PageInit = api => {
     $('uGroupWrap').style.display = flat ? 'none' : ''; $('uFlatWrap').hidden = !flat; $('uOrgBox').hidden = !flat;
     document.querySelectorAll('#uView button').forEach(b => b.classList.toggle('on', b.dataset.v === (flat ? 'flat' : 'group')));
     if (flat) return renderFlat(list);
-    // Nhóm theo phòng: lãnh đạo Sở (quyền lãnh đạo đơn vị, hoặc không thuộc phòng và giữ chức vụ cấp Sở) vào nhóm Sở; trong nhóm: theo thứ tự chức vụ
+    // Nhóm theo phòng: lãnh đạo tổ chức (quyền lãnh đạo đơn vị, hoặc không thuộc phòng và giữ chức vụ cấp tổ chức) vào nhóm Tổ chức; trong nhóm: theo thứ tự chức vụ
     const posOf = u => S.positions.find(x => x.name.toLowerCase() === String(u.position || '').trim().toLowerCase());
     const posRank = u => { const i = S.positions.indexOf(posOf(u)); return i >= 0 ? i : S.positions.length + (ROLE_RANK[u.role] ?? 5); };
-    // Lần 141: gom theo SỞ → phòng. Nhiều sở: mỗi sở một khối có dòng tiêu đề (bấm để gấp / mở), trong khối: người cấp sở, rồi từng phòng / đơn vị của sở đó; một sở: như trước
+    // Lần 141: gom theo TỔ CHỨC → phòng. Nhiều tổ chức: mỗi tổ chức một khối có dòng tiêu đề (bấm để gấp / mở), trong khối: người cấp tổ chức, rồi từng phòng / đơn vị của tổ chức đó; một tổ chức: như trước
     const orgNodes = (S.orgTree || []).filter(n => n.level === 2), depAll = isRoot() ? (S.orgDepts || S.departments) : S.departments, firstOrg = (orgNodes[0] || {}).id, withOrg = orgNodes.length > 1, branches = (S.orgTree || []).filter(n => n.level === 1), withBranch = branches.length > 1;   // Lần 160: nhiều cơ quan cấp 1 (UBND tỉnh, Khối Doanh nghiệp…) → thêm tầng trên cùng
     const isSo = u => Role.isUnit(u) || (!u.departmentId && !!(posOf(u) || {}).at_so); // Giám đốc Trung tâm thuộc phòng Trung tâm → nhóm phòng
     const uOrg = u => u.orgId || firstOrg;
@@ -153,7 +151,7 @@ window.PageInit = api => {
     const sortU = (a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi');
     const mk = g => ({ ...g, users: list.filter(u => groupOf(u) === g.key).sort(sortU) });
     const blocks = orgNodes.map(n => {
-      const subs = [mk({ key: 'so' + n.id, name: withOrg ? Terms.forOrg(n.id).leadGroup : n.name, icon: 'fa-landmark', inOrg: true }),
+      const subs = [mk({ key: 'so' + n.id, name: withOrg ? 'Lãnh đạo tổ chức' : n.name, icon: 'fa-landmark', inOrg: true }),
         ...depAll.filter(d => d.org_id === n.id).map(d => mk({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0, inOrg: true })),
         mk({ key: 'none' + n.id, name: 'Chưa thuộc phòng', icon: 'fa-circle-question', inOrg: true })].filter(g => g.users.length);
       return { org: n, subs, total: subs.reduce((t, g) => t + g.users.length, 0) };
@@ -166,7 +164,7 @@ window.PageInit = api => {
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
       <td>${e(u.position) || ''}${u.departmentName ? `<br>${deptCell(u)}` : isSo(u) || u.role === 'root' || u.finOnly ? '' : '<br><span class="badge s-warn">Chưa thuộc phòng</span>'}${u.department ? `<br><small class="muted-s">${e(u.department)}</small>` : ''}</td>
       <td>${u.finOnly ? '<span class="badge s-info">Chỉ dùng QLCT</span>' : roleBadge(u.role, u)}</td><td>${dutyChips(u.duties)}</td>
-      <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở sở này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>')}
+      <td>${u.active ? (exp(u) ? '<span class="badge s-ok m-hide">Hoạt động</span><span class="badge s-bad m-show">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>') : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở tổ chức này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>')}
         ${u.mustChange ? (u.tempExpired ? `<br><small class="muted-s${u.active ? ' m-hide' : ''}" style="color:#c0392b">Mật khẩu tạm đã hết hạn — cấp lại</small>` : '<br><small class="muted-s">Chờ đổi mật khẩu</small>') : ''}${u.lockedUntil ? `<br><small class="muted-s" style="color:#c0392b">Đang khóa đến ${Fmt.time(u.lockedUntil)} (${u.fails} lần sai)</small>` : u.fails ? `<br><small class="muted-s" style="color:#c0392b">${u.fails} lần sai gần đây</small>` : ''}</td>
       <td>${Fmt.time(u.lastLoginAt)}</td><td class="c">${u.sessions}</td>
       <td>${actCell(u)}</td></tr>`;
@@ -187,7 +185,7 @@ window.PageInit = api => {
         + (o ? nodes.map((n, i) => emitGroup(n, d + 1, cAnc, i === nodes.length - 1)).join('') : '');
     };
     const emitBlock = b => withOrg ? emitOrg(b, 0, [], false) : nest(b.subs).map(n => emitGroup(n, 0, [], false)).join('');
-    const emitBranch = br => {   // Lần 160: tầng cơ quan cấp 1 (bấm để gập / mở) chứa các sở của nó
+    const emitBranch = br => {   // Lần 160: tầng cơ quan cấp 1 (bấm để gập / mở) chứa các tổ chức của nó
       const bl = blocks.filter(b => b.org.parent_id === br.id); if (!bl.length) return '';
       const n = bl.reduce((t, b) => t + b.total, 0), o = open('br' + br.id);
       return `<tr class="grp-row grp-branch tr-tree${o ? ' open' : ''}" style="--d:0" data-grp="br${br.id}"><td colspan="9"><i class="fa-solid fa-chevron-right grp-tog"></i><i class="fa-solid fa-flag"></i> ${e(br.name)} <span class="grp-n">${n}</span></td></tr>`
@@ -201,7 +199,7 @@ window.PageInit = api => {
   try { S.uView = localStorage.getItem('admin:uView') === 'flat' ? 'flat' : 'group'; S.uSize = +localStorage.getItem('admin:uSize') || 20; } catch { S.uView = 'group'; S.uSize = 20; }
   S.uSort = { k: 'name', d: 1 }; S.uPage = 1;
   const orgById = id => (S.orgTree || []).find(n => n.id === id);
-  /** Đường tổ chức đầy đủ: Sở › Phòng (sở viết tắt nếu có, nơi người đó thuộc viết đủ tên) */
+  /** Đường tổ chức đầy đủ: Tổ chức › Phòng (tổ chức viết tắt nếu có, nơi người đó thuộc viết đủ tên) */
   const orgPath = u => {
     if (u.role === 'root') return 'Quản trị hệ thống';
     if (Role.isProv(u)) { const b = orgById(u.branchId); return (b ? (b.short_name || b.name) : '') + ' (cấp 1)'; }
@@ -270,7 +268,7 @@ window.PageInit = api => {
     const from = (S.uPage - 1) * size, rows = list.slice(from, from + size);
     document.querySelectorAll('#uFlat th[data-sort]').forEach(th => { th.querySelector('.srt')?.remove(); if (th.dataset.sort === k) th.insertAdjacentHTML('beforeend', `<i class="fa-solid ${d > 0 ? 'fa-arrow-up' : 'fa-arrow-down'} srt"></i>`); });
     const status = u => u.active ? (exp(u) ? '<span class="badge s-bad">Mật khẩu tạm đã hết hạn</span>' : '<span class="badge s-ok">Hoạt động</span>')
-      : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở sở này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>');
+      : (u.transferTo ? `<span class="badge s-warn" title="Đã chuyển công tác: nhiệm vụ cũ vẫn ở tổ chức này">Đã chuyển sang ${e(u.transferTo)}</span>` : '<span class="badge s-bad">Vô hiệu hóa</span>');
     $('uFlat').querySelector('tbody').innerHTML = rows.map((u, i) => `<tr data-id="${u.id}"><td class="c muted-s">${from + i + 1}</td><td>${userCell(u)}</td>
       <td>${e(u.email) || '<span class="muted-s">—</span>'}${u.phone ? `<br><small class="muted-s">${e(u.phone)}</small>` : ''}</td>
       <td class="path">${e(orgPath(u)) || '<span class="badge s-warn">Chưa thuộc phòng</span>'}</td><td>${e(u.position) || ''}</td>
@@ -292,13 +290,22 @@ window.PageInit = api => {
   $('uPager').addEventListener('click', ev => { const b = ev.target.closest('button[data-pg]'); if (!b || b.disabled) return; S.uPage = +b.dataset.pg; renderUsers(); });
   $('uPager').addEventListener('change', ev => { if (ev.target.id !== 'uSize') return; S.uSize = +ev.target.value; S.uPage = 1; try { localStorage.setItem('admin:uSize', S.uSize); } catch { /* bỏ qua */ } renderUsers(); });
 
+  /** Ô "Tạo lịch họp cho nút cấp trên" trong form sửa tài khoản (Lần 267): chỉ quản trị viên cấp; chỉ nút mà mình quản trị tick được */
+  async function loadGrantBox(u) {
+    try {
+      const r = await api.req('GET', '/api/meetings/grants/' + u.id), f = dlg.querySelector('form'); if (!r.options.length || !f) return;
+      const box = document.createElement('fieldset'); box.className = 'wide duty-pick'; box.dataset.grants = '1';
+      box.innerHTML = '<legend>Tạo lịch họp cho nút cấp trên <small class="muted-s">(mặc định chỉ lịch của nút ngay trên)</small></legend>' + r.options.map(o => `<label class="chk"><input type="checkbox" name="cal_node" value="${o.id}"${o.granted ? ' checked' : ''}${o.canGrant ? '' : ' disabled'}> <b>${e(o.name)}</b> <small class="muted-s">Cấp ${o.level}${o.canGrant ? '' : ' — chỉ quản trị viên của nút này cấp được'}</small></label>`).join('');
+      f.querySelector('.form-actions').before(box);
+    } catch { /* không phải quản trị viên hoặc ngoài phạm vi: không có ô này */ }
+  }
   const openDialog = (html, onSubmit) => {
     dlg.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>${html}`;
     dlg.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => dlg.close(); });
     const f = dlg.querySelector('form');
     if (f && onSubmit) f.onsubmit = async ev => {
       ev.preventDefault();
-      const dd = f.querySelector('select[name="department_id"]'); // Lần 138: ô đơn vị ẩn (chọn qua cây) — bắt buộc với mọi quyền trừ Lãnh đạo Sở
+      const dd = f.querySelector('select[name="department_id"]'); // Lần 138: ô đơn vị ẩn (chọn qua cây) — bắt buộc với mọi quyền trừ Lãnh đạo tổ chức
       if (dd && !dd.disabled && dd.dataset.need && !dd.value) { Dlg.alert('Hãy chọn đơn vị (phòng / đơn vị) cho tài khoản.'); return; }
       const b = f.querySelector('button:not([type=button])'); if (b) b.disabled = true;
       const d = Object.fromEntries(new FormData(f)); delete d.duty;   // ô tick lĩnh vực: gom thành mảng id
@@ -307,7 +314,7 @@ window.PageInit = api => {
       if (b) b.disabled = false;
     };
     dlg.showModal();
-    // Form tài khoản: chỉ hiện lĩnh vực của phòng đang chọn + lĩnh vực chung của Sở (lĩnh vực đã tick của phòng khác vẫn hiện để bỏ tick)
+    // Form tài khoản: chỉ hiện lĩnh vực của phòng đang chọn + lĩnh vực chung của Tổ chức (lĩnh vực đã tick của phòng khác vẫn hiện để bỏ tick)
     const dep = f && f.querySelector('select[name="department_id"]');
     if (dep && f.querySelector('.user-duties')) {
       const sync = () => f.querySelectorAll('.user-duties label[data-dept]').forEach(l => {
@@ -316,16 +323,16 @@ window.PageInit = api => {
       });
       dep.addEventListener('change', sync); f.querySelector('.user-duties').addEventListener('change', sync); sync();
     }
-    // Cấp Sở (không thuộc phòng) chỉ cho Lãnh đạo Sở: quyền khác → ô "Cấp Sở" khóa, bắt buộc chọn phòng (máy chủ cũng chặn)
+    // Cấp tổ chức (không thuộc phòng) chỉ cho Lãnh đạo tổ chức: quyền khác → ô "Cấp tổ chức" khóa, bắt buộc chọn phòng (máy chủ cũng chặn)
     const role = f && f.querySelector('select[name="role"]'), so = dep && dep.querySelector('[data-so]');
     if (so && role) {
       const syncSo = () => {
-        const ok = isRoot() || (role.value === 'lead' && !(window.__user || {}).departmentId);   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào); người khác: chỉ Lãnh đạo Sở   // Lần 149: quản trị viên cấp sở (chỉ root bổ nhiệm) cũng thuộc cấp Sở
-        so.disabled = !ok; so.textContent = ok ? (role.value === 'admin' ? '— Cấp Sở (quản trị viên cấp sở) —' : '— Cấp Sở (không thuộc phòng) —') : '— Chọn phòng / đơn vị (chỉ Lãnh đạo Sở và quản trị viên cấp sở thuộc cấp Sở) —'; dep.dataset.need = ok ? '' : '1';
+        const ok = isRoot() || (role.value === 'lead' && !(window.__user || {}).departmentId);   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào); người khác: chỉ Lãnh đạo tổ chức   // Lần 149: quản trị viên tổ chức (chỉ root bổ nhiệm) cũng thuộc cấp tổ chức
+        so.disabled = !ok; so.textContent = ok ? (role.value === 'admin' ? '— Cấp tổ chức (quản trị viên tổ chức) —' : '— Cấp tổ chức (không thuộc phòng) —') : '— Chọn phòng / đơn vị (chỉ Lãnh đạo tổ chức và quản trị viên tổ chức thuộc cấp tổ chức) —'; dep.dataset.need = ok ? '' : '1';
       };
       role.addEventListener('change', syncSo); syncSo();
     }
-    if (dep && !so && !dep.value && dep.options.length) dep.selectedIndex = 0; // quản trị viên phòng: không có ô cấp Sở
+    if (dep && !so && !dep.value && dep.options.length) dep.selectedIndex = 0; // quản trị viên phòng: không có ô cấp tổ chức
     // Lần 135: tick "Chỉ dùng Quản lý chi tiêu" → ẩn + khóa các ô của Quản lý công việc (phone, chức vụ, phòng, quyền, lĩnh vực): ô khóa không gửi lên máy chủ
     const fin = f && f.querySelector('[name="finOnly"]');
     if (fin) {
@@ -338,15 +345,14 @@ window.PageInit = api => {
     }
     const orgBox = f && f.querySelector('[data-orgfield]'); if (orgBox) orgPicker(orgBox, f);
     // Lần 266: không còn quyền riêng theo loại phòng (lãnh đạo phòng sự nghiệp / lãnh đạo phòng / đơn vị): chỉ có Lãnh đạo của nút người đó thuộc
-    // Chức vụ: chỉ hiện chức vụ dùng chung + chức vụ của phòng đang chọn (không chọn phòng = cấp Sở). Chức vụ đang chọn vẫn giữ để thấy; máy chủ báo lỗi nếu không hợp
-    const pos = f && f.querySelector('select[name="position"]');
-    if (dep && pos) {
-      const sync = () => [...pos.options].forEach(o => {
-        if (o.dataset.depts === undefined) return;
-        const fit = (!o.dataset.depts && !o.dataset.so) || (dep.value === '' ? !!o.dataset.so : o.dataset.depts.split(',').includes(dep.value));
-        o.hidden = o.disabled = !fit && !o.selected;
-      });
-      dep.addEventListener('change', sync); pos.addEventListener('change', sync); sync();
+    // Chức vụ: chỉ hiện chức vụ dùng chung + chức vụ của phòng đang chọn (không chọn phòng = cấp tổ chức). Chức vụ đang chọn vẫn giữ để thấy; máy chủ báo lỗi nếu không hợp
+    const pos = f && f.querySelector('input[name="position"]'), dl = f && f.querySelector('#posSuggest');
+    if (dep && pos && dl) {   // gợi ý: các chức vụ dùng được cho phòng đang chọn (dùng chung, hoặc đúng phòng / cấp tổ chức); gõ chức vụ khác vẫn được
+      const sync = () => {
+        const fit = x => { const ds = x.department_ids || []; return (!ds.length && !x.at_so) || (dep.value === '' ? !!x.at_so : ds.includes(+dep.value)); };
+        dl.innerHTML = S.positions.filter(fit).map(x => `<option value="${e(x.name)}">`).join('');
+      };
+      dep.addEventListener('change', sync); sync();
     }
   };
   /** Hiện bí mật (mật khẩu tạm / admin_key) MỘT lần, có nút sao chép */
@@ -364,12 +370,12 @@ window.PageInit = api => {
     const okIds = () => new Set([...sel.options].filter(o => o.value && !o.disabled).map(o => +o.value));
     const soOK = () => { const o = sel.querySelector('option[data-so]'); return !!o && !o.disabled; };
     const chain = id => { const out = []; for (let n = by.get(id), g = 0; n && g < 8; n = by.get(n.parent_id), g++) out.unshift(n); return out; };
-    const soNode = () => { const oi = f.querySelector('[name="org_id"]'), act = (window.__user || {}).activeOrg; return (oi && oi.value && by.get(+oi.value)) || (isRoot() && act && by.get(act)) || nodes.find(n => n.level === 2); };   // Lần 151: hiện đúng sở đã chọn / đang xem, không luôn là sở đầu tiên
+    const soNode = () => { const oi = f.querySelector('[name="org_id"]'), act = (window.__user || {}).activeOrg; return (oi && oi.value && by.get(+oi.value)) || (isRoot() && act && by.get(act)) || nodes.find(n => n.level === 2); };   // Lần 151: hiện đúng tổ chức đã chọn / đang xem, không luôn là tổ chức đầu tiên
     const chip = (n, last) => `<span class="org-chip${last ? ' last' : ''}" title="${e(n.name)}">${e(n.short_name || n.name)}</span>`;
     const show = () => {
       const brI = f.querySelector('[name="branch_id"]'), br = brI && brI.value ? +brI.value : 0;   // Lần 159: lãnh đạo cấp 1 gắn nút cấp 1
       const v = br ? chain(br) : sel.value ? chain(+sel.value) : soOK() && !sel.dataset.need && soNode() ? chain(soNode().id) : [];
-      pathEl.innerHTML = v.length ? v.map((n, i) => chip(n, i === v.length - 1)).join('<i class="fa-solid fa-chevron-right org-sep"></i>') + (br ? ' <small class="muted-s">(cấp 1 — xem các sở thuộc cơ quan này)</small>' : !sel.value ? ' <small class="muted-s">(cấp Sở — không thuộc phòng)</small>' : '')
+      pathEl.innerHTML = v.length ? v.map((n, i) => chip(n, i === v.length - 1)).join('<i class="fa-solid fa-chevron-right org-sep"></i>') + (br ? ' <small class="muted-s">(cấp 1 — xem các tổ chức thuộc cơ quan này)</small>' : !sel.value ? ' <small class="muted-s">(cấp tổ chức — không thuộc phòng)</small>' : '')
         : '<span class="org-none">Chưa chọn — bấm "Chọn"</span>';
     };
     show(); if (role) role.addEventListener('change', () => { const b = f.querySelector('[name="branch_id"]'); if (b && b.value && role.value !== 'lead') b.value = ''; show(); });
@@ -416,31 +422,31 @@ window.PageInit = api => {
     });
   }
   const userForm = u => {
-    const cur = u ? Role.norm(u.role) : 'staff', soAdm = !isRoot() && !(window.__user || {}).departmentId;   // Lần 145: quản trị viên cấp sở (không thuộc phòng)
+    const cur = u ? Role.norm(u.role) : 'staff', soAdm = !isRoot() && !(window.__user || {}).departmentId;   // Lần 145: quản trị viên tổ chức (không thuộc phòng)
     const boss = isRoot() || (S.orgTree || []).some(n => n.canEdit), can = k => k === cur || (k !== 'root' && (isRoot() || ['staff', 'lead'].includes(k) || (k === 'admin' && boss)));   // bổ nhiệm quản trị viên cho nút cấp dưới
     const roles = Object.entries(ROLE_NAMES).filter(([k]) => ['root', 'admin', 'lead', 'staff'].includes(k) && can(k)).map(([k, v]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${v}</option>`).join('');
     const mine = new Set(u ? u.duties.map(d => d.id) : []);
     const duties = S.duties.length ? S.duties.map(d => `<label class="chk" title="${e(d.description)}" data-dept="${d.shared ? '' : d.department_id}"><input type="checkbox" name="duty" value="${d.id}"${mine.has(d.id) ? ' checked' : ''}>
-      <b>${e(d.code)}</b> ${e(d.name)}${d.shared ? ' <small class="badge s-ok">Sở</small>' : ''}</label>`).join('') : '<span class="muted-s">Chưa có lĩnh vực nào — thêm ở tab "Lĩnh vực".</span>';
+      <b>${e(d.code)}</b> ${e(d.name)}${d.shared ? ' <small class="badge s-ok">Tổ chức</small>' : ''}</label>`).join('') : '<span class="muted-s">Chưa có lĩnh vực nào — thêm ở tab "Lĩnh vực".</span>';
     // Lần 135: chỉ root; tài khoản chỉ dùng Quản lý chi tiêu (không phòng / chức vụ / quyền / lĩnh vực). Sửa tài khoản đang chỉ-QLCT: bỏ tick = cấp quyền dùng QLCV (chọn phòng, chức vụ, quyền ngay sau đó)
     const finBox = isRoot() && (!u || u.finOnly) ? `<label class="chk wide fin-pick"><input type="checkbox" name="finOnly" value="1"${u && u.finOnly ? ' checked' : ''}> <b>Chỉ dùng Quản lý chi tiêu</b>
       <small class="muted-s">${u ? '(bỏ tick để cấp thêm quyền dùng Quản lý công việc)' : '(không vào được Quản lý công việc)'}</small></label>` : '';
     // Lần 138: "Thuộc đơn vị" chọn theo cây (cấp 1 → 2 → 3 → 4, kiểu Cục Chứng thực số) thay cho một danh sách phẳng rất dài. Ô <select name="department_id"> vẫn giữ (ẩn) để mã cũ — lọc chức vụ / lĩnh vực / quyền theo phòng — chạy như trước
-    const orgField = u && u.role === 'root' ? `<label class="wide">Thuộc đơn vị<select disabled><option>${e(orgName())} (cấp Sở)</option></select></label>`
+    const orgField = u && u.role === 'root' ? `<label class="wide">Thuộc đơn vị<select disabled><option>${e(orgName())} (cấp tổ chức)</option></select></label>`
       : `<div class="wide org-field" data-orgfield><div class="org-lbl">Thuộc đơn vị <b>*</b></div><div class="org-sel"><div class="org-path" data-orgpath></div>
           <button type="button" class="btn ghost org-btn" data-orgpick><i class="fa-solid fa-sitemap"></i> Chọn</button></div>
-          <input type="hidden" name="org_id" value=""><input type="hidden" name="branch_id" value="${u && u.branchId ? u.branchId : ''}"><select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp Sở (Lãnh đạo Sở, quản trị viên cấp sở) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
+          <input type="hidden" name="org_id" value=""><input type="hidden" name="branch_id" value="${u && u.branchId ? u.branchId : ''}"><select name="department_id" hidden tabindex="-1">${isRoot() || soAdm ? `<option value=""${u && !u.departmentId ? ' selected' : ''} data-so>— Cấp tổ chức (Lãnh đạo tổ chức, quản trị viên tổ chức) —</option>` : ''}${Utils.deptOptions(S.departments, u && u.departmentId)}</select></div>`;
     return `<form><h3>${u ? 'Sửa tài khoản ' + e(u.username) : 'Thêm tài khoản'}</h3><div class="form-grid">
       ${finBox}${orgField}
       <label>Tên đăng nhập *<input name="username" value="${e(u ? u.username : '')}" ${u ? 'disabled' : 'required pattern="[A-Za-z0-9._-]{3,40}"'} maxlength="40" autocomplete="off"></label>
       <label>Quyền<select name="role"${u && u.id === meId() ? ' disabled title="Không tự đổi quyền của mình"' : u && u.role === 'root' ? ' disabled title="Quản trị hệ thống chỉ có một, không đổi quyền"' : ''}>${roles}</select></label>
       ${PROFILE_FORM.map(([k, l]) => k === 'position' ? (u && u.role === 'root' ? `<label>${l}<select disabled><option>${e(u.position)}</option></select></label>`
-        : `<label>${l}<select name="position">${Utils.positionOptions(u ? u.position : '', S.positions)}</select></label>`)
+        : `<label>${l}<input name="position" list="posSuggest" maxlength="100" autocomplete="off" value="${e(u ? u.position || '' : '')}" placeholder="Gõ chức vụ hoặc chọn gợi ý"><datalist id="posSuggest"></datalist><small class="muted-s">Chức vụ chưa có sẽ tự thêm vào danh sách chức vụ.</small></label>`)
         : `<label>${l}<input name="${k}" value="${e(u ? u[k] : '')}"${k === 'email' ? ' type="email"' : ''}></label>`).join('')}
-      <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Sở)</small></legend>${duties}</fieldset></div>
+      <fieldset class="wide duty-pick user-duties"><legend>Lĩnh vực phụ trách <small class="muted-s">(lĩnh vực của phòng đã chọn + lĩnh vực chung của Tổ chức)</small></legend>${duties}</fieldset></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> ${u ? 'Đổi quyền có hiệu lực ngay.' : 'Mật khẩu tạm tự sinh, hiện một lần sau khi tạo. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.'}
-        Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp; chọn "Cấp Sở" = quản trị viên cấp sở (chỉ root bổ nhiệm, mỗi sở một người, quản trị cả sở); quản trị viên cấp trên bổ nhiệm cho phòng / đơn vị cấp dưới • Lãnh đạo Sở: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
-        • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Chuyên viên: chỉ nhiệm vụ của mình • Lãnh đạo cấp 1 (chỉ root tạo): chọn cơ quan cấp 1 ở ô "Thuộc đơn vị"; chỉ xem nhiệm vụ, họp, đấu thầu của các sở thuộc cơ quan đó, mặc định mở Văn phòng.
+        Quản trị viên: cán bộ kiêm quản trị phòng / đơn vị mình (kể cả phòng con), mỗi phòng một người, đăng nhập 2 lớp; chọn "Cấp tổ chức" = quản trị viên tổ chức (chỉ root bổ nhiệm, mỗi tổ chức một người, quản trị cả tổ chức); quản trị viên cấp trên bổ nhiệm cho phòng / đơn vị cấp dưới • Lãnh đạo tổ chức: xem nhiệm vụ của mọi người • Lãnh đạo phòng / đơn vị: mọi người cùng phòng (gán vào Chi cục / Trung tâm thì cả các phòng con)
+        • Lãnh đạo phòng sự nghiệp (phòng của Trung tâm…): mọi người cùng phòng • Nhân viên: chỉ nhiệm vụ của mình • Lãnh đạo cấp 1 (chỉ root tạo): chọn cơ quan cấp 1 ở ô "Thuộc đơn vị"; chỉ xem nhiệm vụ, họp, đấu thầu của các tổ chức thuộc cơ quan đó, mặc định mở Văn phòng.
         Nhiệm vụ lấy từ trang tính trùng <b>họ và tên</b>; mỗi người chỉ sửa được nhiệm vụ của mình. Quản trị hệ thống (root) chỉ có một, không tạo thêm được.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${u ? 'Lưu' : 'Tạo tài khoản'}</button></div></form>`;
   };
@@ -451,16 +457,16 @@ window.PageInit = api => {
       `Gửi cho người dùng qua kênh an toàn. Mật khẩu này chỉ hiện một lần và hết hạn sau ${r.tempHours} giờ.`);
   }));
 
-  // Lần 145: tài khoản chuyển công tác đến sở này → gán dữ liệu QLCT từ tài khoản cũ sang tài khoản mới (chỉ đổi chủ sở hữu)
+  // Lần 145: tài khoản chuyển công tác đến tổ chức này → gán dữ liệu QLCT từ tài khoản cũ sang tài khoản mới (chỉ đổi chủ sở hữu)
   $('uTransfers').addEventListener('click', async () => {
     let r; try { r = await api.req('GET', '/api/admin/transfers'); } catch (err) { return fail(err); }
     const opts = '<option value="">— Chọn tài khoản mới —</option>' + r.candidates.map(c => `<option value="${c.id}">${e(c.fullName)} (${e(c.username)})</option>`).join('');
-    openDialog(`<form><h3>Tài khoản chuyển đến sở này</h3>${r.incoming.length ? `<div class="table-wrap"><table><thead><tr><th>Tài khoản cũ</th><th>Từ sở</th><th>Dữ liệu QLCT</th><th>Gán cho tài khoản mới</th><th></th></tr></thead><tbody>
+    openDialog(`<form><h3>Tài khoản chuyển đến tổ chức này</h3>${r.incoming.length ? `<div class="table-wrap"><table><thead><tr><th>Tài khoản cũ</th><th>Từ tổ chức</th><th>Dữ liệu QLCT</th><th>Gán cho tài khoản mới</th><th></th></tr></thead><tbody>
       ${r.incoming.map(x => `<tr data-id="${x.id}"><td><b>${e(x.fullName)}</b><br><small class="muted-s">${e(x.username)} • ${Fmt.time(x.at)}</small></td><td>${e(x.fromOrg)}</td>
         <td>${x.finMoved ? '<span class="badge s-ok">Đã chuyển</span>' : x.hasFin ? '<span class="badge s-info">Có dữ liệu</span>' : '<span class="muted-s">Chưa dùng / không có</span>'}</td>
         <td>${x.finMoved ? '' : `<select name="to">${opts}</select>`}</td>
         <td class="actions">${x.finMoved ? '' : '<button type="button" class="icon-act" data-move title="Chuyển dữ liệu QLCT sang tài khoản mới"><i class="fa-solid fa-right-long"></i></button>'}</td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted-s">Chưa có tài khoản nào chuyển công tác đến sở này.</p>'}
+      : '<p class="muted-s">Chưa có tài khoản nào chuyển công tác đến tổ chức này.</p>'}
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Chuyển dữ liệu QLCT chỉ đổi chủ sở hữu ở máy chủ — không ai (kể cả quản trị) xem được nội dung. Tài khoản mới phải chưa có giao dịch Quản lý chi tiêu.</p>
       <div class="form-actions"><button type="button" class="btn" data-close>Đóng</button></div></form>`, async () => { });
     dlg.querySelectorAll('[data-move]').forEach(b => { b.onclick = async () => {
@@ -491,11 +497,13 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
 
   const userAct = async (act, u) => {
     const base = '/api/admin/users/' + u.id;
-    if (act === 'edit') return openDialog(userForm(u), async d => {
+    if (act === 'edit') { openDialog(userForm(u), async (d, f) => {
       if (u.finOnly) d.finOnly = !!d.finOnly; // ô tick chỉ có ở tài khoản đang chỉ-QLCT; bỏ tick = cấp quyền QLCV
-      await api.req('PATCH', base, d); dlg.close(); await loadUsers(); Utils.toast('Đã lưu tài khoản ' + u.username);
+      await api.req('PATCH', base, d);
+      if (f && f.querySelector('[data-grants]')) await api.req('PUT', '/api/meetings/grants/' + u.id, { nodes: [...f.querySelectorAll('[name="cal_node"]:checked')].map(x => +x.value) });   // quyền tạo lịch họp cho nút trên
+      dlg.close(); await loadUsers(); Utils.toast('Đã lưu tài khoản ' + u.username);
       if (u.id === meId()) Account.refresh(); // tự đổi phòng của mình → thanh bên đổi theo
-    });
+    }); loadGrantBox(u); return; }
     if (act === 'reset') {
       if (!await Dlg.confirm(`Cấp lại mật khẩu tạm cho "${u.username}"?\nTài khoản sẽ bị đăng xuất mọi nơi và phải đổi mật khẩu khi đăng nhập lại.`)) return;
       const r = await api.req('POST', base + '/reset-password');
@@ -511,10 +519,10 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     if (act === 'transfer') {
       let orgs; try { orgs = (await api.req('GET', '/api/admin/orgs/names')).filter(o => o.id !== u.orgId); } catch (err) { return fail(err); }
       return openDialog(`<form><h3>Chuyển công tác — ${e(u.fullName || u.username)}</h3><div class="form-grid">
-        <label class="wide">Chuyển đến sở *<select name="orgId" required><option value="">— Chọn sở —</option>${orgs.map(o => `<option value="${o.id}">${e(o.name)}</option>`).join('')}</select></label></div>
-        <p class="hint"><i class="fa-solid fa-circle-info"></i> Tài khoản <b>${e(u.username)}</b> sẽ bị <b>vô hiệu hóa</b> (không xóa): nhiệm vụ và lịch sử vẫn ở sở này. Quản trị viên sở mới tạo tài khoản mới cho người này, rồi bấm <b>Chuyển đến sở này</b> để gán lại dữ liệu Quản lý chi tiêu (nếu có; chỉ đổi chủ sở hữu, không ai xem nội dung).</p>
+        <label class="wide">Chuyển đến tổ chức *<select name="orgId" required><option value="">— Chọn tổ chức —</option>${orgs.map(o => `<option value="${o.id}">${e(o.name)}</option>`).join('')}</select></label></div>
+        <p class="hint"><i class="fa-solid fa-circle-info"></i> Tài khoản <b>${e(u.username)}</b> sẽ bị <b>vô hiệu hóa</b> (không xóa): nhiệm vụ và lịch sử vẫn ở tổ chức này. Quản trị viên tổ chức mới tạo tài khoản mới cho người này, rồi bấm <b>Chuyển đến tổ chức này</b> để gán lại dữ liệu Quản lý chi tiêu (nếu có; chỉ đổi chủ sở hữu, không ai xem nội dung).</p>
         <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn danger">Chuyển công tác</button></div></form>`, async d => {
-        if (!d.orgId) throw new Error('Hãy chọn sở sẽ chuyển đến.');
+        if (!d.orgId) throw new Error('Hãy chọn tổ chức sẽ chuyển đến.');
         await api.req('POST', base + '/transfer', { orgId: +d.orgId }); dlg.close(); await loadUsers(); Utils.toast('Đã chuyển công tác ' + u.username);
       });
     }
@@ -590,9 +598,9 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   };
   $('dAdd').addEventListener('click', () => dutyForm(null));
 
-  // ===== Cơ cấu tổ chức (cây: Sở → phòng / đơn vị trực thuộc → phòng của đơn vị) =====
+  // ===== Cơ cấu tổ chức (cây: Tổ chức → phòng / đơn vị trực thuộc → phòng của đơn vị) =====
   const KIND_NAMES = { phong: 'Phòng', donvi: 'Đơn vị trực thuộc' };
-  // Lần 137: cây 4 cấp (tỉnh → sở → phòng / đơn vị thuộc sở → phòng của đơn vị). Mỗi người chỉ thấy phần cây được nhìn (/api/org/tree): đường từ gốc tới nút của mình,
+  // Lần 137: cây 4 cấp (tỉnh → tổ chức → phòng / đơn vị thuộc tổ chức → phòng của đơn vị). Mỗi người chỉ thấy phần cây được nhìn (/api/org/tree): đường từ gốc tới nút của mình,
   // quản trị viên / lãnh đạo thấy thêm cây con; nút ngoài phạm vi KHÔNG có trong dữ liệu máy chủ trả về. Nút gấp / mở: bấm mũi tên (nhớ trong phiên)
   S.orgFold = S.orgFold || new Set();
   // Cấp chỉ là SỐ độ sâu, tên nút không gắn với cấp (Lần 265): nhãn "Cấp N", biểu tượng theo vị trí (có nút con = nhánh)
@@ -611,7 +619,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       if (x) { // phòng / đơn vị (cấp 3, 4): có số liệu + nguồn nhiệm vụ
         src = (x.tasks_from === 'sheet' ? '<span class="badge s-warn" title="Nhiệm vụ kéo từ Google Sheet">Google Sheet</span>' : '<span class="badge s-info" title="Nhiệm vụ nhập trên web">Nhập trên web</span>') + (x.depth && !x.task_source ? ' <small class="muted-s">(theo đơn vị)</small>' : '');
         nd = x.duties; nu = x.users;
-      } else if (n.level === 2 && isRoot()) { // số người / lĩnh vực cấp sở: chỉ có khi dữ liệu của sở đó đã tải (sở đang xem, hoặc "tất cả")
+      } else if (n.level === 2 && isRoot()) { // số người / lĩnh vực cấp tổ chức: chỉ có khi dữ liệu của tổ chức đó đã tải (tổ chức đang xem, hoặc "tất cả")
         const act = (window.__user || {}).activeOrg;
         if (act == null || act === n.id) { nd = S.duties.filter(d => d.shared && d.org_id === n.id).length; nu = S.users.filter(u => !u.departmentId && !u.finOnly && u.orgId === n.id).length; }
       }
@@ -619,52 +627,49 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       const acts = [];
       if (n.canEdit && n.level >= 3 && x) acts.push(`<button type="button" class="icon-act" data-pact="up" title="Lên trên (trong cùng cấp)"${first ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
         <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>`);
-      if (n.level === 1 && isRoot()) acts.push('<button type="button" class="icon-act" data-pact="addorg" title="Thêm sở / cơ quan ngang sở dưới cơ quan này"><i class="fa-solid fa-folder-plus"></i></button>');
-      else if (n.canAdd.length) acts.push(`<button type="button" class="icon-act" data-pact="add" title="${n.level === 2 ? 'Thêm phòng / đơn vị trực thuộc sở này' : 'Thêm phòng cho đơn vị này'}"><i class="fa-solid fa-folder-plus"></i></button>`);
+      if (n.level === 1 && isRoot()) acts.push('<button type="button" class="icon-act" data-pact="addorg" title="Thêm tổ chức / tổ chức cùng cấp dưới cơ quan này"><i class="fa-solid fa-folder-plus"></i></button>');
+      else if (n.canAdd.length) acts.push(`<button type="button" class="icon-act" data-pact="add" title="${n.level === 2 ? 'Thêm phòng / đơn vị trực thuộc tổ chức này' : 'Thêm phòng cho đơn vị này'}"><i class="fa-solid fa-folder-plus"></i></button>`);
       if (n.canEdit) acts.push('<button type="button" class="icon-act" data-pact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>');
-      if (n.level <= 2 && isRoot() && n.canEdit) acts.push(`<button type="button" class="icon-act danger" data-pact="delorg" title="${n.level === 1 ? 'Xóa cơ quan cấp 1 (chỉ khi chưa có sở nào bên dưới)' : 'Xóa sở (chỉ khi chưa có phòng, tài khoản, dữ liệu)'}"><i class="fa-solid fa-trash"></i></button>`);
+      if (n.level <= 2 && isRoot() && n.canEdit) acts.push(`<button type="button" class="icon-act danger" data-pact="delorg" title="${n.level === 1 ? 'Xóa cơ quan cấp 1 (chỉ khi chưa có tổ chức nào bên dưới)' : 'Xóa tổ chức (chỉ khi chưa có phòng, tài khoản, dữ liệu)'}"><i class="fa-solid fa-trash"></i></button>`);
       if (n.canEdit && n.level >= 3 && x) acts.push(`<button type="button" class="icon-act danger" data-pact="del" title="${canDel ? 'Xóa' : 'Còn lĩnh vực / tài khoản / phòng con'}"${canDel ? '' : ' disabled'}><i class="fa-solid fa-trash"></i></button>`);
       return `<tr data-id="${n.id}" data-lv="${n.level}" class="org-lv${n.level}${last && n.level > 2 ? ' org-last' : ''}"><td><span class="org-name">${tog}<i class="fa-solid ${LV_ICON(n)}"></i> <b>${e(n.name)}</b>${x && x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span></td>
       <td>${LV_BADGE(n)}</td><td>${short}</td><td>${src}</td><td class="c">${nd}</td><td class="c">${nu}</td>
       <td class="actions">${acts.join('') || '<span class="muted-s" title="Ngoài quyền sửa của bạn: cấp trên hoặc quản trị hệ thống sửa">—</span>'}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="empty">Chưa có dữ liệu</td></tr>';
   }
-  /** Thêm sở / cơ quan ngang sở (root) */
-  const orgAddForm = l1Id => openDialog(`<form><h3>Thêm sở / cơ quan ngang sở</h3><p class="muted-s" style="margin:-6px 0 10px">Dưới: <b>${e(((S.orgTree || []).find(n => n.id === l1Id) || {}).name || '')}</b></p><div class="form-grid">
+  /** Thêm tổ chức / tổ chức cùng cấp (root) */
+  const orgAddForm = l1Id => openDialog(`<form><h3>Thêm tổ chức / tổ chức cùng cấp</h3><p class="muted-s" style="margin:-6px 0 10px">Dưới: <b>${e(((S.orgTree || []).find(n => n.id === l1Id) || {}).name || '')}</b></p><div class="form-grid">
       <label class="wide">Tên *<input name="name" maxlength="150" required list="orgNames" placeholder="VD: Sở Y tế"><datalist id="orgNames">${(S.orgMissing || []).map(n => `<option value="${e(n)}">`).join('')}</datalist></label>
-      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: SỞ Y TẾ"></label>
-      <label class="wide">Loại tổ chức<select name="org_type"><option value="nn">Cơ quan nhà nước (Sở, ban, ngành…)</option><option value="dn">Doanh nghiệp (Công ty…)</option></select></label></div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Sở mới bắt đầu rỗng (chưa phòng, tài khoản, dữ liệu), kèm bộ mẫu chức vụ dùng chung và loại phiếu đề nghị. Muốn thêm phòng: bấm <i class="fa-solid fa-folder-plus"></i> ở dòng sở đó; muốn thêm tài khoản: chọn sở ở menu tài khoản → "Đang xem sở".</p>
-      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm sở</button></div></form>`, async v => {
-    await api.req('POST', '/api/admin/departments', { ...v, kind: 'so', parent_id: l1Id }); dlg.close(); await loadUsers(); Utils.toast('Đã thêm sở');
+      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: SỞ Y TẾ"></label></div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Tổ chức mới bắt đầu rỗng (chưa phòng, tài khoản, dữ liệu), kèm bộ mẫu chức vụ dùng chung và loại phiếu đề nghị. Muốn thêm phòng: bấm <i class="fa-solid fa-folder-plus"></i> ở dòng tổ chức đó; muốn thêm tài khoản: chọn tổ chức ở menu tài khoản → "Đang xem tổ chức".</p>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm tổ chức</button></div></form>`, async v => {
+    await api.req('POST', '/api/admin/departments', { ...v, kind: 'so', parent_id: l1Id }); dlg.close(); await loadUsers(); Utils.toast('Đã thêm tổ chức');
   });
   /** Thêm cơ quan cấp 1 (UBND tỉnh, HĐND tỉnh, Tỉnh ủy, Khối doanh nghiệp, Tập đoàn…) — root */
   const l1AddForm = () => openDialog(`<form><h3>Thêm cơ quan cấp 1</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" maxlength="150" required placeholder="VD: Hội đồng nhân dân tỉnh Ninh Bình"></label>
-      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: HĐND TỈNH"></label>
-      <label class="wide">Loại tổ chức<select name="org_type"><option value="nn"${'' === 'dn' ? '' : ' selected'}>Cơ quan nhà nước (UBND, Sở, ban, ngành…)</option><option value="dn"${'' === 'dn' ? ' selected' : ''}>Doanh nghiệp (Khối doanh nghiệp, Tập đoàn, Công ty…)</option></select></label></div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Cơ quan cấp 1 là gốc của một nhánh cây (UBND tỉnh, HĐND tỉnh, Tỉnh ủy, Khối doanh nghiệp, Tập đoàn…). Sau khi thêm, bấm <i class="fa-solid fa-folder-plus"></i> ở dòng đó để thêm các sở / cơ quan cấp 2 bên dưới.</p>
+      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: HĐND TỈNH"></label></div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Cơ quan cấp 1 là gốc của một nhánh cây (UBND tỉnh, HĐND tỉnh, Tỉnh ủy, Khối doanh nghiệp, Tập đoàn…). Sau khi thêm, bấm <i class="fa-solid fa-folder-plus"></i> ở dòng đó để thêm các tổ chức / cơ quan cấp 2 bên dưới.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm</button></div></form>`, async v => {
     await api.req('POST', '/api/admin/departments', { ...v, kind: 'tinh' }); dlg.close(); await loadUsers(); Utils.toast('Đã thêm cơ quan cấp 1');
   });
   $('l1Add').addEventListener('click', l1AddForm);
   $('orgSeed').addEventListener('click', async () => {
-    const n = (S.orgMissing || []).length; if (!n || !await Dlg.confirm(`Tạo ${n} sở / cơ quan ngang sở còn thiếu trong danh sách đã duyệt?\n\n${S.orgMissing.join('\n')}`)) return;
-    try { const r = await api.req('POST', '/api/admin/orgs/seed', {}); await loadUsers(); Utils.toast(`Đã tạo ${r.created.length} sở`); } catch (err) { fail(err); }
+    const n = (S.orgMissing || []).length; if (!n || !await Dlg.confirm(`Tạo ${n} tổ chức / tổ chức cùng cấp còn thiếu trong danh sách đã duyệt?\n\n${S.orgMissing.join('\n')}`)) return;
+    try { const r = await api.req('POST', '/api/admin/orgs/seed', {}); await loadUsers(); Utils.toast(`Đã tạo ${r.created.length} tổ chức`); } catch (err) { fail(err); }
   });
-  /** Sửa tên nút tỉnh / sở (cấp 1, 2) — chỉ root */
-  const nodeForm = n => openDialog(`<form><h3>Sửa ${n.level === 1 ? 'nút cấp 1' : 'sở'}</h3><div class="form-grid">
+  /** Sửa tên nút tỉnh / tổ chức (cấp 1, 2) — chỉ root */
+  const nodeForm = n => openDialog(`<form><h3>Sửa ${n.level === 1 ? 'nút cấp 1' : 'tổ chức'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(n.name)}" maxlength="150" required></label>
       <label class="wide">Tên viết tắt<input name="short_name" value="${e(n.short_name || '')}" maxlength="40"></label>
-      ${n.level <= 2 ? `<label class="wide">Loại tổ chức<select name="org_type"><option value="nn"${n.org_type === 'dn' ? '' : ' selected'}>Cơ quan nhà nước (UBND, Sở, ban, ngành…)</option><option value="dn"${n.org_type === 'dn' ? ' selected' : ''}>Doanh nghiệp (Khối doanh nghiệp, Tập đoàn, Công ty…)</option></select></label>` : ''}
-      ${n.level === 2 ? `<label class="wide">Mã tài sản của sở (dùng trong mã Quản lý tài sản)<input name="asset_code" value="${e(n.asset_code || '')}" maxlength="12" placeholder="VD: skhcn" autocapitalize="off" autocomplete="off" spellcheck="false"></label>` : ''}</div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Tên này hiện ở thanh bên của mọi người thuộc ${n.level === 1 ? 'tỉnh' : 'sở'}.${n.level === 2 ? ' Mã tài sản: chữ thường không dấu và số, 2–12 ký tự, mỗi sở một mã riêng; mã đã cấp cho tài sản không đổi theo.' : ''}</p>
+      ${n.level === 2 ? `<label class="wide">Mã tài sản của tổ chức (dùng trong mã Quản lý tài sản)<input name="asset_code" value="${e(n.asset_code || '')}" maxlength="12" placeholder="VD: skhcn" autocapitalize="off" autocomplete="off" spellcheck="false"></label>` : ''}</div>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Tên này hiện ở thanh bên của mọi người thuộc ${n.level === 1 ? 'tỉnh' : 'tổ chức'}.${n.level === 2 ? ' Mã tài sản: chữ thường không dấu và số, 2–12 ký tự, mỗi tổ chức một mã riêng; mã đã cấp cho tài sản không đổi theo.' : ''}</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Lưu</button></div></form>`, async v => {
     await api.req('PATCH', '/api/admin/departments/' + n.id, v); dlg.close(); await loadUsers(); Account.refresh();
   });
   /** Thêm / sửa phòng, đơn vị. parentId: thêm phòng con cho đơn vị này (nút thư mục +) */
   const depForm = (x, parentId, orgId) => {
-    // Lần 141: phòng / đơn vị thuộc một sở CỤ THỂ (root: bấm + ở dòng sở đó; sửa: sở của phòng; nút trên cùng: sở đang xem). Chọn đơn vị cha trong CÙNG sở
+    // Lần 141: phòng / đơn vị thuộc một tổ chức CỤ THỂ (root: bấm + ở dòng tổ chức đó; sửa: tổ chức của phòng; nút trên cùng: tổ chức đang xem). Chọn đơn vị cha trong CÙNG tổ chức
     const oid = x ? x.org_id : (orgId || (window.__user || {}).activeOrg || ((S.orgTree || []).find(n => n.level === 2) || {}).id), oname = ((S.orgTree || []).find(n => n.id === oid) || {}).name || orgName();
     const par = x ? x.parent_id || null : parentId || null, tr = S.orgTree || [], kidsOf = id => tr.filter(c => c.parent_id === id), under = id => [id, ...kidsOf(id).flatMap(c => under(c.id))], inOrg = n => { for (let c = n, i = 0; c && i < 12; c = tr.find(t => t.id === c.parent_id), i++) if (c.id === oid) return true; return false; },
       units = tr.filter(n => n.level >= 3 && inOrg(n) && n.canAdd.length && (!x || !under(x.id).includes(n.id)));   // cấp trên: nút bất kỳ trong tổ chức còn thêm con được, trừ chính nó và nhánh con của nó
@@ -694,7 +699,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     if (!x || !x.task_source) ts.value = parentId || (x && x.parent_id) ? '' : 'web';
     ps.addEventListener('change', sync); sync();
   };
-  $('pAdd').addEventListener('click', () => depForm(null));   // sở đang xem
+  $('pAdd').addEventListener('click', () => depForm(null));   // tổ chức đang xem
   $('pTable').addEventListener('click', async ev => {
     const tg = ev.target.closest('[data-pfold]');
     if (tg) { const id = +tg.closest('tr').dataset.id; S.orgFold.has(id) ? S.orgFold.delete(id) : S.orgFold.add(id); return renderDepartments(); }
@@ -702,10 +707,10 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     const nid = +b.closest('tr').dataset.id, n = (S.orgTree || []).find(r => r.id === nid), x = (S.orgDepts || S.departments).find(r => r.id === nid);
     if (b.dataset.pact === 'addorg') return orgAddForm(n.id);
     if (b.dataset.pact === 'delorg') {
-      if (!await Dlg.confirm(n.level === 1 ? `Xóa cơ quan cấp 1 "${n.name}"?\nChỉ xóa được khi chưa có sở nào bên dưới.` : `Xóa sở "${n.name}"?\nChỉ xóa được khi sở chưa có phòng, tài khoản hay dữ liệu nào.`)) return;
+      if (!await Dlg.confirm(n.level === 1 ? `Xóa cơ quan cấp 1 "${n.name}"?\nChỉ xóa được khi chưa có tổ chức nào bên dưới.` : `Xóa tổ chức "${n.name}"?\nChỉ xóa được khi tổ chức chưa có phòng, tài khoản hay dữ liệu nào.`)) return;
       try { await api.req('DELETE', '/api/admin/departments/' + n.id); await loadUsers(); } catch (err) { fail(err); } return;
     }
-    if (b.dataset.pact === 'add') return depForm(null, x ? x.id : null, n.level === 2 ? n.id : x && x.org_id);   // dòng sở → phòng / đơn vị thuộc sở đó; dòng đơn vị → phòng con
+    if (b.dataset.pact === 'add') return depForm(null, x ? x.id : null, n.level === 2 ? n.id : x && x.org_id);   // dòng tổ chức → phòng / đơn vị thuộc tổ chức đó; dòng đơn vị → phòng con
     if (b.dataset.pact === 'edit') return n && n.level < 3 ? nodeForm(n) : depForm(x);
     if (b.dataset.pact === 'up' || b.dataset.pact === 'down') { try { await api.req('PATCH', '/api/admin/departments/' + x.id, { move: b.dataset.pact }); await loadUsers(); } catch (err) { fail(err); } return; }
     if (!await Dlg.confirm(`Xóa "${x.label}"?`)) return;
@@ -720,93 +725,93 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   });
 
   // ===== Chức vụ =====
-  const posDeps = () => (isRoot() && S.orgDepts) || S.departments;   // root: phòng của mọi sở
+  const posDeps = () => (isRoot() && S.orgDepts) || S.departments;   // root: phòng của mọi tổ chức
   const depName = id => (posDeps().find(x => x.id === id) || {}).label || '?';
   const soNodes = () => (S.orgTree || []).filter(n => n.level === 2);
-  /** Lần 143: liên kết phòng của chức vụ chỉ hiện trong phạm vi sở đang xem (root: sở đang xem, hoặc tất cả); người khác: server đã lọc sẵn */
+  /** Lần 143: liên kết phòng của chức vụ chỉ hiện trong phạm vi tổ chức đang xem (root: tổ chức đang xem, hoặc tất cả); người khác: server đã lọc sẵn */
   const posLinks = x => { const act = isRoot() ? (window.__user || {}).activeOrg : null; return act ? x.department_ids.filter(d => (posDeps().find(r => r.id === d) || {}).org_id === act) : x.department_ids; };
   function renderPositions() {
     const q = fold($('oSearch').value.trim()), dv = $('oDept').value, multi = soNodes().length > 1;
-    const list = S.positions.filter(x => (!q || fold([x.name, x.at_so ? 'cấp sở' : '', ...posLinks(x).map(depName)].join(' ')).includes(q))
+    const list = S.positions.filter(x => (!q || fold([x.name, x.at_so ? 'cấp tổ chức' : '', ...posLinks(x).map(depName)].join(' ')).includes(q))
       && (!dv || (dv === 'shared' ? !x.department_ids.length && !x.at_so : dv === 'so' ? !!x.at_so : x.department_ids.includes(+dv))));
     const badges = x => {
-      if (isRoot() && x.org_id == null) {   // root chỉ quản danh mục; phòng nào có chức vụ do từng sở tự chọn
+      if (isRoot() && x.org_id == null) {   // root chỉ quản danh mục; phòng nào có chức vụ do từng tổ chức tự chọn
         const n = new Set(x.department_ids.map(d => (posDeps().find(r => r.id === d) || {}).org_id).filter(Boolean)).size;
         const br = x.branch_id ? `<span class="badge s-warn" title="Chỉ nhánh tổ chức cấp 1 này có chức vụ này">Chỉ ${e(((S.orgTree || []).find(t => t.id === x.branch_id) || {}).short_name || 'một nhánh')}</span> ` : '';
-        return br + (x.at_so ? '<span class="badge s-warn" title="Có ở cấp Sở (lãnh đạo Sở)">Cấp Sở</span> ' : '') + `<span class="badge ${n ? 's-info' : 's-ok'}" title="Mỗi sở tự chọn phòng của mình dùng chức vụ này">${n ? `${n}/${soNodes().length} sở đã chọn phòng` : 'Chưa sở nào chọn phòng — dùng mọi nơi'}</span>`;
+        return br + (x.at_so ? '<span class="badge s-warn" title="Có ở cấp tổ chức (lãnh đạo tổ chức)">Cấp tổ chức</span> ' : '') + `<span class="badge ${n ? 's-info' : 's-ok'}" title="Mỗi tổ chức tự chọn phòng của mình dùng chức vụ này">${n ? `${n}/${soNodes().length} tổ chức đã chọn phòng` : 'Chưa tổ chức nào chọn phòng — dùng mọi nơi'}</span>`;
       }
       const L = posLinks(x), act = isRoot() ? (window.__user || {}).activeOrg : null;
-      if (!x.at_so && !x.scoped && !x.department_ids.length) return x.org_id != null ? '<span class="badge s-ok" title="Chức vụ riêng của sở: phòng nào trong sở cũng chọn được">Cả sở này</span>' : '<span class="badge s-ok" title="Tạo một lần, mọi sở đều dùng lại: cấp Sở và phòng nào cũng chọn được">Dùng chung mọi sở, mọi nơi</span>';
-      const none = !x.at_so && !L.length && x.org_id == null && (act || !isRoot());   // x.scoped: có giới hạn phòng ở sở nào đó   // có liên kết nhưng không ở sở này → chưa dùng được ở sở này
-      return (x.at_so ? '<span class="badge s-warn" title="Người không thuộc phòng nào chọn được (lãnh đạo Sở), xếp vào nhóm Sở">Cấp Sở</span> ' : '')
+      if (!x.at_so && !x.scoped && !x.department_ids.length) return x.org_id != null ? '<span class="badge s-ok" title="Chức vụ riêng của tổ chức: phòng nào trong tổ chức cũng chọn được">Cả tổ chức này</span>' : '<span class="badge s-ok" title="Tạo một lần, mọi tổ chức đều dùng lại: cấp tổ chức và phòng nào cũng chọn được">Dùng chung mọi tổ chức, mọi nơi</span>';
+      const none = !x.at_so && !L.length && x.org_id == null && (act || !isRoot());   // x.scoped: có giới hạn phòng ở tổ chức nào đó   // có liên kết nhưng không ở tổ chức này → chưa dùng được ở tổ chức này
+      return (x.at_so ? '<span class="badge s-warn" title="Người không thuộc phòng nào chọn được (lãnh đạo tổ chức), xếp vào nhóm Tổ chức">Cấp tổ chức</span> ' : '')
         + L.map(d => `<span class="badge s-info">${e(depName(d))}</span>`).join(' ')
-        + (none ? '<span class="badge s-warn" title="Chức vụ này đã được gắn cho phòng ở sở khác; sở này chưa chọn phòng nào nên chưa dùng được. Bấm Sửa để chọn phòng của sở mình.">Chưa gắn phòng nào ở sở này</span>' : '');
+        + (none ? '<span class="badge s-warn" title="Chức vụ này đã được gắn cho phòng ở tổ chức khác; tổ chức này chưa chọn phòng nào nên chưa dùng được. Bấm Sửa để chọn phòng của tổ chức mình.">Chưa gắn phòng nào ở tổ chức này</span>' : '');
     };
     $('oTable').querySelector('tbody').innerHTML = list.map(x => `<tr data-id="${x.id}"><td class="c muted-s">${S.positions.indexOf(x) + 1}</td>
       <td><b>${e(x.name)}</b></td>
-      <td>${badges(x)}${x.org_id && multi ? ` <small class="muted-s" title="Chức vụ riêng của sở này">${e(((S.orgTree || []).find(n => n.id === x.org_id) || {}).short_name || '')}</small>` : ''}</td>
+      <td>${badges(x)}${x.org_id && multi ? ` <small class="muted-s" title="Chức vụ riêng của tổ chức này">${e(((S.orgTree || []).find(n => n.id === x.org_id) || {}).short_name || '')}</small>` : ''}</td>
       <td class="c">${x.users}</td>
       <td class="actions">${isRoot() ? `<button type="button" class="icon-act" data-oact="up" title="Lên trên"${x === S.positions[0] ? ' disabled' : ''}><i class="fa-solid fa-arrow-up"></i></button>
         <button type="button" class="icon-act" data-oact="down" title="Xuống dưới"${x === S.positions.at(-1) ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>` : ''}
-        ${x.editable || x.scopeEditable ? `<button type="button" class="icon-act" data-oact="edit" title="${x.editable ? 'Sửa' : 'Chọn phòng của sở mình dùng chức vụ này'}"><i class="fa-solid fa-pen"></i></button>` : ''}
+        ${x.editable || x.scopeEditable ? `<button type="button" class="icon-act" data-oact="edit" title="${x.editable ? 'Sửa' : 'Chọn phòng của tổ chức mình dùng chức vụ này'}"><i class="fa-solid fa-pen"></i></button>` : ''}
         ${x.editable ? `<button type="button" class="icon-act danger" data-oact="del" title="${x.users ? 'Còn tài khoản giữ chức vụ này' : 'Xóa'}"${x.users ? ' disabled' : ''}><i class="fa-solid fa-trash"></i></button>`
-          : x.scopeEditable ? '' : '<span class="muted-s" title="Chức vụ của phòng khác / cấp Sở: quản trị hệ thống sửa">—</span>'}</td></tr>`).join('')
+          : x.scopeEditable ? '' : '<span class="muted-s" title="Chức vụ của phòng khác / cấp tổ chức: quản trị hệ thống sửa">—</span>'}</td></tr>`).join('')
       || `<tr><td colspan="5" class="empty">${S.positions.length ? 'Không có chức vụ phù hợp' : 'Chưa có chức vụ nào — bấm "Thêm chức vụ"'}</td></tr>`;
   }
   ['oSearch', 'oDept'].forEach(id => $(id).addEventListener('input', renderPositions));
   const posForm = x => {
-    if (isRoot() && (!x || x.org_id == null)) {   // root: danh mục chung — chỉ tên + có ở cấp Sở; phòng nào có chức vụ do từng sở tự chọn
+    if (isRoot() && (!x || x.org_id == null)) {   // root: danh mục chung — chỉ tên + có ở cấp tổ chức; phòng nào có chức vụ do từng tổ chức tự chọn
       return openDialog(`<form class="pos-form"><h3>${x ? 'Sửa chức vụ ' + e(x.name) : 'Thêm chức vụ'}</h3><div class="form-grid">
         <label class="wide">Tên chức vụ *<input name="name" value="${e(x ? x.name : '')}" maxlength="100" required placeholder="VD: Kế toán"></label>
-        <label class="chk-line wide" style="padding-top:2px"><input type="checkbox" style="width:16px;height:16px;flex:none" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}><span>Có ở cấp Sở <small class="muted-s">— người không thuộc phòng nào (Giám đốc, Phó Giám đốc Sở)</small></span></label>
+        <label class="chk-line wide" style="padding-top:2px"><input type="checkbox" style="width:16px;height:16px;flex:none" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}><span>Có ở cấp tổ chức <small class="muted-s">— người không thuộc phòng nào (Giám đốc, Phó Giám đốc)</small></span></label>
         <label class="wide">Dùng cho nhánh tổ chức cấp 1<select name="branch_id"><option value="0">Tất cả các nhánh (dùng chung)</option>${(S.orgTree || []).filter(n => n.level === 1).map(n => `<option value="${n.id}"${x && x.branch_id === n.id ? ' selected' : ''}>Chỉ ${e(n.name)}</option>`).join('')}</select>
           <small class="muted-s">Chức vụ chỉ có ở một nhánh (vd chỉ UBND tỉnh, không có ở Tỉnh ủy) thì chọn nhánh đó; các nhánh khác sẽ không thấy chức vụ này.</small></label>
-        <p class="hint wide"><i class="fa-solid fa-circle-info"></i> Chức vụ thuộc danh mục chung của mọi tổ chức. Phòng nào của sở nào có chức vụ này do <b>quản trị viên từng sở</b> tự chọn.${x && x.users ? ` ${x.users} tài khoản đang giữ chức vụ này; đổi tên thì các tài khoản đó đổi theo.` : ''}</p>
+        <p class="hint wide"><i class="fa-solid fa-circle-info"></i> Chức vụ thuộc danh mục chung của mọi tổ chức. Phòng nào của tổ chức nào có chức vụ này do <b>quản trị viên từng tổ chức</b> tự chọn.${x && x.users ? ` ${x.users} tài khoản đang giữ chức vụ này; đổi tên thì các tài khoản đó đổi theo.` : ''}</p>
         <div class="form-actions wide"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${x ? 'Lưu' : 'Thêm'}</button></div></div></form>`, async (v, f) => {
         await api.req(x ? 'PATCH' : 'POST', '/api/admin/positions' + (x ? '/' + x.id : ''), { name: v.name, at_so: f.querySelector('[name="at_so"]').checked ? 1 : 0, branch_id: +v.branch_id || 0 });
         dlg.close(); await loadUsers(); Utils.toast(x ? 'Đã lưu chức vụ' : 'Đã thêm chức vụ');
       });
     }
-    const shared = !!x && x.org_id == null, scopeOnly = shared && !isRoot();   // quản trị viên sở với chức vụ dùng chung: chỉ chọn phòng của sở mình
+    const shared = !!x && x.org_id == null, scopeOnly = shared && !isRoot();   // quản trị viên tổ chức với chức vụ dùng chung: chỉ chọn phòng của tổ chức mình
     const nodes = soNodes(), act = (window.__user || {}).activeOrg;
-    // Sở đang chọn phòng: chức vụ riêng của một sở → sở đó; chức vụ dùng chung → sở đang xem / sở đã có liên kết; root cần chọn sở để danh sách phòng chỉ gồm MỘT sở
+    // Tổ chức đang chọn phòng: chức vụ riêng của một tổ chức → tổ chức đó; chức vụ dùng chung → tổ chức đang xem / tổ chức đã có liên kết; root cần chọn tổ chức để danh sách phòng chỉ gồm MỘT tổ chức
     const firstLinked = x ? (posDeps().find(d => x.department_ids.includes(d.id)) || {}).org_id : null;
     let orgId = isRoot() ? (x && x.org_id != null ? x.org_id : act || firstLinked || (nodes[0] || {}).id) : null;
     const mine = new Set(x ? x.department_ids : []), some = !isRoot() || !!(x && (x.at_so || x.department_ids.length));
     const box = (d, text) => `<label class="chk${text ? ' full' : ''}"><input type="checkbox" name="dep" value="${d.id}"${d.kind === 'phong' ? ' data-phong="1"' : ''}${mine.has(d.id) ? ' checked' : ''}><span>${text || e(d.name)}</span></label>`;
     const sec = (key, title, items) => items.length ? `<div class="scope-sec"><h4>${title}<span><a href="#" data-on="${key}">chọn hết</a> · <a href="#" data-off="${key}">bỏ hết</a></span></h4>
       <div class="scope-list" data-sec="${key}">${items.join('')}</div></div>` : '';
-    /** Danh sách phòng của MỘT sở (root chọn sở; quản trị viên: phạm vi của mình) — không bao giờ liệt kê phòng của mọi sở */
+    /** Danh sách phòng của MỘT tổ chức (root chọn tổ chức; quản trị viên: phạm vi của mình) — không bao giờ liệt kê phòng của mọi tổ chức */
     const scopeHtml = () => {
       const pool = (isRoot() ? posDeps().filter(d => d.org_id === orgId) : S.departments), top = pool.filter(d => !d.depth), units = top.filter(d => d.kind === 'donvi');
       const unitSecs = units.map(u => sec('u' + u.id, `<i class="fa-solid fa-sitemap"></i> ${e(u.name)}`, [
         box(u, `<b>Ban lãnh đạo đơn vị</b> <small class="muted-s">— người thuộc thẳng đơn vị, không thuộc phòng con</small>`),
         ...pool.filter(d => d.parent_id === u.id).map(d => box(d))])).join('');
-      return sec('room', '<i class="fa-solid fa-building"></i> Các phòng thuộc Sở', top.filter(d => d.kind === 'phong').map(d => box(d))) + unitSecs
-        || '<p class="muted-s">Sở này chưa có phòng / đơn vị nào.</p>';
+      return sec('room', '<i class="fa-solid fa-building"></i> Các phòng thuộc Tổ chức', top.filter(d => d.kind === 'phong').map(d => box(d))) + unitSecs
+        || '<p class="muted-s">Tổ chức này chưa có phòng / đơn vị nào.</p>';
     };
-    const orgPick = isRoot() && nodes.length > 1 && !(x && x.org_id != null) ? `<label class="wide">Chọn phòng của sở nào *<select name="scope_org">${nodes.map(n => `<option value="${n.id}"${n.id === orgId ? ' selected' : ''}>${e(n.name)}</option>`).join('')}</select>
-        <small class="muted-s">Mỗi sở tự có văn phòng và đơn vị sự nghiệp; chọn từng sở, chỉ hiện phòng của sở đó (không liệt kê hết phòng của mọi sở).</small></label>` : '';
-    openDialog(`<form class="pos-form"><h3>${scopeOnly ? 'Chọn phòng của sở mình dùng chức vụ ' + e(x.name) : x ? 'Sửa chức vụ ' + e(x.name) : 'Thêm chức vụ'}</h3><div class="form-grid">
+    const orgPick = isRoot() && nodes.length > 1 && !(x && x.org_id != null) ? `<label class="wide">Chọn phòng của tổ chức nào *<select name="scope_org">${nodes.map(n => `<option value="${n.id}"${n.id === orgId ? ' selected' : ''}>${e(n.name)}</option>`).join('')}</select>
+        <small class="muted-s">Mỗi tổ chức tự có văn phòng và đơn vị sự nghiệp; chọn từng tổ chức, chỉ hiện phòng của tổ chức đó (không liệt kê hết phòng của mọi tổ chức).</small></label>` : '';
+    openDialog(`<form class="pos-form"><h3>${scopeOnly ? 'Chọn phòng của tổ chức mình dùng chức vụ ' + e(x.name) : x ? 'Sửa chức vụ ' + e(x.name) : 'Thêm chức vụ'}</h3><div class="form-grid">
       <label class="wide"${scopeOnly ? ' hidden' : ''}>Tên chức vụ *<input name="name" value="${e(x ? x.name : '')}" maxlength="100" required placeholder="VD: Kế toán"></label>
-      ${scopeOnly ? '<p class="hint wide"><i class="fa-solid fa-circle-info"></i> Chức vụ dùng chung của mọi tổ chức. Bạn chỉ chọn <b>phòng nào của sở mình</b> có chức vụ này (VD Kế toán thuộc Văn phòng và Trung tâm); tên và các sở khác không đổi.</p>' : ''}
+      ${scopeOnly ? '<p class="hint wide"><i class="fa-solid fa-circle-info"></i> Chức vụ dùng chung của mọi tổ chức. Bạn chỉ chọn <b>phòng nào của tổ chức mình</b> có chức vụ này (VD Kế toán thuộc Văn phòng và Trung tâm); tên và các tổ chức khác không đổi.</p>' : ''}
       <div class="wide pos-scope"><div class="scope-label">Phạm vi sử dụng</div>
         <label class="def-chk"${isRoot() ? '' : ' hidden'}><input type="radio" name="scope" value="all"${some ? '' : ' checked'}>
-          <span><b>Dùng chung mọi sở, mọi nơi</b><small>Cấp Sở và mọi phòng, đơn vị của mọi sở đều chọn được (VD: Chuyên viên). Chọn mục này sẽ bỏ các phòng đã gắn ở MỌI sở.</small></span></label>
+          <span><b>Dùng chung mọi tổ chức, mọi nơi</b><small>Cấp tổ chức và mọi phòng, đơn vị của mọi tổ chức đều chọn được (VD: Nhân viên). Chọn mục này sẽ bỏ các phòng đã gắn ở MỌI tổ chức.</small></span></label>
         <label class="def-chk"${scopeOnly ? ' hidden' : ''}><input type="radio" name="scope" value="some"${some ? ' checked' : ''}>
-          <span><b>Chỉ ở một số phòng</b><small>${isRoot() ? 'Chức vụ dùng chung của mọi tổ chức (VD Kế toán, Văn thư): mỗi sở chọn phòng của mình.' : 'Chỉ tài khoản thuộc nơi được chọn mới chọn được chức vụ này.'}</small></span></label>
+          <span><b>Chỉ ở một số phòng</b><small>${isRoot() ? 'Chức vụ dùng chung của mọi tổ chức (VD Kế toán, Văn thư): mỗi tổ chức chọn phòng của mình.' : 'Chỉ tài khoản thuộc nơi được chọn mới chọn được chức vụ này.'}</small></span></label>
         <div class="scope-box"${some ? '' : ' hidden'}>
           ${orgPick}
-          <div class="scope-quick"><a href="#" data-allrooms>Chọn mọi phòng</a> <small class="muted-s">(phòng của Sở và của các đơn vị — VD cho Trưởng phòng)</small> · <a href="#" data-clear>Bỏ chọn tất cả</a></div>
-          <div class="scope-sec"${isRoot() ? '' : ' hidden'}><h4><i class="fa-solid fa-landmark"></i> Lãnh đạo Sở</h4><div class="scope-list one"><label class="chk"><input type="checkbox" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}>
-            <span>Cấp Sở <small class="muted-s">— người không thuộc phòng nào (Giám đốc, Phó Giám đốc Sở), áp dụng cho mọi sở</small></span></label></div></div>
+          <div class="scope-quick"><a href="#" data-allrooms>Chọn mọi phòng</a> <small class="muted-s">(phòng của Tổ chức và của các đơn vị — VD cho Trưởng phòng)</small> · <a href="#" data-clear>Bỏ chọn tất cả</a></div>
+          <div class="scope-sec"${isRoot() ? '' : ' hidden'}><h4><i class="fa-solid fa-landmark"></i> Lãnh đạo tổ chức</h4><div class="scope-list one"><label class="chk"><input type="checkbox" name="at_so" value="1"${x && x.at_so ? ' checked' : ''}>
+            <span>Cấp tổ chức <small class="muted-s">— người không thuộc phòng nào (Giám đốc, Phó Giám đốc), áp dụng cho mọi tổ chức</small></span></label></div></div>
           <div class="scope-dyn">${scopeHtml()}</div>
           <div class="scope-sum muted-s"></div>
         </div></div></div>
       ${x && x.users ? `<p class="hint"><i class="fa-solid fa-circle-info"></i> ${x.users} tài khoản đang giữ chức vụ này${scopeOnly ? '' : '; đổi tên thì các tài khoản đó đổi theo'}. Bỏ chọn một nơi không làm thay đổi chức vụ của tài khoản đã có.</p>` : ''}
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${x ? 'Lưu' : 'Thêm'}</button></div></form>`, async (v, f) => {
       const ids = [...f.querySelectorAll('[name="dep"]:checked')].map(c => +c.value), atSo = f.querySelector('[name="at_so"]').checked, allMode = isRoot() && v.scope === 'all';
-      if (!scopeOnly && v.scope === 'some' && !ids.length && !atSo) throw new Error('Hãy chọn ít nhất một nơi, hoặc chọn "Dùng chung mọi sở".');
+      if (!scopeOnly && v.scope === 'some' && !ids.length && !atSo) throw new Error('Hãy chọn ít nhất một nơi, hoặc chọn "Dùng chung mọi tổ chức".');
       const body = scopeOnly ? { department_ids: ids }
         : allMode ? { name: v.name, at_so: 0, department_ids: [], scope_org: 0 }
         : { name: v.name, at_so: atSo ? 1 : 0, department_ids: ids, ...(isRoot() && shared ? { scope_org: orgId } : {}) };
@@ -820,7 +825,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       sum.textContent = n ? `Đã chọn ${n} nơi` : 'Chưa chọn nơi nào';
     };
     f.addEventListener('change', ev => {
-      if (ev.target.name === 'scope_org') { orgId = +ev.target.value; dyn.innerHTML = scopeHtml(); }   // đổi sở → danh sách phòng của sở đó (đang tick của sở cũ không áp sang sở mới)
+      if (ev.target.name === 'scope_org') { orgId = +ev.target.value; dyn.innerHTML = scopeHtml(); }   // đổi tổ chức → danh sách phòng của tổ chức đó (đang tick của tổ chức cũ không áp sang tổ chức mới)
       refresh();
     });
     refresh();

@@ -6,7 +6,7 @@ const auth = require('./auth'), admin = require('./admin'), packages = require('
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
 const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
-const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (sở) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
+const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (tổ chức) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -41,8 +41,8 @@ const clean = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => {
 }));
 const nkey = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();   // so tên không phân biệt hoa/thường
 // Đơn vị quản lý gõ tự do trên chứng thư: nếu chưa có trong danh mục thì tự thêm
-const ensureUnit = (name, orgId) => {   // Lần 139: danh mục đơn vị riêng từng sở (orgId = sở của người thao tác)
-  if (name && !db.prepare('SELECT name FROM units WHERE org_id IS ?').all(orgId).some(u => nkey(u.name) === nkey(name))) { try { db.prepare('INSERT INTO units (name, org_id) VALUES (?, ?)').run(name, orgId); } catch { /* tên đã có ở sở khác (UNIQUE toàn cục, gỡ ở giai đoạn 2B) */ } }
+const ensureUnit = (name, orgId) => {   // Lần 139: danh mục đơn vị riêng từng tổ chức (orgId = tổ chức của người thao tác)
+  if (name && !db.prepare('SELECT name FROM units WHERE org_id IS ?').all(orgId).some(u => nkey(u.name) === nkey(name))) { try { db.prepare('INSERT INTO units (name, org_id) VALUES (?, ?)').run(name, orgId); } catch { /* tên đã có ở tổ chức khác (UNIQUE toàn cục, gỡ ở giai đoạn 2B) */ } }
 };
 // Quyền chỉnh sửa (thêm/sửa/xóa, import, xuất biên bản): hiện mọi quyền đều có (auth.canWrite). Người dùng đã được kiểm tra đăng nhập ở bộ xử lý chính (req.user)
 const authed = req => auth.canWrite(req.user);
@@ -59,7 +59,7 @@ const VIEW_ONLY = 'Bạn chỉ có quyền xem lĩnh vực này, không được
 const CTS_PAGES = ['/ca.html', '/certs.html', '/minutes.html', '/units.html'];
 const QLTS_MOVED = { '/ca.html': '/taisan.html#cks/stats', '/certs.html': '/taisan.html#cks/list', '/minutes.html': '/taisan.html#cks/min', '/units.html': '/taisan.html#units' };
 const isAdmin = u => auth.isAdmin(u);   // root + quản trị viên phòng / đơn vị (trang Quản trị)
-const isRoot = u => auth.isRoot(u);     // quản trị hệ thống: toàn Sở
+const isRoot = u => auth.isRoot(u);     // quản trị hệ thống: toàn tổ chức
 
 // ===== Danh mục nhiệm vụ theo lĩnh vực: mỗi người chỉ thấy/chọn danh mục chung + danh mục thuộc lĩnh vực mình phụ trách =====
 // Một danh mục thuộc được nhiều lĩnh vực (bảng field_duties). Danh mục chưa gắn lĩnh vực nào: chỉ admin thấy
@@ -92,7 +92,7 @@ function syncOwner(owner, rows) {
   const common = ['task', 'basis', 'result', 'note', 'done', 'progress', 'start_date', 'deadline', 'dl_hour'];
   const pick = (r, keys) => Object.fromEntries(keys.map(k => [k, r[k]]));
   // Chỉ đụng nhiệm vụ nguồn sheet: nhiệm vụ nhập trên web của người trùng tên không bao giờ bị sửa / xóa
-  const so = org.defaultOrgId();   // Lần 139: nhiệm vụ lấy từ Google Sheet thuộc sở mặc định (sheet chỉ cấu hình cho một sở)
+  const so = org.defaultOrgId();   // Lần 139: nhiệm vụ lấy từ Google Sheet thuộc tổ chức mặc định (sheet chỉ cấu hình cho một tổ chức)
   const ins = db.prepare(`INSERT INTO tasks (source, owner, stt, priority, field, reject, org_id, ${common.join(',')}) VALUES ('sheet', @owner, @stt, @priority, @field, @reject, ${so == null ? 'NULL' : +so}, ${common.map(c => '@' + c).join(',')})`);
   const upd = db.prepare(`UPDATE tasks SET ${common.map(c => `${c} = @${c}`).join(', ')} WHERE source = 'sheet' AND owner = @owner AND stt = @stt`);
   const have = new Set(db.prepare("SELECT stt FROM tasks WHERE source = 'sheet' AND owner = ?").all(owner).map(r => r.stt)), seen = new Set();
@@ -112,22 +112,22 @@ function syncOwner(owner, rows) {
   return seen.size;
 }
 // ===== Phạm vi xem / quyền với nhiệm vụ =====
-const seesAllTasks = u => isRoot(u) || auth.isUnitLead(u) || auth.isSoAdmin(u) || auth.isProvLead(u);   // Lần 154: + quản trị viên cấp sở (toàn sở của họ; org.ok vẫn giới hạn đúng sở) // quản trị hệ thống, lãnh đạo Sở: toàn Sở (quản trị viên phòng: như lãnh đạo phòng)
+const seesAllTasks = u => isRoot(u) || auth.isUnitLead(u) || auth.isSoAdmin(u) || auth.isProvLead(u);   // Lần 154: + quản trị viên tổ chức (toàn tổ chức của họ; org.ok vẫn giới hạn đúng tổ chức) // quản trị hệ thống, lãnh đạo tổ chức: toàn tổ chức (quản trị viên phòng: như lãnh đạo phòng)
 const leadSub = u => auth.isDeptLead(u) && u.departmentId ? auth.deptSubtree(u.departmentId) : []; // lãnh đạo phòng (đơn vị trực thuộc: cả phòng con)
-/** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo Sở, admin) */
+/** Nhiệm vụ web: xem được = sửa được (chủ trì; lãnh đạo phòng / đơn vị của phòng lúc tạo; lãnh đạo tổ chức, admin) */
 const webVisible = (u, t) => org.ok(u, t) && (seesAllTasks(u) || t.owner_id === u.id || leadSub(u).includes(t.department_id));
-/** Nhiệm vụ web: xóa / khôi phục — lãnh đạo như trên, chuyên viên chỉ nhiệm vụ do chính mình tạo */
+/** Nhiệm vụ web: xóa / khôi phục — lãnh đạo như trên, nhân viên chỉ nhiệm vụ do chính mình tạo */
 const webDeletable = (u, t) => org.ok(u, t) && (seesAllTasks(u) || leadSub(u).includes(t.department_id) || t.created_by === u.id);
 const userNames = () => new Map(auth.adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
 /** Người được giao nhiệm vụ web: tài khoản đang hoạt động thuộc phòng nhập trên web, và
- *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo Sở, admin: bất kỳ ai */
+ *  chính mình | lãnh đạo phòng: người trong phòng (đơn vị trực thuộc: cả phòng con) | lãnh đạo tổ chức, admin: bất kỳ ai */
 function assignees(u) {
   const sub = leadSub(u), deps = new Map(auth.deptTree().map(d => [d.id, d]));
   return auth.adb.prepare(`SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)} ORDER BY full_name`).all() // không giao nhiệm vụ cho quản trị hệ thống (quản trị viên phòng là cán bộ)
     .filter(x => (deps.get(x.department_id) || { tasks_from: 'web' }).tasks_from === 'web' && (x.id === u.id || seesAllTasks(u) || sub.includes(x.department_id)))
     .map(x => ({ id: x.id, name: x.full_name || x.username, departmentId: x.department_id || null, departmentName: x.department_id ? (deps.get(x.department_id) || {}).label || '' : '' }));
 }
-/** Phạm vi xem nhiệm vụ SHEET (theo họ tên = tên trang tính): admin, lãnh đạo Sở = tất cả; lãnh đạo phòng = mọi người cùng phòng
+/** Phạm vi xem nhiệm vụ SHEET (theo họ tên = tên trang tính): admin, lãnh đạo tổ chức = tất cả; lãnh đạo phòng = mọi người cùng phòng
  *  (đơn vị trực thuộc: cả phòng con); còn lại = chỉ trang tính mang họ tên mình. Nhiệm vụ web: xem webVisible.
  *  people = những người có nhiệm vụ trong phạm vi xem (cả hai nguồn), cho bộ lọc phòng / cá nhân.
  *  Trả về { keys: Set(nameKey) của nhiệm vụ sheet xem được, people: [{ key, name, departmentId, departmentName, departmentShort }] } */
@@ -177,9 +177,9 @@ function taskRows(u, list) {
   }).map(r => { const c = ck.get(r.id); return c ? { ...r, ck_total: c.t, ck_done: c.d } : r; });
 }
 /** Một dòng nhiệm vụ gửi cho web. Nhiệm vụ web: tên chủ trì theo tài khoản hiện tại, phòng lúc tạo, file đính kèm (Ghi chú / Kết quả) */
-/** Cấp trên gần nhất xác nhận hoàn thành nhiệm vụ web (Lần 253): chuyên viên → lãnh đạo phòng của phòng lúc tạo; lãnh đạo phòng (hoặc phòng không có lãnh đạo) → lãnh đạo Sở cùng sở. Rỗng = chưa có ai (người chủ trì tự xác nhận) */
+/** Cấp trên gần nhất xác nhận hoàn thành nhiệm vụ web (Lần 253): nhân viên → lãnh đạo phòng của phòng lúc tạo; lãnh đạo phòng (hoặc phòng không có lãnh đạo) → lãnh đạo tổ chức cùng tổ chức. Rỗng = chưa có ai (người chủ trì tự xác nhận) */
 const reviewersOf = t => auth.nearestLeaders(t.owner_id, t.department_id, t.org_id);   // Lần 255: dùng chung với phiếu đề nghị, theo tổ chức cấp 1-2-3-4
-/** Được xác nhận / chỉnh / trả lại / mở lại: không phải chính người chủ trì, và là cấp trên gần nhất hoặc cấp cao hơn (quản trị hệ thống, lãnh đạo Sở, quản trị viên cấp sở) */
+/** Được xác nhận / chỉnh / trả lại / mở lại: không phải chính người chủ trì, và là cấp trên gần nhất hoặc cấp cao hơn (quản trị hệ thống, lãnh đạo tổ chức, quản trị viên tổ chức) */
 const canReview = (u, t) => !!u && u.id !== t.owner_id && auth.canWrite(u) && !tier.restricted(u) && webVisible(u, t) && (seesAllTasks(u) || reviewersOf(t).some(a => a.id === u.id));
 const reviewInfo = (u, t) => {
   const x = { can_report: t.owner_id === u.id && !t.done && t.review !== 'pending' && auth.canWrite(u) && !tier.restricted(u), can_review: false, can_reopen: false, can_withdraw: false, reviewers: [] };
@@ -314,7 +314,7 @@ async function catalog(req, res, kind, id) {
   const d = await readBody(req), val = s => String(s ?? '').replace(/\s+/g, ' ').trim();
   const v = { [key]: val(key in d ? d[key] : cur && cur[key]) };
   if (!v[key]) return send(res, 400, { error: isField ? 'Mã danh mục không được để trống' : 'Tên đơn vị không được để trống' });
-  if (db.prepare(`SELECT id, ${key} FROM ${kind} WHERE org_id IS ?`).all(cur ? cur.org_id : org.mine(u)).some(r => r.id !== id && nkey(r[key]) === nkey(v[key])))   // Lần 140: mã / tên riêng theo sở
+  if (db.prepare(`SELECT id, ${key} FROM ${kind} WHERE org_id IS ?`).all(cur ? cur.org_id : org.mine(u)).some(r => r.id !== id && nkey(r[key]) === nkey(v[key])))   // Lần 140: mã / tên riêng theo tổ chức
     return send(res, 409, { error: (isField ? 'Đã có danh mục trùng mã' : 'Đã có đơn vị trùng tên') + ` "${v[key]}"` });
   if (isField) {
     v.name = val('name' in d ? d.name : cur && cur.name); v.description = String('description' in d ? d.description : (cur && cur.description) ?? '').trim();
@@ -454,7 +454,7 @@ async function api(req, res, p) {
   const cm = p.match(/^\/api\/(fields)(?:\/(\d+))?$/);   // /api/units đã trả 410 ở trên (QLTS có /api/assets/units)
   if (cm) return catalog(req, res, cm[1], cm[2] && +cm[2]);
 
-  // Hoàn thành nhiệm vụ web (Lần 253): chuyên viên báo (kèm minh chứng) → cấp trên gần nhất chấp nhận / chỉnh trong hạn ↔ quá hạn / trả lại
+  // Hoàn thành nhiệm vụ web (Lần 253): nhân viên báo (kèm minh chứng) → cấp trên gần nhất chấp nhận / chỉnh trong hạn ↔ quá hạn / trả lại
   const rv = p.match(/^\/api\/tasks\/(\d+)\/(report|review|withdraw)$/);
   if (rv && m === 'POST') {
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });
@@ -485,7 +485,7 @@ async function api(req, res, p) {
       if (t.review !== 'pending') return bad(400, 'Nhiệm vụ này không chờ xác nhận.');
       const kind = a === 'accept' ? t.claim_kind : d.kind; if (!KT[kind]) return bad(400, 'Hãy chọn hoàn thành trong hạn hay quá hạn.');
       upd({ done: 1, review: '', done_kind: kind, confirmed_by: u.id, confirmed_at: now, review_note: note });
-      auth.audit(u, 'task_confirm', `#${t.id} xác nhận hoàn thành ${KT[kind]}${kind !== t.claim_kind ? ` (chuyên viên báo ${KT[t.claim_kind]})` : ''}`, req);
+      auth.audit(u, 'task_confirm', `#${t.id} xác nhận hoàn thành ${KT[kind]}${kind !== t.claim_kind ? ` (nhân viên báo ${KT[t.claim_kind]})` : ''}`, req);
       reminders.taskEvent('confirm', u, t, getTask(t.id), { from: t.claim_kind }); return done();
     }
     if (a === 'return') {
@@ -701,28 +701,28 @@ http.createServer(async (req, res) => {
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
     if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
-    if (auth.isProvLead(user)) {   // Lần 159: lãnh đạo cấp tỉnh CHỈ XEM (nhiệm vụ, họp, đấu thầu) — mặc định từ chối; chỉ cho đổi sở đang xem + chức năng cá nhân (QLCT, thông báo)
+    if (auth.isProvLead(user)) {   // Lần 159: lãnh đạo cấp tỉnh CHỈ XEM (nhiệm vụ, họp, đấu thầu) — mặc định từ chối; chỉ cho đổi tổ chức đang xem + chức năng cá nhân (QLCT, thông báo)
       const hit = l => l.some(a => p === a || p.startsWith(a.endsWith('/') ? a : a + '/'));
       if (p === '/api/chat/unread' && req.method === 'GET') return send(res, 200, { total: 0, notice: 0, approval: 0 });   // chuông thông báo của trang vẫn gọi: trả 0 (lãnh đạo cấp tỉnh không dùng Tin nhắn)
       if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'GET' && hit(['/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
         return send(res, 403, { error: 'Tài khoản lãnh đạo cấp tỉnh chỉ được xem nhiệm vụ, lịch họp và gói thầu.', code: 'PROV_READONLY' });
     }
-    if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho sở của người này → 403 (menu chỉ là ẩn cho gọn)
+    if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho tổ chức của người này → 403 (menu chỉ là ẩn cho gọn)
       const fk = features.keyOfApi(p);
       if (fk && !features.on(org.of(user), fk, org.defaultOrgId())) return send(res, 403, { error: 'Chức năng này chưa được bật cho đơn vị của bạn. Liên hệ quản trị hệ thống nếu cần dùng.', code: 'FEATURE_OFF' });
     }
-    if (p === '/api/org/logo' && req.method === 'GET') { // logo của sở đang dùng (root: sở đang xem; chưa chọn → sở mặc định); không có → 404, trang dùng logo mặc định
+    if (p === '/api/org/logo' && req.method === 'GET') { // logo của tổ chức đang dùng (root: tổ chức đang xem; chưa chọn → tổ chức mặc định); không có → 404, trang dùng logo mặc định
       const oid = org.of(user) ?? org.defaultOrgId(), l = orgcfg.logoFile(oid);
       if (!l) return send(res, 404, { error: 'Chưa có logo riêng' });
       res.writeHead(200, { 'Content-Type': l.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(l.file));
     }
-    const provOrgs = () => auth.isProvLead(user) ? auth.adb.prepare('SELECT id FROM departments WHERE level = 2 AND parent_id = ?').all(user.branchId || 0).map(r => r.id) : [];   // Lần 159: các sở thuộc nhánh của lãnh đạo cấp tỉnh
-    if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : auth.isProvLead(user) ? org.list().filter(o => provOrgs().includes(o.id)) : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user), noAll: user.role !== 'root' });   // Lần 140: root chọn sở đang xem (0 = tất cả)
+    const provOrgs = () => auth.isProvLead(user) ? auth.adb.prepare('SELECT id FROM departments WHERE level = 2 AND parent_id = ?').all(user.branchId || 0).map(r => r.id) : [];   // Lần 159: các tổ chức thuộc nhánh của lãnh đạo cấp tỉnh
+    if (p === '/api/org/list' && req.method === 'GET') return send(res, 200, { orgs: user.role === 'root' ? org.list() : auth.isProvLead(user) ? org.list().filter(o => provOrgs().includes(o.id)) : org.list().filter(o => o.id === org.of(user)), active: user.role === 'root' ? (user.activeOrg ?? 0) : org.of(user), noAll: user.role !== 'root' });   // Lần 140: root chọn tổ chức đang xem (0 = tất cả)
     if (p === '/api/org/active' && req.method === 'POST') {
-      if (user.role !== 'root' && !auth.isProvLead(user)) return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được sở đang xem.' });
+      if (user.role !== 'root' && !auth.isProvLead(user)) return send(res, 403, { error: 'Chỉ quản trị hệ thống chọn được tổ chức đang xem.' });
       const d = await readBody(req), id = +d.orgId || 0;
-      if (auth.isProvLead(user) && !provOrgs().includes(id)) return send(res, 400, { error: 'Chỉ chọn được sở thuộc nhánh của bạn.' });
-      if (id && !org.list().some(o => o.id === id)) return send(res, 400, { error: 'Sở không hợp lệ' });
+      if (auth.isProvLead(user) && !provOrgs().includes(id)) return send(res, 400, { error: 'Chỉ chọn được tổ chức thuộc nhánh của bạn.' });
+      if (id && !org.list().some(o => o.id === id)) return send(res, 400, { error: 'Tổ chức không hợp lệ' });
       auth.adb.prepare('UPDATE sessions SET active_org = ? WHERE id = ?').run(id, user.sid);
       return send(res, 200, { ok: true, active: id });
     }

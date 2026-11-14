@@ -1,4 +1,4 @@
-// server/meetings.js — Lịch họp (/api/meetings/*, /api/meeting-rooms): đăng ký cuộc họp / hội nghị, đặt phòng họp của Sở (không cần duyệt).
+// server/meetings.js — Lịch họp (/api/meetings/*, /api/meeting-rooms): đăng ký cuộc họp / hội nghị, đặt phòng họp của Tổ chức (không cần duyệt).
 // Địa điểm: phòng họp trong danh mục (admin quản lý, kiểm tra TRÙNG PHÒNG theo khung giờ) | Trực tuyến | Địa điểm khác (gõ tay).
 // Mọi người xem được lịch. Họp riêng tư: người ngoài chỉ thấy "Họp riêng tư" + giờ + địa điểm (biết phòng bận); nội dung, chủ trì, thành phần
 // chỉ người đăng ký, chủ trì, người được mời và admin xem. Sửa / dời / hủy: người đăng ký, chủ trì, admin.
@@ -39,7 +39,17 @@ CREATE TABLE IF NOT EXISTS meeting_people (
   user_id    INTEGER NOT NULL,
   PRIMARY KEY (meeting_id, user_id)
 );`);
-if (!db.prepare('SELECT COUNT(*) AS c FROM meeting_rooms').get().c) { // các phòng họp hiện có của Sở
+// Lần 267: mỗi cuộc họp thuộc LỊCH CỦA MỘT NÚT (calendar_node_id) + bảng cấp quyền tạo lịch cho nút trên (chỉ quản trị viên cấp)
+if (!db.prepare('PRAGMA table_info(meetings)').all().some(c => c.name === 'calendar_node_id')) db.exec('ALTER TABLE meetings ADD COLUMN calendar_node_id INTEGER');
+db.exec('CREATE INDEX IF NOT EXISTS idx_meetings_cal ON meetings(calendar_node_id)');
+adb.exec('CREATE TABLE IF NOT EXISTS calendar_grants (user_id INTEGER NOT NULL, node_id INTEGER NOT NULL, granted_by INTEGER, granted_at INTEGER, PRIMARY KEY (user_id, node_id))');
+/** Lịch mặc định của một người (hàng users / người dùng): từ cấp 3 trở xuống → nút NGAY TRÊN nút của họ; cấp 2 trở lên → chính nút của họ */
+const calOfUser = u => { const n = auth.homeNode(u); return n ? (n.level >= 3 && n.parent_id ? n.parent_id : n.id) : null; };
+{ // cuộc họp cũ (chưa có lịch): theo người đăng ký
+  const rows = db.prepare('SELECT id, created_by, org_id FROM meetings WHERE calendar_node_id IS NULL').all();
+  if (rows.length) { const up = db.prepare('UPDATE meetings SET calendar_node_id = ? WHERE id = ?'); tx(() => rows.forEach(r => { const cu = adb.prepare('SELECT * FROM users WHERE id = ?').get(r.created_by); up.run((cu && cu.role !== 'root' ? calOfUser(cu) : null) ?? r.org_id, r.id); })); }
+}
+if (!db.prepare('SELECT COUNT(*) AS c FROM meeting_rooms').get().c) { // các phòng họp hiện có của Tổ chức
   const ins = db.prepare('INSERT INTO meeting_rooms (name, capacity, sort_order) VALUES (?, 0, ?)');
   ['Hội trường tầng 3', 'Phòng họp tầng 2', 'Phòng họp tầng 3'].forEach((n, i) => ins.run(n, i + 1));
 }
@@ -48,7 +58,11 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const names = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
-const rooms = (all, u) => db.prepare(`SELECT * FROM meeting_rooms WHERE 1 = 1${all ? '' : ' AND active = 1'}${u ? org.only(u) : ''} ORDER BY sort_order, id`).all();   // Lần 139: phòng họp riêng từng sở
+const grantsOf = uid => adb.prepare('SELECT node_id FROM calendar_grants WHERE user_id = ?').all(uid).map(r => r.node_id);
+/** Phòng họp thuộc tổ chức (cấp 2) tổ tiên của người dùng; phòng gắn nút cấp 1 chỉ cho người được quyền tạo lịch cấp 1 đó (root / lãnh đạo cấp 1: theo tổ chức đang xem) */
+const roomOrgIds = u => { if (u.role === 'root' || auth.isProvLead(u)) return null; const anc = auth.ancestorsOf((auth.homeNode(u) || {}).id), g = new Set(grantsOf(u.id)); return anc.filter(n => (n.level >= 2) || g.has(n.id)).map(n => n.id); };
+const roomSql = u => { const ids = roomOrgIds(u); return ids == null ? (u ? org.only(u) : '') : ` AND org_id IN (${ids.map(Number).join(',') || 0})`; };
+const rooms = (all, u) => db.prepare(`SELECT * FROM meeting_rooms WHERE 1 = 1${all ? '' : ' AND active = 1'}${u ? roomSql(u) : ''} ORDER BY sort_order, id`).all();   // Lần 139: phòng họp riêng từng tổ chức
 const roomName = id => (db.prepare('SELECT name FROM meeting_rooms WHERE id = ?').get(id) || {}).name || '(phòng đã xóa)';
 const placeOf = m => m.location_kind === 'room' ? roomName(m.room_id) : m.location_kind === 'online' ? 'Trực tuyến' : m.location_text;
 const peopleOf = id => db.prepare('SELECT user_id FROM meeting_people WHERE meeting_id = ?').all(id).map(r => r.user_id);
@@ -58,11 +72,17 @@ const when = m => `${m.start}–${m.end} ngày ${dmy(m.day)}`;
 const label = m => m.private && !m.title ? `cuộc họp riêng tư ${when(m)}` : `cuộc họp "${m.title}"`;
 
 /** Người trong cuộc: người đăng ký, chủ trì, người được mời */
-// chủ trì họp = lãnh đạo (cũ: CHAIR_ROLES); kiểm bằng auth.sqlUnitLead / sqlDeptLead // được chủ trì họp: lãnh đạo Sở, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
+// chủ trì họp = lãnh đạo (cũ: CHAIR_ROLES); kiểm bằng auth.sqlUnitLead / sqlDeptLead // được chủ trì họp: lãnh đạo tổ chức, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
 const insiders = m => [...new Set([m.created_by, m.chair_id, ...peopleOf(m.id)].filter(Boolean))];
-const canFull = (u, m) => org.ok(u, m) && (u.role === 'root' || !m.private || insiders(m).includes(u.id)); // xem đầy đủ (Lần 139: chỉ cuộc họp của sở mình)
-const canEdit = (u, m) => org.ok(u, m) && (u.role === 'root' || m.created_by === u.id || m.chair_id === u.id);
-const getMu = (u, id) => { const x = getM(id); return x && org.ok(u, x) ? x : null; };   // cuộc họp theo id, KHÔNG trả cuộc họp của sở khác
+/** Nút có lịch mà người dùng xem được: tổ tiên-hoặc-chính nút của mình; lãnh đạo / quản trị viên thêm cây con của nút mình. Root / lãnh đạo cấp 1: theo tổ chức đang xem (org) */
+const calNodes = u => { const n = auth.homeNode(u); if (!n) return new Set(); const s = new Set(auth.ancestorIdsOf(u)); if (auth.isUnitLead(u) || auth.isDeptLeadRole(u) || u.role === 'admin') auth.deptSubtree(n.id).forEach(i => s.add(i)); return s; };
+const calOf = m => m.calendar_node_id ?? m.org_id;
+const sees = (u, m) => (u.role === 'root' || auth.isProvLead(u)) ? org.ok(u, m) : calNodes(u).has(calOf(m));
+/** Đoạn SQL lọc cuộc họp xem được (thay org.only) */
+const visibleSql = u => (u.role === 'root' || auth.isProvLead(u)) ? org.only(u) : ` AND COALESCE(calendar_node_id, org_id) IN (${[...calNodes(u)].map(Number).join(',') || 0})`;
+const canFull = (u, m) => sees(u, m) && (u.role === 'root' || !m.private || insiders(m).includes(u.id)); // xem đầy đủ (Lần 139: chỉ cuộc họp của tổ chức mình)
+const canEdit = (u, m) => sees(u, m) && (u.role === 'root' || m.created_by === u.id || m.chair_id === u.id);
+const getMu = (u, id) => { const x = getM(id); return x && sees(u, x) ? x : null; };   // cuộc họp theo id, KHÔNG trả cuộc họp của tổ chức khác
 
 /** Phiếu đề nghị gắn với cuộc họp (bảng proposals có thể chưa có cột meeting_id ở lần chạy đầu) */
 const hasPropCol = () => db.prepare('PRAGMA table_info(proposals)').all().some(c => c.name === 'meeting_id');
@@ -71,7 +91,7 @@ const propsOf = id => hasPropCol() ? db.prepare("SELECT id, status, type_name, t
 /** Một cuộc họp gửi cho web (riêng tư mà không phải người trong cuộc: che chi tiết) */
 function view(u, m, mp = names(), full = canFull(u, m)) {
   const base = { id: m.id, private: !!m.private, day: m.day, start: m.start, end: m.end, location_kind: m.location_kind, room_id: m.room_id, place: placeOf(m),
-    status: m.status, cancel_note: m.cancel_note, full };
+    status: m.status, cancel_note: m.cancel_note, full, calendar_node_id: calOf(m), calendar_name: (adb.prepare('SELECT name FROM departments WHERE id = ?').get(calOf(m)) || {}).name || '' };
   if (!full) return { ...base, title: 'Họp riêng tư' };
   const ppl = peopleOf(m.id);
   return { ...base, title: m.title || 'Họp riêng tư', raw_title: m.title, chair_id: m.chair_id, chair_name: mp.get(m.chair_id) || '', location_text: m.location_text,
@@ -90,15 +110,15 @@ function cleanMeeting(d, cur, u) {
   if (!TIME_RE.test(v.start) || !TIME_RE.test(v.end)) throw fail('Giờ họp không hợp lệ');
   if (v.end <= v.start) throw fail('Giờ kết thúc phải sau giờ bắt đầu');
   v.chair_id = +g('chair_id') || null;
-  // Lần 89: chủ trì chỉ là lãnh đạo Sở / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
+  // Lần 89: chủ trì chỉ là lãnh đạo tổ chức / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
   if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`)
     : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND (${auth.sqlUnitLead()} OR ${auth.sqlDeptLead()})${org.only(u)}`)).get(v.chair_id))
-    throw fail('Hãy chọn người chủ trì (lãnh đạo Sở hoặc lãnh đạo phòng / đơn vị)');
+    throw fail('Hãy chọn người chủ trì (lãnh đạo tổ chức hoặc lãnh đạo phòng / đơn vị)');
   v.location_kind = g('location_kind') || 'room';
   if (!['room', 'online', 'other'].includes(v.location_kind)) throw fail('Địa điểm không hợp lệ');
   v.room_id = v.location_kind === 'room' ? +g('room_id') || null : null;
   v.location_text = v.location_kind === 'other' ? clean(g('location_text'), 200) : '';
-  if (v.location_kind === 'room' && !(v.room_id && db.prepare(`SELECT 1 FROM meeting_rooms WHERE id = ? AND active = 1${org.only(u)}`).get(v.room_id))
+  if (v.location_kind === 'room' && !(v.room_id && db.prepare(`SELECT 1 FROM meeting_rooms WHERE id = ? AND active = 1${roomSql(u)}`).get(v.room_id))
     && !(cur && cur.room_id === v.room_id)) throw fail('Hãy chọn phòng họp');
   if (v.location_kind === 'other' && !v.location_text) throw fail('Hãy ghi địa điểm');
   v.guests = clean(g('guests'), 2000); v.content = clean(g('content'), 5000);
@@ -140,9 +160,21 @@ function todayFor(day) {
   return out;
 }
 
+/** Lịch người dùng được tạo cuộc họp lên: lịch mặc định (nút ngay trên) + các nút tổ tiên được quản trị viên cấp quyền. [{ id, name, level, default }] */
+function calendarChoices(u) {
+  if (u.role === 'root') { const o = org.mine(u), n = o && adb.prepare('SELECT id, name, level FROM departments WHERE id = ?').get(o); return n ? [{ ...n, default: true }] : []; }
+  const def = calOfUser(u), anc = auth.ancestorsOf((auth.homeNode(u) || {}).id), g = new Set(grantsOf(u.id));
+  return anc.filter(n => n.id === def || (g.has(n.id) && n.id !== (auth.homeNode(u) || {}).id)).sort((a, b) => b.level - a.level).map(n => ({ id: n.id, name: n.name, level: n.level, default: n.id === def }));
+}
+/** Quản trị viên cấp quyền "tạo lịch cho nút trên" (Lần 267): chỉ QUẢN TRỊ VIÊN (lãnh đạo không có quyền quản trị) của nút có lịch (hoặc nút cha của nó); cho từng người + từng nút tổ tiên của người đó */
+function grantInfo(me, target) {
+  const tn = auth.homeNode(target), anc = tn ? auth.ancestorsOf(tn.id).filter(n => n.id !== tn.id && n.id !== calOfUser(target)) : [];
+  const mn = me.role === 'root' ? null : auth.homeNode(me), sub = mn ? new Set(auth.deptSubtree(mn.id)) : null, have = new Set(grantsOf(target.id));
+  return anc.map(n => ({ id: n.id, name: n.name, level: n.level, granted: have.has(n.id), canGrant: me.role === 'root' || !!(sub && sub.has(n.id)) }));
+}
 async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (!p.startsWith('/api/meetings') && !p.startsWith('/api/meeting-rooms')) return false;
-  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root' || auth.isSoAdmin(u);   // Lần 159: quản trị viên cấp sở quản lý phòng họp của sở mình (org.ok trong từng thao tác)
+  const m = req.method, ok = (c, o) => (send(res, c, o), true), admin = u.role === 'root' || auth.isSoAdmin(u);   // Lần 159: quản trị viên tổ chức quản lý phòng họp của tổ chức mình (org.ok trong từng thao tác)
 
   // ===== Phòng họp (admin) =====
   if (p === '/api/meeting-rooms' && m === 'GET') return ok(200, rooms(admin, u));
@@ -168,26 +200,41 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     return ok(id ? 200 : 201, db.prepare('SELECT * FROM meeting_rooms WHERE id = ?').get(nid));
   }
 
+  // ===== Cấp quyền tạo lịch cho nút trên (chỉ quản trị viên) =====
+  const gm = p.match(/^\/api\/meetings\/grants\/(\d+)$/);
+  if (gm && ['GET', 'PUT'].includes(m)) {
+    if (u.role !== 'root' && u.role !== 'admin') return ok(403, { error: 'Chỉ quản trị viên cấp quyền tạo lịch họp cho nút cấp trên.' });
+    const t = adb.prepare('SELECT * FROM users WHERE id = ?').get(+gm[1]);
+    if (!t || t.role === 'root' || !t.active || (u.role !== 'root' && !(auth.homeNode(u) && auth.deptSubtree(auth.homeNode(u).id).includes((auth.homeNode(t) || {}).id)))) return ok(404, { error: 'Không tìm thấy tài khoản trong phạm vi của bạn.' });
+    const info = grantInfo(u, t);
+    if (m === 'GET') return ok(200, { options: info });
+    const d = await readBody(req), want = new Set((Array.isArray(d.nodes) ? d.nodes : []).map(Number)); let n = 0;
+    for (const o of info) { if (!o.canGrant || o.granted === want.has(o.id)) continue; n++; if (want.has(o.id)) adb.prepare('INSERT OR REPLACE INTO calendar_grants (user_id, node_id, granted_by, granted_at) VALUES (?, ?, ?, ?)').run(t.id, o.id, u.id, Date.now()); else adb.prepare('DELETE FROM calendar_grants WHERE user_id = ? AND node_id = ?').run(t.id, o.id); }
+    if (n) auth.audit(u, 'calendar_grant', t.username + ': quyền tạo lịch cho nút trên (' + ([...want].join(',') || 'không') + ')', req);
+    return ok(200, { options: grantInfo(u, t) });
+  }
   // ===== Cuộc họp =====
   if (p === '/api/meetings/meta' && m === 'GET') { // phòng họp, danh sách người (chủ trì, thành phần) theo phòng
     const deps = new Map(auth.deptTree(u).map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
     const users = adb.prepare(`SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`).all() // quản trị hệ thống không chủ trì / dự họp
-      .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo Sở',
+      .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo tổ chức',
         order: x.department_id ? ((deps.get(x.department_id) || {}).order ?? 999) : -1 }))
       .sort((a, b) => a.order - b.order || (RANK[a.role] ?? 5) - (RANK[b.role] ?? 5) || a.name.localeCompare(b.name, 'vi'));
-    return ok(200, { rooms: rooms(false, u), users, admin, me: u.id });
+    return ok(200, { rooms: rooms(false, u), users, admin, me: u.id, calendars: calendarChoices(u) });
   }
   if (p === '/api/meetings' && m === 'GET') { // ?from=&to= (YYYY-MM-DD, gồm cả hai đầu)
     const q = new URL(req.url, 'http://x').searchParams, from = DAY_RE.test(q.get('from') || '') ? q.get('from') : '0000', to = DAY_RE.test(q.get('to') || '') ? q.get('to') : '9999';
     const mp = names();
-    return ok(200, db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ?${org.only(u)} ORDER BY day, start`).all(from, to).map(x => view(u, x, mp)));
+    return ok(200, db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ?${visibleSql(u)} ORDER BY day, start`).all(from, to).map(x => view(u, x, mp)));
   }
   if (p === '/api/meetings' && m === 'POST') {
     if (!auth.canWrite(u)) return ok(403, { error: 'Tài khoản của bạn chỉ có quyền xem.' });
-    const d = await readBody(req), { v, people } = cleanMeeting(d, null, u), now = Date.now();
+    const d = await readBody(req), { v, people } = cleanMeeting(d, null, u), now = Date.now(), cals = calendarChoices(u), cal = cals.find(c => c.id === +d.calendar_node_id) || cals.find(c => c.default) || cals[0];
+    if (+d.calendar_node_id && !cals.some(c => c.id === +d.calendar_node_id)) return ok(403, { error: 'Bạn chưa được cấp quyền tạo lịch họp cho nút này.' });
+    if (!cal) return ok(400, { error: 'Không xác định được lịch họp cho tài khoản này.' });
     let id; tx(() => {
-      id = db.prepare(`INSERT INTO meetings (${Object.keys(v).join(',')}, created_by, created_at, updated_at, org_id) VALUES (${Object.keys(v).map(k => '@' + k).join(',')}, @created_by, @now, @now, @org_id)`)
-        .run({ ...v, created_by: u.id, now, org_id: org.mine(u) }).lastInsertRowid;
+      id = db.prepare(`INSERT INTO meetings (${Object.keys(v).join(',')}, created_by, created_at, updated_at, org_id, calendar_node_id) VALUES (${Object.keys(v).map(k => '@' + k).join(',')}, @created_by, @now, @now, @org_id, @cal)`)
+        .run({ ...v, created_by: u.id, now, org_id: org.mine(u), cal: cal.id }).lastInsertRowid;
       (people || []).forEach(x => db.prepare('INSERT INTO meeting_people (meeting_id, user_id) VALUES (?, ?)').run(id, x));
     });
     const x = getM(id);
@@ -234,4 +281,4 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, getM, canFull, view, placeOf, todayFor, names };
+module.exports = { handle, getM, canFull, view, placeOf, todayFor, names, sees, visibleSql, calOfUser };

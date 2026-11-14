@@ -104,7 +104,7 @@ class TaskTracker {
   }
 
   /** Mục II / III của DASHBOARD: thống kê theo người chủ trì (admin, lãnh đạo).
-   *  Root và lãnh đạo Sở (Lần 119): nhóm theo phòng, mỗi phòng một dòng tổng bấm để gập / mở; quản trị viên (phòng) và lãnh đạo phòng chỉ thấy phòng mình nên giữ danh sách phẳng. */
+   *  Root và lãnh đạo tổ chức (Lần 119): nhóm theo phòng, mỗi phòng một dòng tổng bấm để gập / mở; quản trị viên (phòng) và lãnh đạo phòng chỉ thấy phòng mình nên giữ danh sách phẳng. */
   renderPersonTable() {
     const groups = new Map();
     this.tasks.forEach(t => { if (!groups.has(t.ownerKey)) groups.set(t.ownerKey, []); groups.get(t.ownerKey).push(t); });
@@ -285,8 +285,8 @@ class TaskTracker {
   flowNote(t) {
     const e = Utils.esc, KT = k => k === 'late' ? 'quá hạn' : 'trong hạn', who = t.reviewers && t.reviewers.length ? (t.reviewers.length > 2 ? 'lãnh đạo phòng' : e(t.reviewers.join(', '))) : 'cấp trên';
     const note = t.reviewNote ? `<small class="td-rnote">${e(t.reviewNote)}</small>` : '';
-    if (t.done) return `<p class="td-done yes"><i class="fa-solid fa-check"></i> Đã hoàn thành ${t.doneKind ? KT(t.doneKind) : ''}${t.confirmedBy ? ` · xác nhận bởi ${e(t.confirmedBy)}` : ''}${t.claimKind && t.doneKind && t.claimKind !== t.doneKind ? ` · chuyên viên báo ${KT(t.claimKind)}, cấp trên chỉnh lại` : ''}${note}</p>`;
-    if (t.review === 'pending') return `<p class="td-done pend"><i class="fa-solid fa-hourglass-half"></i> Chuyên viên báo hoàn thành ${KT(t.claimKind)} — chờ ${who} xác nhận${t.doneAt ? ' · ' + new Date(t.doneAt).toLocaleString('vi-VN') : ''}</p>`;
+    if (t.done) return `<p class="td-done yes"><i class="fa-solid fa-check"></i> Đã hoàn thành ${t.doneKind ? KT(t.doneKind) : ''}${t.confirmedBy ? ` · xác nhận bởi ${e(t.confirmedBy)}` : ''}${t.claimKind && t.doneKind && t.claimKind !== t.doneKind ? ` · nhân viên báo ${KT(t.claimKind)}, cấp trên chỉnh lại` : ''}${note}</p>`;
+    if (t.review === 'pending') return `<p class="td-done pend"><i class="fa-solid fa-hourglass-half"></i> Nhân viên báo hoàn thành ${KT(t.claimKind)} — chờ ${who} xác nhận${t.doneAt ? ' · ' + new Date(t.doneAt).toLocaleString('vi-VN') : ''}</p>`;
     return `<p class="td-done">Chưa hoàn thành${t.reviewNote ? ` · cấp trên đã trả lại: <b>${e(t.reviewNote)}</b>` : ''}</p>`;
   }
   /** Nút hoàn thành theo vai trò: chủ trì báo / thu hồi; cấp trên gần nhất chấp nhận / chỉnh / trả lại / mở lại */
@@ -320,9 +320,9 @@ class TaskTracker {
       const r = await this.flowAsk({ title: 'Báo hoàn thành', msg: 'Cấp trên gần nhất sẽ xem minh chứng ở mục Kết quả rồi xác nhận hoặc chỉnh lại.', kinds: true, kind: late ? 'late' : 'ontime', ok: 'Gửi báo cáo' }); if (!r) return;
       call = () => api.taskFlow(t.id, 'report', { kind: r.kind });
     } else if (step === 'withdraw') { if (!await Dlg.confirm('Thu hồi báo cáo hoàn thành? Nhiệm vụ trở lại trạng thái đang thực hiện.', { ok: 'Thu hồi', danger: false })) return; call = () => api.taskFlow(t.id, 'withdraw'); }
-    else if (step === 'accept') { const r = await this.flowAsk({ title: 'Chấp nhận hoàn thành ' + (t.claimKind === 'late' ? 'quá hạn' : 'trong hạn'), msg: 'Nhiệm vụ chuyển sang Hoàn thành đúng như chuyên viên báo.', noteLabel: 'Ghi chú (không bắt buộc)', ok: 'Chấp nhận' }); if (!r) return; call = () => api.taskFlow(t.id, 'review', { action: 'accept', note: r.note }); }
-    else if (step === 'adjust') { const k = t.claimKind === 'late' ? 'ontime' : 'late', r = await this.flowAsk({ title: 'Chỉnh kết quả hoàn thành', msg: `Chuyên viên báo ${t.claimKind === 'late' ? 'quá hạn' : 'trong hạn'}. Chọn kết quả đúng:`, kinds: true, kind: k, noteLabel: 'Lý do chỉnh (không bắt buộc)', ok: 'Xác nhận' }); if (!r) return; call = () => api.taskFlow(t.id, 'review', { action: 'adjust', kind: r.kind, note: r.note }); }
-    else if (step === 'return') { const r = await this.flowAsk({ title: 'Trả lại nhiệm vụ', msg: 'Nhiệm vụ trở lại trạng thái đang thực hiện; chuyên viên sẽ nhận được lý do.', noteLabel: 'Lý do trả lại (bắt buộc)', ok: 'Trả lại' }); if (!r) return; if (!r.note) { Dlg.alert('Hãy ghi lý do trả lại.'); return; } call = () => api.taskFlow(t.id, 'review', { action: 'return', note: r.note }); }
+    else if (step === 'accept') { const r = await this.flowAsk({ title: 'Chấp nhận hoàn thành ' + (t.claimKind === 'late' ? 'quá hạn' : 'trong hạn'), msg: 'Nhiệm vụ chuyển sang Hoàn thành đúng như nhân viên báo.', noteLabel: 'Ghi chú (không bắt buộc)', ok: 'Chấp nhận' }); if (!r) return; call = () => api.taskFlow(t.id, 'review', { action: 'accept', note: r.note }); }
+    else if (step === 'adjust') { const k = t.claimKind === 'late' ? 'ontime' : 'late', r = await this.flowAsk({ title: 'Chỉnh kết quả hoàn thành', msg: `Nhân viên báo ${t.claimKind === 'late' ? 'quá hạn' : 'trong hạn'}. Chọn kết quả đúng:`, kinds: true, kind: k, noteLabel: 'Lý do chỉnh (không bắt buộc)', ok: 'Xác nhận' }); if (!r) return; call = () => api.taskFlow(t.id, 'review', { action: 'adjust', kind: r.kind, note: r.note }); }
+    else if (step === 'return') { const r = await this.flowAsk({ title: 'Trả lại nhiệm vụ', msg: 'Nhiệm vụ trở lại trạng thái đang thực hiện; nhân viên sẽ nhận được lý do.', noteLabel: 'Lý do trả lại (bắt buộc)', ok: 'Trả lại' }); if (!r) return; if (!r.note) { Dlg.alert('Hãy ghi lý do trả lại.'); return; } call = () => api.taskFlow(t.id, 'review', { action: 'return', note: r.note }); }
     else if (step === 'reopen') { const r = await this.flowAsk({ title: 'Mở lại nhiệm vụ', msg: 'Nhiệm vụ bỏ trạng thái hoàn thành.', noteLabel: 'Lý do (không bắt buộc)', ok: 'Mở lại' }); if (!r) return; call = () => api.taskFlow(t.id, 'review', { action: 'reopen', note: r.note }); }
     try { await call(); Utils.toast('Đã cập nhật'); await this.load(t.id); const n = this.opened || this.all.find(x => x.id === t.id); if (n) this.openDetail(n); }
     catch (err) { Dlg.alert(err.message); }

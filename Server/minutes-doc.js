@@ -62,10 +62,10 @@ function fillTable(xml, spec, rows) {
 }
 
 /** rows: các dòng chứng thư đã chọn (theo thứ tự), code: mã biên bản, now: thời điểm xuất (ngày ghi trên biên bản) */
-function build(code, rows, now = new Date(), tpl = null) {   // tpl: { file, orgName } — file mẫu của sở (Lần 146); không truyền = mẫu chung cũ
+function build(code, rows, now = new Date(), tpl = null) {   // tpl: { file, orgName } — file mẫu của tổ chức (Lần 146); không truyền = mẫu chung cũ
   if (!rows.length) throw new Error('Chưa chọn thiết bị nào');
   const kind = kindOf(rows[0].type), spec = SPECS[kind], file = tpl ? tpl.file : path.join(cfg.TEMPLATES_DIR, spec.file);
-  if (!file || !fs.existsSync(file)) throw new Error(tpl ? `Sở của bạn chưa có file mẫu "${spec.file}": quản trị viên sở tải lên ở Quản trị → Cấu hình sở.` : `Thiếu file mẫu biên bản: Data/templates/${spec.file}`);
+  if (!file || !fs.existsSync(file)) throw new Error(tpl ? `Tổ chức của bạn chưa có file mẫu "${spec.file}": quản trị viên tổ chức tải lên ở Quản trị → Cấu hình tổ chức.` : `Thiếu file mẫu biên bản: Data/templates/${spec.file}`);
   const p2 = n => String(n).padStart(2, '0'), ngay = p2(now.getDate()), thang = p2(now.getMonth() + 1), nam = String(now.getFullYear());
   const maBB = code || '..........', donVi = rows[0].manager || '..........';
   const entries = readZip(fs.readFileSync(file)), doc = entries.find(e => e.name === 'word/document.xml');

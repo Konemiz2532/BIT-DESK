@@ -62,14 +62,14 @@ window.PageInit = api => {
       ...(() => {
         const vd = u.viewDuties || [], lead = vd.filter(d => d.via === 'lead'), grant = vd.filter(d => d.via !== 'lead'), out = [];
         const chip = d => `<span class="badge s-info" title="${e(d.code)}${d.until ? ' · đến ' + e(Fmt.time(d.until)) : ''}">${e(d.name)}</span>`;
-        if (lead.length) out.push(['Được xem', `<details class="vd-drop"><summary title="${e(Role.isUnit(u) ? CONFIG.ORG_NAME : u.departmentName)}"><b>${e(Role.isUnit(u) ? 'Toàn Sở' : u.departmentShort || u.departmentName || 'Phòng của bạn')}</b>
+        if (lead.length) out.push(['Được xem', `<details class="vd-drop"><summary title="${e(Role.isUnit(u) ? CONFIG.ORG_NAME : u.departmentName)}"><b>${e(Role.isUnit(u) ? 'Toàn Tổ chức' : u.departmentShort || u.departmentName || 'Phòng của bạn')}</b>
           <span class="vd-n" title="${lead.length} lĩnh vực">(${lead.length})</span><i class="fa-solid fa-chevron-down"></i></summary><div class="vd-list">${lead.map(chip).join(' ')}</div></details>`]);
         if (grant.length) out.push([lead.length ? 'Xem tạm thời' : 'Được xem', grant.map(chip).join(' ')]);
         return out;
       })(),
       ['Tạo lúc', e(Fmt.time(u.createdAt))], ['Đăng nhập gần nhất', e(Fmt.time(u.lastLoginAt))]]
       .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-    // Lần 137: đường từ gốc tới nút của mình trong cây tổ chức (UBND tỉnh › Sở › Phòng…)
+    // Lần 137: đường từ gốc tới nút của mình trong cây tổ chức (UBND tỉnh › Tổ chức › Phòng…)
     api.req('GET', '/api/org/tree').then(nodes => {
       const by = new Map(nodes.map(n => [n.id, n]));
       let n = u.departmentId ? by.get(u.departmentId) : nodes.find(x => x.level === (u.role === 'root' ? 1 : 2));
@@ -89,7 +89,7 @@ window.PageInit = api => {
     const form = r.options.length ? `<form id="reqForm" class="req-form">
       <fieldset class="duty-pick"><legend>Lĩnh vực muốn xem</legend>${r.options.map(o => `<label class="chk"${busy.has(o.code) ? ' title="Đã có yêu cầu đang chờ duyệt hoặc đang được xem"' : ''}>
         <input type="checkbox" name="duty" value="${o.id}"${busy.has(o.code) ? ' disabled' : ''}> <b>${e(o.code)}</b> ${e(o.name)}
-        <span class="muted-s">· ${e(o.dept || 'Sở')}${busy.has(o.code) ? ' · ' + (busy.get(o.code) === 'pending' ? 'chờ duyệt' : 'đang được xem') : ''}</span></label>`).join('')}</fieldset>
+        <span class="muted-s">· ${e(o.dept || 'Tổ chức')}${busy.has(o.code) ? ' · ' + (busy.get(o.code) === 'pending' ? 'chờ duyệt' : 'đang được xem') : ''}</span></label>`).join('')}</fieldset>
       <div class="form-grid req-grid"><label>Thời hạn<select name="hours">${r.hours.map(h => `<option value="${h}">${DutyReq.hours(h)}</option>`).join('')}</select></label>
         <label class="wide">Lý do *<textarea name="reason" rows="2" maxlength="500" required placeholder="Cần xem để làm gì"></textarea></label></div>
       <div class="form-actions">${r.approvers.length ? `<span class="muted-s req-to">Gửi tới: ${r.approvers.map(e).join(', ')}</span>` : ''}

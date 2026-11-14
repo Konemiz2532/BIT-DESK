@@ -15,13 +15,13 @@ const BOOL = ['online', 'cancelled'];
 const MAX_MONEY = 1e15; // số nguyên an toàn (đồng)
 
 const isAdmin = u => u.role === 'root'; // quản trị hệ thống: mọi phòng (quản trị viên phòng: như lãnh đạo phòng — auth.isDeptLead)
-const soAdm = u => auth.isSoAdmin(u);   // Lần 159: quản trị viên cấp sở quản gói thầu của MỌI phòng trong sở mình (org.ok vẫn giới hạn đúng sở)
+const soAdm = u => auth.isSoAdmin(u);   // Lần 159: quản trị viên tổ chức quản gói thầu của MỌI phòng trong tổ chức mình (org.ok vẫn giới hạn đúng tổ chức)
 const chooser = u => isAdmin(u) || soAdm(u);   // chọn / đổi phòng của gói thầu
 const seeAll = u => isAdmin(u) || auth.isUnitLead(u) || soAdm(u) || auth.isProvLead(u);   // prov_lead: chỉ xem (máy chủ chặn mọi thao tác ghi ở server.js)
-const canView = (u, x) => org.ok(u, x) && (seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id)))));   // Lần 139: gói thầu riêng từng sở
+const canView = (u, x) => org.ok(u, x) && (seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id)))));   // Lần 139: gói thầu riêng từng tổ chức
 const canEdit = (u, x) => org.ok(u, x) && auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || soAdm(u) || (!!u.departmentId && x.department_id === u.departmentId));
 const canDelete = (u, x) => isAdmin(u) || (soAdm(u) && org.ok(u, x)) || (canEdit(u, x) && (x.created_by === u.id || auth.isDeptLead(u)));
-const deptNames = () => new Map(auth.deptTree().map(d => [d.id, d.label]));   // tra tên theo id (mọi sở); danh sách liệt kê cho người dùng dùng auth.deptTree(u)
+const deptNames = () => new Map(auth.deptTree().map(d => [d.id, d.label]));   // tra tên theo id (mọi tổ chức); danh sách liệt kê cho người dùng dùng auth.deptTree(u)
 
 /** Kiểm tra & chuẩn hóa dữ liệu gói thầu gửi lên (chỉ các trường có mặt). Trả về { set } hoặc { error } */
 function cleanPackage(d) {
@@ -87,7 +87,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
     let dept = u.departmentId || null;
     if (chooser(u) && 'department_id' in d) dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
     if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
-    if (dept && soAdm(u) && (auth.orgOfDept(dept) || {}).id !== org.mine(u)) return ok(400, { error: 'Chỉ chọn được phòng thuộc sở của bạn.' });
+    if (dept && soAdm(u) && (auth.orgOfDept(dept) || {}).id !== org.mine(u)) return ok(400, { error: 'Chỉ chọn được phòng thuộc tổ chức của bạn.' });
     if (!dept && !chooser(u)) return ok(403, { error: 'Tài khoản của bạn chưa thuộc phòng nào nên chưa thêm được gói thầu. Nhờ quản trị viên gán phòng.' });
     const v = { ...r.set, department_id: dept, org_id: dept ? (auth.orgOfDept(dept) || {}).id : org.mine(u), created_by: u.id, created_name: u.fullName }, ks = Object.keys(v);
     const id = db.prepare(`INSERT INTO packages (${ks.join(', ')}) VALUES (${ks.map(k => '@' + k).join(', ')})`).run(v).lastInsertRowid;
@@ -110,7 +110,7 @@ async function handle(req, res, p, u, { readBody, send, db, tx }) {
       if (chooser(u) && 'department_id' in d) {
         const dept = d.department_id === '' || d.department_id == null ? null : +d.department_id;
         if (dept && !auth.isDept(dept)) return ok(400, { error: 'Phòng không hợp lệ' });
-        if (dept && soAdm(u) && (auth.orgOfDept(dept) || {}).id !== org.mine(u)) return ok(400, { error: 'Chỉ chọn được phòng thuộc sở của bạn.' });
+        if (dept && soAdm(u) && (auth.orgOfDept(dept) || {}).id !== org.mine(u)) return ok(400, { error: 'Chỉ chọn được phòng thuộc tổ chức của bạn.' });
         r.set.department_id = dept; r.set.org_id = dept ? (auth.orgOfDept(dept) || {}).id : cur.org_id;
       }
       const ks = Object.keys(r.set);

@@ -19,7 +19,7 @@ class Api {
     }
     if (res.ok && raw) return res; // tải file (biên bản .docx)
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(Terms.text(data.error) || `Lỗi máy chủ (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (${res.status})`);
     return data;
   }
 

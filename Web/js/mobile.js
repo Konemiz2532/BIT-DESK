@@ -21,7 +21,7 @@ const Mobile = {
   /** Trên điện thoại menu trái bị ẩn cả khối → tự xét data-duty giống layout.css (cts: admin luôn thấy; pkg: theo lớp duty-pkg do account.js gắn) */
   dutyOk(a) {
     const d = a.dataset.duty, b = document.body;
-    if (a.dataset.off) return false;   // Lần 155: chức năng bị tắt cho sở
+    if (a.dataset.off) return false;   // Lần 155: chức năng bị tắt cho tổ chức
     return !d || b.classList.contains('duty-' + d) || (d === 'cts' && b.classList.contains('is-root'));
   },
   iconOf(a) { const i = a && a.querySelector('i:not(.ext)'); return i ? i.className : 'fa-solid fa-circle'; },
@@ -85,7 +85,7 @@ const Mobile = {
       const acc = document.createElement('a'); acc.href = 'profile.html'; acc.className = 'm-acc' + (this.page === 'profile.html' ? ' on' : '');
       const info = document.createElement('span'), name = document.createElement('b'), sub = document.createElement('small');
       name.textContent = u.fullName || u.username;
-      sub.textContent = u.username + (typeof ROLE_NAMES !== 'undefined' && Role.label(u) ? ' • ' + Role.label(u) : '');
+      sub.textContent = u.username + (typeof ROLE_NAMES !== 'undefined' && Role.title(u) ? ' • ' + Role.title(u) : '');
       info.append(name, sub);
       const go = document.createElement('i'); go.className = 'fa-solid fa-chevron-right';
       acc.append(Account.avatar(u, 42), info, go);

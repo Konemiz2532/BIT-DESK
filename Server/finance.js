@@ -344,7 +344,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (isRoot(u)) { // root: danh sách người dùng + trạng thái quyền (KHÔNG có số liệu chi tiêu)
       const acc = new Map(fdb.prepare('SELECT * FROM fin_access').all().map(a => [a.user_id, a]));
       out.users = adb.prepare("SELECT id, username, full_name, role, department_id, fin_only FROM users WHERE active = 1 AND role <> 'root' ORDER BY full_name").all().map(r => {
-        const a = acc.get(r.id); return { id: r.id, name: nameOf(r), username: r.username, dept: r.fin_only ? 'Chỉ dùng QLCT' : r.department_id ? auth.deptLabel(r.department_id) : 'Lãnh đạo Sở',
+        const a = acc.get(r.id); return { id: r.id, name: nameOf(r), username: r.username, dept: r.fin_only ? 'Chỉ dùng QLCT' : r.department_id ? auth.deptLabel(r.department_id) : 'Lãnh đạo tổ chức',
           status: a ? a.status : 'none', requestedAt: a ? a.requested_at : null, decidedAt: a ? a.decided_at : null };
       });
     }
@@ -359,7 +359,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     const rs = roots(); if (!rs.length) return ok(400, { error: 'Chưa có quản trị hệ thống để duyệt.' });
     setAccess(uid, 'pending', { requested_at: Date.now() });
     A('fin_request', 'xin dùng chức năng cá nhân hóa');
-    const me = userRow(uid), dep = me && me.department_id ? auth.deptLabel(me.department_id) : 'Lãnh đạo Sở';
+    const me = userRow(uid), dep = me && me.department_id ? auth.deptLabel(me.department_id) : 'Lãnh đạo tổ chức';
     rs.forEach(r => notify(r, `${u.fullName} (${dep}) xin dùng chức năng cá nhân hóa (Quản lý chi tiêu). Vào Cài đặt → Cá nhân hóa để duyệt hoặc từ chối.`));
     return ok(200, stateFor(u));
   }

@@ -1,12 +1,12 @@
 // server/proposals.js — Phiếu đề nghị (/api/proposals/*, /api/proposal-types): đề nghị tổ chức hội nghị, sửa chữa, mua sắm...
 // Mọi tài khoản tạo được phiếu. Mỗi LOẠI PHIẾU gắn một LĨNH VỰC (mặc định CSVC – Cơ sở vật chất): phiếu gửi tới LÃNH ĐẠO được gán lĩnh vực đó
-// (VD Phó Chánh Văn phòng), phòng xử lý = phòng của lĩnh vực. Chuyên viên dù được gán lĩnh vực cũng không nhận thẳng — lãnh đạo giao.
-// Vòng đời: Đã gửi → (lãnh đạo mở xem) Đã tiếp nhận → (giao chuyên viên cùng phòng) Đang xử lý → Đã xử lý → (người tạo xác nhận) Hoàn thành.
+// (VD Phó Chánh Văn phòng), phòng xử lý = phòng của lĩnh vực. Nhân viên dù được gán lĩnh vực cũng không nhận thẳng — lãnh đạo giao.
+// Vòng đời: Đã gửi → (lãnh đạo mở xem) Đã tiếp nhận → (giao nhân viên cùng phòng) Đang xử lý → Đã xử lý → (người tạo xác nhận) Hoàn thành.
 //   Lãnh đạo có thể tự chuyển Đã xử lý (gọi thợ ngoài...) hoặc Từ chối (kèm lý do). Người tạo hủy được khi chưa có ai xử lý (Đã gửi / Đã tiếp nhận),
 //   đề nghị bổ sung khi đã xử lý (phiếu quay lại Đang xử lý / Đã tiếp nhận).
 // Nhắc người tạo: Đã xử lý được REMIND_DAYS ngày mà chưa xác nhận → nhắc; bấm "Chưa xong" → SNOOZE_DAYS ngày sau nhắc lại;
 //   nhắc rồi mà AUTO_CLOSE_DAYS ngày không trả lời → tự Hoàn thành.
-// Ai xem được: admin (tất cả, chỉ xem), người tạo, người xử lý, mọi người thuộc phòng tạo phiếu và phòng xử lý (lãnh đạo Sở không xem phiếu của người khác).
+// Ai xem được: admin (tất cả, chỉ xem), người tạo, người xử lý, mọi người thuộc phòng tạo phiếu và phòng xử lý (lãnh đạo tổ chức không xem phiếu của người khác).
 const crypto = require('crypto'), features = require('./features'), { db, tx } = require('./db'), tier = require('./tier'), auth = require('./auth'), chat = require('./chat'), attachments = require('./attachments'), meetings = require('./meetings'), org = require('./org'), { adb } = auth;
 
 const DAY = 864e5, REMIND_DAYS = 5, SNOOZE_DAYS = 3, AUTO_CLOSE_DAYS = 2;
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS proposals (
   duty_id         INTEGER,
   handler_dept_id INTEGER,                      -- phòng xử lý
   status          TEXT NOT NULL DEFAULT 'sent',
-  assignee_id     INTEGER,                      -- chuyên viên được giao
+  assignee_id     INTEGER,                      -- nhân viên được giao
   received_by     INTEGER,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
@@ -89,11 +89,11 @@ const nameOf = (id, m) => { if (!id) return ''; if (m && m.has(id)) return m.get
 const names = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
 const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, org_id FROM duties WHERE id = ?').get(id) : null;
 /** Người nhận phiếu của một lĩnh vực: lãnh đạo phòng (dept_lead / sub_lead) đang hoạt động được gán lĩnh vực đó;
- *  quản trị viên phòng (admin) cũng được nếu thuộc nút cấp 3 (phòng thuộc sở) — người dùng chốt 11/11/2026 */
+ *  quản trị viên phòng (admin) cũng được nếu thuộc nút cấp 3 (phòng thuộc tổ chức) — người dùng chốt 11/11/2026 */
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
   LEFT JOIN departments dp ON dp.id = u.department_id
   WHERE ud.duty_id = ? AND u.active = 1 AND (${auth.sqlDeptLead('u.')} OR (u.role = 'admin' AND dp.level = 3)) ORDER BY u.full_name`).all(dutyId) : [];
-/** Người ký duyệt: cấp trên gần nhất của người trình theo tổ chức cấp 1-2-3-4 (auth.nearestLeaders): lãnh đạo phòng → đơn vị cha → … → lãnh đạo đứng đầu tổ chức (giám đốc / lãnh đạo Sở) */
+/** Người ký duyệt: cấp trên gần nhất của người trình theo tổ chức cấp 1-2-3-4 (auth.nearestLeaders): lãnh đạo phòng → đơn vị cha → … → lãnh đạo đứng đầu tổ chức (giám đốc / lãnh đạo tổ chức) */
 const approversOf = p => auth.nearestLeaders(p.created_by, p.creator_dept_id, p.org_id);
 const isApprover = (u, p) => !!u && p.status === 'approval' && approversOf(p).some(a => a.id === u.id);
 const signOn = oid => features.on(oid, 'propsign', org.defaultOrgId());
@@ -103,7 +103,7 @@ const staffOf = u => u.departmentId ? adb.prepare('SELECT id, full_name, usernam
   .map(x => ({ id: x.id, name: x.full_name || x.username })) : [];
 /** Phiếu đã tới văn phòng chưa: phiếu cũ (không theo luồng ký) luôn rồi; phiếu theo luồng ký phải đủ chữ ký trưởng phòng (bị từ chối / hủy trước đó thì không bao giờ tới) */
 const inOffice = p => !EARLY.includes(p.status) && (!p.flow || !!db.prepare("SELECT 1 FROM proposal_signs WHERE proposal_id = ? AND role = 'approve'").get(p.id));
-const visible = (u, p) => org.ok(u, p) && (!inOffice(p) ? u.role === 'root' || p.created_by === u.id || (p.status !== 'draft' && approversOf(p).some(a => a.id === u.id)) : u.role === 'root' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p));   // Lần 139: phiếu riêng từng sở
+const visible = (u, p) => org.ok(u, p) && (!inOffice(p) ? u.role === 'root' || p.created_by === u.id || (p.status !== 'draft' && approversOf(p).some(a => a.id === u.id)) : u.role === 'root' || p.created_by === u.id || p.assignee_id === u.id || (!!u.departmentId && (u.departmentId === p.creator_dept_id || u.departmentId === p.handler_dept_id)) || isHandler(u, p));   // Lần 139: phiếu riêng từng tổ chức
 
 // ===== Đọc / ghi =====
 const getP = id => db.prepare('SELECT * FROM proposals WHERE id = ?').get(id);
@@ -144,7 +144,7 @@ function meetingOf(u, p) {
 }
 const clean = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
-/** Lần 144: loại phiếu là danh mục chung; lĩnh vực (người nhận) và bật / tắt là của TỪNG sở (proposal_type_orgs). Sở đang xem: root = sở đang chọn (null = tất cả → chưa có người nhận) */
+/** Lần 144: loại phiếu là danh mục chung; lĩnh vực (người nhận) và bật / tắt là của TỪNG tổ chức (proposal_type_orgs). Tổ chức đang xem: root = tổ chức đang chọn (null = tất cả → chưa có người nhận) */
 const types = (all, u) => {
   const oid = org.of(u);
   return db.prepare(`SELECT t.id, t.name, t.form, t.sort_order, t.active AS global_active, o.duty_id AS duty_id, CASE WHEN t.active = 1 AND COALESCE(o.active, 1) = 1 THEN 1 ELSE 0 END AS active
@@ -194,11 +194,11 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   if (p === '/api/proposal-types' && m === 'GET') return ok(200, (admin ? types(true, u) : types(false, u)).map(typeView));
   const tm = p.match(/^\/api\/proposal-types(?:\/(\d+))?$/);
   if (tm && ['POST', 'PATCH', 'DELETE'].includes(m)) {
-    const sadmin = u.role === 'admin' && auth.canWrite(u);   // Lần 144: quản trị viên sở chỉ chọn người nhận phiếu + bật / tắt loại phiếu cho SỞ MÌNH
+    const sadmin = u.role === 'admin' && auth.canWrite(u);   // Lần 144: quản trị viên tổ chức chỉ chọn người nhận phiếu + bật / tắt loại phiếu cho SỞ MÌNH
     if (!admin && !sadmin) return ok(403, { error: 'Chỉ quản trị viên quản lý loại phiếu.' });
     const id = tm[1] && +tm[1], cur = id && db.prepare('SELECT * FROM proposal_types WHERE id = ?').get(id);
     if (id ? !cur : m !== 'POST') return ok(404, { error: 'Không tìm thấy loại phiếu' });
-    if (!admin && m !== 'PATCH') return ok(403, { error: 'Loại phiếu dùng chung: chỉ quản trị hệ thống (root) thêm / xóa được. Bạn chọn được người nhận phiếu cho sở mình.' });
+    if (!admin && m !== 'PATCH') return ok(403, { error: 'Loại phiếu dùng chung: chỉ quản trị hệ thống (root) thêm / xóa được. Bạn chọn được người nhận phiếu cho tổ chức mình.' });
     if (m === 'DELETE') { // đã có phiếu thì chỉ ẩn (giữ lịch sử)
       if (db.prepare('SELECT 1 FROM proposals WHERE type_id = ?').get(id)) { db.prepare('UPDATE proposal_types SET active = 0 WHERE id = ?').run(id); auth.audit(u, 'proposal_type', `Ẩn loại phiếu ${cur.name}`, req); return ok(200, { hidden: id }); }
       db.prepare('DELETE FROM proposal_types WHERE id = ?').run(id); db.prepare('DELETE FROM proposal_type_orgs WHERE type_id = ?').run(id); auth.audit(u, 'proposal_type', `Xóa loại phiếu ${cur.name}`, req); return ok(200, { deleted: id });
@@ -206,11 +206,11 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     const d = await readBody(req), v = {};
     const oid = org.of(u), perOrg = {};
     if ('duty_id' in d) { perOrg.duty_id = d.duty_id ? +d.duty_id : null; if (perOrg.duty_id) { const dr = dutyRow(perOrg.duty_id); if (!dr || (oid != null && dr.org_id !== oid)) return ok(400, { error: 'Lĩnh vực không hợp lệ' }); } }
-    if (sadmin || (admin && oid != null)) { if ('active' in d) perOrg.active = d.active ? 1 : 0; }   // bật / tắt cho sở đang xem; root xem tất cả → bật / tắt toàn tỉnh (bên dưới)
-    if (Object.keys(perOrg).length && oid == null) return ok(400, { error: 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi gắn người nhận phiếu.' });
-    if (!admin) { // quản trị viên sở: chỉ phần của sở mình
-      if (!Object.keys(perOrg).length) return ok(400, { error: 'Bạn chỉ đổi được người nhận phiếu (lĩnh vực) và bật / tắt loại phiếu cho sở mình.' });
-      setTypeOrg(id, oid, perOrg); auth.audit(u, 'proposal_type', `Sở: loại phiếu ${cur.name} → ${JSON.stringify(perOrg)}`, req);
+    if (sadmin || (admin && oid != null)) { if ('active' in d) perOrg.active = d.active ? 1 : 0; }   // bật / tắt cho tổ chức đang xem; root xem tất cả → bật / tắt toàn tỉnh (bên dưới)
+    if (Object.keys(perOrg).length && oid == null) return ok(400, { error: 'Hãy chọn một tổ chức ở menu tài khoản (Đang xem tổ chức) rồi gắn người nhận phiếu.' });
+    if (!admin) { // quản trị viên tổ chức: chỉ phần của tổ chức mình
+      if (!Object.keys(perOrg).length) return ok(400, { error: 'Bạn chỉ đổi được người nhận phiếu (lĩnh vực) và bật / tắt loại phiếu cho tổ chức mình.' });
+      setTypeOrg(id, oid, perOrg); auth.audit(u, 'proposal_type', `Tổ chức: loại phiếu ${cur.name} → ${JSON.stringify(perOrg)}`, req);
       return ok(200, typeView(types(true, u).find(t => t.id === id)));
     }
     if ('name' in d || !id) { v.name = clean(d.name, 100); if (!v.name) return ok(400, { error: 'Tên loại phiếu không được để trống' }); }
@@ -247,7 +247,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
     if (signing) {   // Lần 210: phải có token + người duyệt có token thì mới trình được
       if (!auth.tokensOf(u.id, true).length) return ok(400, { error: 'Phiếu đề nghị phải ký số bằng token. Tài khoản của bạn chưa đăng ký token còn hạn (Thông tin tài khoản → Bảo mật đăng nhập).' });
       const ap = approversOf({ created_by: u.id, creator_dept_id: v.creator_dept_id, org_id: v.org_id });
-      if (!ap.length) return ok(400, { error: 'Chưa có trưởng phòng (hoặc lãnh đạo Sở) để ký duyệt phiếu của bạn. Hãy báo quản trị viên.' });
+      if (!ap.length) return ok(400, { error: 'Chưa có trưởng phòng (hoặc lãnh đạo tổ chức) để ký duyệt phiếu của bạn. Hãy báo quản trị viên.' });
       // Người ký duyệt chưa có token KHÔNG chặn việc trình (người dùng chốt 13/11/2026): phiếu cứ trình, khi duyệt họ cần token thì mới phải đăng ký
       v.status = 'draft'; v.flow = 1;
     }

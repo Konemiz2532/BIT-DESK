@@ -201,7 +201,7 @@ class MeetingPage {
           <span class="k"><i class="fa-solid fa-paperclip"></i>File</span><span class="v">${TaskTracker.prototype.fileLinks({ files: x.files }, '') || '<span class="td-muted">Không có</span>'}<span class="att-box meet-more"></span></span>
           <span class="k"><i class="fa-solid fa-file-pen"></i>Chuẩn bị</span><span class="v">${x.proposals.length ? x.proposals.map(q => `<a class="meet-prop" href="proposals.html?id=${q.id}">Phiếu #${q.id} · ${e(q.status_name)}</a>`).join('') : '<span class="td-muted">Chưa có phiếu đề nghị chuẩn bị</span>'}</span>
         </div>
-        <p class="pkg-meta">Đăng ký bởi ${e(x.created_by_name)} · ${new Date(x.created_at).toLocaleString('vi-VN')}</p>`
+        <p class="pkg-meta">${x.calendar_name ? 'Lịch: ' + e(x.calendar_name) + ' · ' : ''}Đăng ký bởi ${e(x.created_by_name)} · ${new Date(x.created_at).toLocaleString('vi-VN')}</p>`
         : '<p class="prop-note"><i class="fa-solid fa-lock"></i> Họp riêng tư: chỉ người trong cuộc xem được nội dung. Phòng / địa điểm đang bận trong khung giờ này.</p>'}
       </div>
       <div class="dlg-foot">
@@ -236,7 +236,7 @@ class MeetingPage {
     const d = document.getElementById('meetForm'), e = Utils.esc, M = this.meta, users = M.users, roomCap = id => (M.rooms.find(r => r.id === id) || {}).capacity || 0;
     const sel = new Set(x ? x.people_ids : []), groups = [...new Set(users.map(u => u.dept))];
     const loc = x ? (x.location_kind === 'room' ? String(x.room_id) : x.location_kind) : String((M.rooms[0] || {}).id || 'online');
-    // Lần 89: ô Chủ trì chỉ liệt kê lãnh đạo Sở / lãnh đạo phòng, đơn vị (sửa cuộc họp cũ: giữ người chủ trì hiện tại)
+    // Lần 89: ô Chủ trì chỉ liệt kê lãnh đạo tổ chức / lãnh đạo phòng, đơn vị (sửa cuộc họp cũ: giữ người chủ trì hiện tại)
     const chairs = users.filter(u => MeetingPage.isChair(u) || (x && x.chair_id === u.id));
     const chairOpts = '<option value="">— Chọn người chủ trì —</option>' + [...new Set(chairs.map(u => u.dept))].map(g => `<optgroup label="${e(g)}">${chairs.filter(u => u.dept === g)
       .map(u => `<option value="${u.id}"${x && x.chair_id === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</optgroup>`).join('');
@@ -251,6 +251,7 @@ class MeetingPage {
         <label>Địa điểm *<select name="loc">${M.rooms.map(r => `<option value="${r.id}"${loc === String(r.id) ? ' selected' : ''}>${e(r.name)}${r.capacity ? ` (${r.capacity} chỗ)` : ''}</option>`).join('')}
           <option value="online"${loc === 'online' ? ' selected' : ''}>Trực tuyến</option><option value="other"${loc === 'other' ? ' selected' : ''}>Địa điểm khác…</option></select></label>
         <label class="meet-other">Ghi địa điểm *<input name="location_text" maxlength="200" value="${e(x ? x.location_text || '' : '')}" placeholder="VD: UBND huyện Gia Viễn"></label>
+        ${!x && (M.calendars || []).length > 1 ? `<label class="wide">Đăng lên lịch của<select name="calendar_node_id">${M.calendars.map(c => `<option value="${c.id}"${c.default ? ' selected' : ''}>${e(c.name)} (Cấp ${c.level})${c.default ? '' : ' — được cấp quyền'}</option>`).join('')}</select></label>` : ''}
         <label>Chủ trì *<select name="chair_id" required>${chairOpts}</select></label>
         <div class="wide meet-pick"><div class="meet-pick-head"><span>Thành phần tham dự <b class="meet-count"></b></span><input type="search" placeholder="Tìm người..." aria-label="Tìm người"></div>
           <div class="meet-pick-list">${groups.map(g => `<div class="mp-group"><div class="mp-gh">${e(g)} <a href="#" data-all>chọn cả</a></div>
@@ -289,7 +290,7 @@ class MeetingPage {
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])'), loc2 = v.loc;
       const body = { title: v.title, private: f.elements.private.checked, day: v.day, start: v.start, end: v.end, chair_id: +v.chair_id || null,
-        location_kind: /^\d+$/.test(loc2) ? 'room' : loc2, room_id: /^\d+$/.test(loc2) ? +loc2 : null, location_text: v.location_text, people_ids: picked(), guests: v.guests, people: +v.people, content: v.content };
+        location_kind: /^\d+$/.test(loc2) ? 'room' : loc2, room_id: /^\d+$/.test(loc2) ? +loc2 : null, location_text: v.location_text, people_ids: picked(), guests: v.guests, people: +v.people, content: v.content, ...(v.calendar_node_id ? { calendar_node_id: +v.calendar_node_id } : {}) };
       b.disabled = true;
       try {
         const r = await this.api.req(x ? 'PATCH' : 'POST', '/api/meetings' + (x ? '/' + x.id : ''), body), bad = att ? await att.save(r.id) : [];

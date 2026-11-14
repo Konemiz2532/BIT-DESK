@@ -9,13 +9,13 @@ const cfg = require('./config-server'), auth = require('./auth'), { db, hasTable
 const adb = auth.adb;
 
 const GROUPS = [['cks', 'Chứng thư chữ ký số', 1, 1], ['device', 'Thiết bị điện tử', 2, 0], ['other', 'Tài sản khác', 3, 0]];   // [khóa, tên, thứ tự, nhạy cảm]
-/** Cột riêng của chứng thư (ngoài các cột chung ở assets: tên, mã thiết bị = assets.code, ghi chú, sở, ngày tạo / sửa) */
+/** Cột riêng của chứng thư (ngoài các cột chung ở assets: tên, mã thiết bị = assets.code, ghi chú, tổ chức, ngày tạo / sửa) */
 const CKS_COLS = ['code', 'password', 'issuer', 'doc', 'received', 'handover', 'manager', 'type', 'state', 'hstate', 'legacy_minutes'];
 
 function ensureTables() {
   db.exec(`
   CREATE TABLE IF NOT EXISTS asset_groups (key TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL, sensitive INTEGER NOT NULL DEFAULT 0);
-  -- Bảng chung của mọi tài sản. code: thiết bị / tài sản khác = mã tự sinh <mã sở>-<d><m><yy>-<số 4 chữ số> (bất biến, không tái sử dụng);
+  -- Bảng chung của mọi tài sản. code: thiết bị / tài sản khác = mã tự sinh <mã tổ chức>-<d><m><yy>-<số 4 chữ số> (bất biến, không tái sử dụng);
   -- chữ ký số = mã thiết bị (người dùng nhập, có thể trống). status: chữ ký số = hstate nếu có, không thì state (giữ đồng bộ khi ghi)
   CREATE TABLE IF NOT EXISTS assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL, org_id INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
@@ -39,7 +39,7 @@ function ensureTables() {
     from_text TEXT NOT NULL DEFAULT '', to_text TEXT NOT NULL DEFAULT '', minutes_code TEXT NOT NULL DEFAULT '', by_user INTEGER, note TEXT NOT NULL DEFAULT '');
   CREATE INDEX IF NOT EXISTS idx_asset_events_asset ON asset_events(asset_id, at);
   CREATE INDEX IF NOT EXISTS idx_asset_events_org ON asset_events(org_id, at);
-  -- Bộ đếm số thứ tự mã tài sản của từng sở (không dùng MAX + 1: số đã cấp không bao giờ cấp lại kể cả khi xóa)
+  -- Bộ đếm số thứ tự mã tài sản của từng tổ chức (không dùng MAX + 1: số đã cấp không bao giờ cấp lại kể cả khi xóa)
   CREATE TABLE IF NOT EXISTS asset_counters (org_id INTEGER PRIMARY KEY, next INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature));`);
   // Lần 248: kiểm kê định kỳ. Mỗi đợt chụp sẵn danh sách tài sản (mã, tên, trạng thái, người giữ lúc đó) → kết quả ghi trên từng dòng; đợt đóng rồi là bản ghi lịch sử.
@@ -86,7 +86,7 @@ function migrate(log = console.log) {
         insE.run(r.id, oid, now, st);
       }
       db.exec('ALTER TABLE cts RENAME TO cts_legacy');
-      // chức năng theo sở: "cts" → "qlts" (giữ nguyên bật / tắt của từng sở)
+      // chức năng theo tổ chức: "cts" → "qlts" (giữ nguyên bật / tắt của từng tổ chức)
       db.prepare("INSERT OR IGNORE INTO org_features (org_id, feature, enabled) SELECT org_id, 'qlts', enabled FROM org_features WHERE feature = 'cts'").run();
       setMeta('qlts_migrated', new Date().toISOString());
       db.exec('COMMIT');

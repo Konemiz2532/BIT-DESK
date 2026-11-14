@@ -1,14 +1,14 @@
 // server/assets.js — QLTS: Quản lý tài sản (Lần 195, đợt A bước 3). API /api/assets/* — chỉ hoạt động khi cfg.QLTS bật (khi đó bảng cts đã chuyển sang assets, xem migrate-qlts.js).
 // Thiết kế: project note/DESIGN-qlts.md (mục 2, 10, 13b, 13c). Ba nhóm: cks (chứng thư chữ ký số), device (thiết bị điện tử), other (tài sản khác).
 // QUYỀN (hàm access):
-//   root: mọi nhóm, mọi sở (theo sở đang xem).
+//   root: mọi nhóm, mọi tổ chức (theo tổ chức đang xem).
 //   cks = nhóm NHẠY CẢM: chỉ người có dòng ở user_asset_groups (KỂ CẢ quản trị viên — không được phân thì không thấy).
-//   device / other: quản trị viên thấy trong phạm vi quản trị (cấp sở: cả sở; phòng: tài sản do phòng mình + phòng con giữ); người được phân nhóm: cả sở.
+//   device / other: quản trị viên thấy trong phạm vi quản trị (cấp tổ chức: cả tổ chức; phòng: tài sản do phòng mình + phòng con giữ); người được phân nhóm: cả tổ chức.
 //   Được phân = xem + quản lý đầy đủ (một mức). Lãnh đạo cấp tỉnh, tài khoản chỉ-QLCT: server.js đã chặn trước khi tới đây.
 //   MẬT KHẨU thiết bị CKS (xem / đặt / sửa), XUẤT BIÊN BẢN CKS, IMPORT file Cục CTS (chứa mật khẩu): chỉ root (phiên token) và người được phân nhóm đã nhập admin_key.
 //   Quản trị viên (không phải root) KHÔNG BAO GIỜ — kể cả khi được phân nhóm cks (người dùng xác nhận 11/11/2026).
-//   Phân nhóm: root (mọi người) và quản trị viên cấp sở (người trong sở mình, chỉ nhóm chính mình có).
-// CÔ LẬP SỞ: mọi truy vấn lọc org.only / org.ok (bắt buộc). Phiên OTP của quản trị viên: tier.js ALLOW (xem + thêm / sửa, không xóa / import / biên bản / phân nhóm).
+//   Phân nhóm: root (mọi người) và quản trị viên tổ chức (người trong tổ chức mình, chỉ nhóm chính mình có).
+// CÔ LẬP TỔ CHỨC: mọi truy vấn lọc org.only / org.ok (bắt buộc). Phiên OTP của quản trị viên: tier.js ALLOW (xem + thêm / sửa, không xóa / import / biên bản / phân nhóm).
 const cfg = require('./config-server'), auth = require('./auth'), tier = require('./tier'), org = require('./org'), orgcfg = require('./orgcfg');
 const { readXlsx } = require('./xlsx-read'), { writeXlsx } = require('./xlsx-write');
 const { db, FIELDS, tx } = require('./db'), mig = require('./migrate-qlts'), minutesDoc = require('./minutes-doc'), ctsImport = require('./cts-import');
@@ -27,7 +27,7 @@ const txt = (v, max = 500) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(
 
 // ===== Quyền =====
 const grantsOf = uid => new Set(adb.prepare('SELECT group_key FROM user_asset_groups WHERE user_id = ?').all(uid).map(r => r.group_key));
-/** { cks, device, other: true/false, scope: { device, other: null (cả sở) | [id phòng] } } */
+/** { cks, device, other: true/false, scope: { device, other: null (cả tổ chức) | [id phòng] } } */
 function access(u) {
   const none = { cks: false, device: false, other: false, scope: {} };
   if (!u || u.finOnly || auth.isProvLead(u)) return none;
@@ -44,7 +44,7 @@ const any = a => GROUPS.some(k => a[k]);
 const secretOk = u => u.role === 'root' ? !tier.restricted(u) : u.role !== 'admin' && auth.unlocked(u);
 const SECRET_ADMIN = { code: 'ADMIN_NO_SECRET', error: 'Quản trị viên không xem / sửa được mật khẩu chứng thư, không import và không xuất được biên bản chữ ký số.' };
 const secretErr = u => u.role === 'admin' ? SECRET_ADMIN : tier.restricted(u) ? tier.NEED_TOKEN : auth.KEY_REQUIRED;
-/** Phân nhóm: root, quản trị viên cấp sở */
+/** Phân nhóm: root, quản trị viên tổ chức */
 const canAssign = u => u.role === 'root' || auth.isSoAdmin(u);
 /** Thấy được tài sản `row` (có org_id, group_key, dept_id) */
 const sees = (u, a, row) => !!row && org.ok(u, row) && !!a[row.group_key] && (!a.scope[row.group_key] || a.scope[row.group_key].includes(row.dept_id));
@@ -66,7 +66,7 @@ function saveCks(u, id, set, kind = 'update') {
   for (const k of ks) { if (k === 'device') A.code = set[k]; else if (k === 'name' || k === 'note') A[k] = set[k]; else C[k] = set[k]; }
   A.status = nx.hstate || nx.state || ''; A.updated_at = sqlNow();
   try { db.prepare(`UPDATE assets SET ${Object.keys(A).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...A, id }); }
-  catch (e) { if (/UNIQUE/.test(e.message)) throw err(`Mã thiết bị "${set.device}" đã có ở chứng thư khác của sở.`, 409); throw e; }
+  catch (e) { if (/UNIQUE/.test(e.message)) throw err(`Mã thiết bị "${set.device}" đã có ở chứng thư khác của tổ chức.`, 409); throw e; }
   if (Object.keys(C).length) db.prepare(`UPDATE asset_cks SET ${Object.keys(C).map(k => `${k} = @${k}`).join(', ')} WHERE asset_id = @id`).run({ ...C, id });
   const note = ks.map(k => k === 'password' ? 'Mật khẩu: đổi' : `${CKS_LABEL[k] || k}: ${old[k] || '(trống)'} → ${set[k] || '(trống)'}`).join('; ').slice(0, 1000);
   db.prepare('INSERT INTO asset_events (asset_id, org_id, at, kind, from_text, to_text, by_user, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -76,13 +76,13 @@ function createCks(u, d, orgId) {
   const now = sqlNow(), st = d.hstate || d.state || '';
   let id;
   try { id = Number(db.prepare("INSERT INTO assets (group_key, org_id, code, name, status, note, created_at, updated_at, created_by) VALUES ('cks', ?, ?, ?, ?, ?, ?, ?, ?)").run(orgId, d.device || '', d.name, st, d.note || '', now, now, u.id).lastInsertRowid); }
-  catch (e) { if (/UNIQUE/.test(e.message)) throw err(`Mã thiết bị "${d.device}" đã có ở chứng thư khác của sở.`, 409); throw e; }
+  catch (e) { if (/UNIQUE/.test(e.message)) throw err(`Mã thiết bị "${d.device}" đã có ở chứng thư khác của tổ chức.`, 409); throw e; }
   const C = mig.CKS_COLS.filter(k => k !== 'legacy_minutes');
   db.prepare(`INSERT INTO asset_cks (asset_id, ${C.join(', ')}) VALUES (?, ${C.map(() => '?').join(', ')})`).run(id, ...C.map(k => d[k] || ''));
   db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, by_user, note) VALUES (?, ?, ?, 'create', ?, ?, 'Thêm chứng thư')").run(id, orgId, Date.now(), st, u.id);
   return id;
 }
-/** Đơn vị quản lý gõ tự do: chưa có trong danh mục của sở thì tự thêm */
+/** Đơn vị quản lý gõ tự do: chưa có trong danh mục của tổ chức thì tự thêm */
 const ensureUnit = (name, orgId) => {
   if (name && !db.prepare('SELECT name FROM units WHERE org_id IS ?').all(orgId).some(x => nkey(x.name) === nkey(name))) { try { db.prepare('INSERT INTO units (name, org_id) VALUES (?, ?)').run(name, orgId); } catch { /* trùng */ } }
 };
@@ -107,16 +107,16 @@ const EVENT_LABEL = { create: 'Nhập', import: 'Chuyển dữ liệu cũ', upda
 const deptName = id => id ? (adb.prepare('SELECT name FROM departments WHERE id = ?').get(id) || {}).name || '' : '';
 const userName = id => id ? (r => r ? r.full_name || r.username : '')(adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(id)) : '';
 const holderText = (dept, user) => [deptName(dept), userName(user)].filter(Boolean).join(' · ');
-/** Người / phòng nhận: phải thuộc sở của tài sản; quản trị viên phòng (phạm vi hẹp) chỉ giao trong phạm vi mình */
+/** Người / phòng nhận: phải thuộc tổ chức của tài sản; quản trị viên phòng (phạm vi hẹp) chỉ giao trong phạm vi mình */
 function checkHolder(a, g, orgId, deptId, userId) {
   if (deptId != null) {
     const d = adb.prepare('SELECT id, org_id, level FROM departments WHERE id = ?').get(deptId);
-    if (!d || d.level < 3 || d.org_id !== orgId) throw err('Phòng / đơn vị nhận không thuộc sở này.');
+    if (!d || d.level < 3 || d.org_id !== orgId) throw err('Phòng / đơn vị nhận không thuộc tổ chức này.');
     if (a.scope[g] && !a.scope[g].includes(deptId)) throw err('Phòng / đơn vị nằm ngoài phạm vi quản trị của bạn.', 403);
   } else if (a.scope[g]) throw err('Hãy chọn phòng / đơn vị trong phạm vi quản trị của bạn.');
   if (userId != null) {
     const x = adb.prepare('SELECT id, org_id, active, fin_only, role, department_id FROM users WHERE id = ?').get(userId);
-    if (!x || !x.active || x.fin_only || x.role === 'root' || auth.isProvLead(x) || x.org_id !== orgId) throw err('Người nhận không hợp lệ (phải là tài khoản đang hoạt động của sở này).');
+    if (!x || !x.active || x.fin_only || x.role === 'root' || auth.isProvLead(x) || x.org_id !== orgId) throw err('Người nhận không hợp lệ (phải là tài khoản đang hoạt động của tổ chức này).');
     if (deptId != null && x.department_id !== deptId && !auth.deptSubtree(deptId).includes(x.department_id)) throw err('Người nhận không thuộc phòng / đơn vị đã chọn.');
   }
 }
@@ -131,10 +131,10 @@ function cleanDetail(g, d) {
   }
   return out;
 }
-/** Cấp n mã liên tiếp cho sở (gọi TRONG giao dịch thêm tài sản): <mã sở>-<d><m><yy>-<số 4 chữ số> */
+/** Cấp n mã liên tiếp cho tổ chức (gọi TRONG giao dịch thêm tài sản): <mã tổ chức>-<d><m><yy>-<số 4 chữ số> */
 function nextCodes(orgId, n, when = new Date()) {
   const ac = (adb.prepare('SELECT asset_code FROM departments WHERE id = ? AND level = 2').get(orgId) || {}).asset_code;
-  if (!ac) throw err('Sở chưa có "mã tài sản" (Quản trị → Cơ cấu tổ chức → sửa sở). Cần có mã này trước khi thêm thiết bị / tài sản.');
+  if (!ac) throw err('Tổ chức chưa có "mã tài sản" (Quản trị → Cơ cấu tổ chức → sửa tổ chức). Cần có mã này trước khi thêm thiết bị / tài sản.');
   db.prepare('INSERT OR IGNORE INTO asset_counters (org_id, next) VALUES (?, 0)').run(orgId);
   const start = db.prepare('SELECT next FROM asset_counters WHERE org_id = ?').get(orgId).next;
   db.prepare('UPDATE asset_counters SET next = next + ? WHERE org_id = ?').run(n, orgId);
@@ -149,7 +149,7 @@ function detailOf(r) {
 const eventsOf = id => db.prepare('SELECT id, at, kind, from_text, to_text, minutes_code, by_user, note FROM asset_events WHERE asset_id = ? ORDER BY at DESC, id DESC LIMIT 200').all(id)
   .map(e => ({ ...e, kindLabel: EVENT_LABEL[e.kind] || e.kind, byName: e.by_user ? userName(e.by_user) : 'Hệ thống' }));
 
-/** Cây tổ chức (cơ quan cấp 1 → sở → phòng / đơn vị → phòng con) trong phạm vi người xem: [{ id, name, level, parent }] — nút của sở khác không lọt vào (non-root: chỉ sở mình + tổ tiên) */
+/** Cây tổ chức (cơ quan cấp 1 → tổ chức → phòng / đơn vị → phòng con) trong phạm vi người xem: [{ id, name, level, parent }] — nút của tổ chức khác không lọt vào (non-root: chỉ tổ chức mình + tổ tiên) */
 function orgTree(u) {
   const all = adb.prepare('SELECT id, name, level, parent_id, org_id, sort_order FROM departments ORDER BY sort_order, id').all(), by = new Map(all.map(d => [d.id, d]));
   const own = u.role === 'root' ? (u.activeOrg ?? null) : org.mine(u), par = d => d.level >= 3 ? (by.has(d.parent_id) ? d.parent_id : d.org_id) : d.parent_id;
@@ -235,7 +235,7 @@ const daysTo = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); if
 const warrantyRows = (where, args = []) => db.prepare(`SELECT a.id, a.code, a.name, a.org_id, a.dept_id, d.warranty_until FROM assets a JOIN asset_device d ON d.asset_id = a.id WHERE a.group_key = 'device' AND a.status <> '${DISPOSED}' AND d.warranty_until <> '' ${where} ORDER BY d.warranty_until`).all(...args)
   .map(r => ({ ...r, days: daysTo(r.warranty_until) })).filter(r => r.days != null);
 
-/** Mỗi ngày một lần (sau 07:30): báo người quản lý thiết bị của từng sở các thiết bị còn đúng 30 / 14 / 7 / 3 / 1 / 0 ngày bảo hành (kênh Thông báo hệ thống) */
+/** Mỗi ngày một lần (sau 07:30): báo người quản lý thiết bị của từng tổ chức các thiết bị còn đúng 30 / 14 / 7 / 3 / 1 / 0 ngày bảo hành (kênh Thông báo hệ thống) */
 function startAlerts(log = console.log) {
   if (!ON) return;
   const chat = require('./chat'), { setMeta } = require('./db');
@@ -339,10 +339,10 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
 
   // ---- Phân nhóm tài sản
   if (p === '/api/assets/access') {
-    if (!canAssign(u)) return no(403, 'Chỉ root và quản trị viên cấp sở phân nhóm tài sản được.');
+    if (!canAssign(u)) return no(403, 'Chỉ root và quản trị viên tổ chức phân nhóm tài sản được.');
     if (m === 'GET') {
       const rows = adb.prepare(`SELECT id, username, full_name, role, department_id, org_id, position FROM users WHERE active = 1 AND fin_only = 0 AND role <> 'root' AND NOT ${auth.sqlProvLead()}${org.only(u)} ORDER BY full_name`).all();
-      const atSo = new Set(adb.prepare('SELECT name FROM positions WHERE at_so = 1').all().map(x => x.name.trim().toLowerCase()));   // chức vụ cấp sở (giống nhóm "Lãnh đạo cấp sở" của Quản trị → Tài khoản)
+      const atSo = new Set(adb.prepare('SELECT name FROM positions WHERE at_so = 1').all().map(x => x.name.trim().toLowerCase()));   // chức vụ cấp tổ chức (giống nhóm "Lãnh đạo tổ chức" của Quản trị → Tài khoản)
       const g = new Map(); for (const r of adb.prepare('SELECT user_id, group_key, granted_by, granted_at FROM user_asset_groups').all()) (g.get(r.user_id) || g.set(r.user_id, {}).get(r.user_id))[r.group_key] = { by: r.granted_by ? userName(r.granted_by) : 'Hệ thống chuyển đổi', at: r.granted_at };
       send(res, 200, { depts: orgTree(u), assignable: GROUPS.filter(k => a[k] && !a.scope[k]), users: rows.map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username, role: r.role, dept: auth.deptLabel(r.department_id), deptId: r.department_id || null, orgId: r.org_id || null, atSo: r.role === 'unit_lead' || (!r.department_id && atSo.has(String(r.position || '').trim().toLowerCase())), groups: g.get(r.id) || {} })) });
       return true;
@@ -403,14 +403,14 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       }
       send(res, 200, { mode: apply ? 'apply' : 'preview', total: fileRows.length, ...result }); return true;
     }
-    if (p === '/api/assets/cks/minutes' && m === 'POST') {   // xuất biên bản .docx theo mẫu của sở (có mật khẩu thiết bị)
+    if (p === '/api/assets/cks/minutes' && m === 'POST') {   // xuất biên bản .docx theo mẫu của tổ chức (có mật khẩu thiết bị)
       if (!secretOk(u)) { send(res, 403, secretErr(u)); return true; }
       const d = await readBody(req), ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
       if (!ids.length || ids.length > 500) return no(400, 'Chưa chọn thiết bị nào');
       const got = new Map(db.prepare(`${CKS_SELECT} AND a.id IN (${ids.map(() => '?').join(',')})${org.only(u, 'a.org_id')}`).all(...ids).map(r => [r.id, r]));
       if (got.size !== ids.length) return no(404, 'Có thiết bị không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.');
       const chosen = ids.map(id => got.get(id)), now = new Date(), day = today(now), blank = chosen.filter(r => !r.handover);
-      if (new Set(chosen.map(r => r.org_id)).size > 1) return no(400, 'Biên bản chỉ gồm chứng thư của một sở.');
+      if (new Set(chosen.map(r => r.org_id)).size > 1) return no(400, 'Biên bản chỉ gồm chứng thư của một tổ chức.');
       if (blank.length) tx(() => blank.forEach(r => { saveCks(u, r.id, { handover: day }); r.handover = day; }));   // chưa có ngày bàn giao: lấy hôm nay, ghi luôn
       const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, ({ TOKEN: 'token', MAT: 'mat', SIMPKI: 'simpki' })[minutesDoc.kindOf(chosen[0].type)], org.defaultOrgId()), onode = adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid);
       let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now, { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw err(e.message); }
@@ -421,7 +421,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
         'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
       res.end(out.buffer); return true;
     }
-    // Đơn vị quản lý chứng thư (bảng units, riêng từng sở): xem / thêm / sửa (đổi tên → cập nhật chứng thư) / xóa (root, quản trị viên được phân nhóm)
+    // Đơn vị quản lý chứng thư (bảng units, riêng từng tổ chức): xem / thêm / sửa (đổi tên → cập nhật chứng thư) / xóa (root, quản trị viên được phân nhóm)
     const um = p.match(/^\/api\/assets\/units(?:\/(\d+))?$/);
     if (um) {
       const id = um[1] && +um[1];
@@ -488,7 +488,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       const d = await readBody(req), g = String(d.group || ''); if (!gs.includes(g)) return no(400, 'Hãy chọn nhóm Thiết bị điện tử hoặc Tài sản khác.');
       const oid = org.mine(u), dept = intOrNull(d.dept_id); if (Number.isNaN(dept)) return no(400, 'Phòng / đơn vị không hợp lệ.');
       let deptIds = null;
-      if (dept != null) { const dd = adb.prepare('SELECT id, org_id, level FROM departments WHERE id = ?').get(dept); if (!dd || dd.level < 3 || dd.org_id !== oid) return no(400, 'Phòng / đơn vị không thuộc sở này.'); if (a.scope[g] && !a.scope[g].includes(dept)) return no(403, 'Phòng / đơn vị nằm ngoài phạm vi quản trị của bạn.'); deptIds = auth.deptSubtree(dept); }
+      if (dept != null) { const dd = adb.prepare('SELECT id, org_id, level FROM departments WHERE id = ?').get(dept); if (!dd || dd.level < 3 || dd.org_id !== oid) return no(400, 'Phòng / đơn vị không thuộc tổ chức này.'); if (a.scope[g] && !a.scope[g].includes(dept)) return no(403, 'Phòng / đơn vị nằm ngoài phạm vi quản trị của bạn.'); deptIds = auth.deptSubtree(dept); }
       const name = txt(d.name, 200) || `Kiểm kê ${LABEL[g].toLowerCase()} ${pad(new Date().getMonth() + 1)}/${new Date().getFullYear()}`;
       let where = `a.group_key = ? AND a.status <> ?${org.only(u, 'a.org_id')}${scopeSql(a, g)}`; const args = [g, DISPOSED];
       if (deptIds) where += ` AND a.dept_id IN (${deptIds.map(Number).join(',')})`;
@@ -547,7 +547,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       if (sub === 'scan' && m === 'POST') {
         if (!open) return no(400, 'Đợt kiểm kê đã đóng.');
         const d = await readBody(req), code = txt(d.code, 120).toLowerCase(), item = code && db.prepare('SELECT * FROM asset_stocktake_items WHERE stocktake_id = ? AND lower(code) = ?').get(sid, code);
-        if (!item) {   // ngoài danh sách chụp: nếu là tài sản của sở (cùng nhóm, bạn được xem) thì hỏi có ghi "Thừa" không; chưa có trong hệ thống thì báo
+        if (!item) {   // ngoài danh sách chụp: nếu là tài sản của tổ chức (cùng nhóm, bạn được xem) thì hỏi có ghi "Thừa" không; chưa có trong hệ thống thì báo
           const row = code && db.prepare(`SELECT id, code, name, status, dept_id, holder_id, org_id, group_key FROM assets WHERE lower(code) = ? AND group_key = ?${org.only(u, 'org_id')}`).all(code, st.group_key).find(r => r.org_id === st.org_id && sees(u, a, r));
           if (!row) return no(404, `Mã "${code}" không có trong hệ thống (hoặc không thuộc nhóm ${LABEL[st.group_key].toLowerCase()} bạn được xem).`);
           if (!d.surplus) { send(res, 200, { notIn: true, asset: { id: row.id, code: row.code, name: row.name } }); return true; }
@@ -670,13 +670,13 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
 /** Thiết bị hết bảo hành trong [from, to] mà người u quản lý (lịch hợp nhất) */
 const warrantyBetween = (u, from, to) => { if (!ON) return []; const a = access(u); if (!a.device) return []; return db.prepare(`SELECT a.id, a.code, a.name, d.warranty_until FROM assets a JOIN asset_device d ON d.asset_id = a.id WHERE a.group_key = 'device' AND a.status <> '${DISPOSED}' AND d.warranty_until BETWEEN ? AND ?${org.only(u, 'a.org_id')}${scopeSql(a, 'device')}`).all(from, to); };
 /** Nhắc kiểm kê qua kênh Thông báo (reminders.sendDigest gọi vào sáng thứ Hai): mỗi người quản lý nhóm Thiết bị / Tài sản khác MỘT tin gộp — số tài sản quá 12 tháng chưa kiểm kê (trong phạm vi của họ)
- *  và các đợt kiểm kê mở quá 30 ngày chưa đóng (do chính họ tạo, hoặc mọi đợt của sở với người không bị giới hạn phạm vi). Không có gì cần nhắc thì không gửi. Trả về số người nhận */
+ *  và các đợt kiểm kê mở quá 30 ngày chưa đóng (do chính họ tạo, hoặc mọi đợt của tổ chức với người không bị giới hạn phạm vi). Không có gì cần nhắc thì không gửi. Trả về số người nhận */
 function stockReminders(now = new Date()) {
   const chat = require('./chat'), cut = cutoff(now), old = now.getTime() - 30 * 864e5; let sent = 0;
   const users = adb.prepare(`SELECT id, role, org_id, department_id, branch_id, fin_only FROM users WHERE active = 1 AND fin_only = 0 AND NOT ${auth.sqlProvLead()}`).all();
   for (const r of users) {
     const u = { id: r.id, role: r.role, org_id: r.org_id, orgId: r.org_id, department_id: r.department_id, departmentId: r.department_id, finOnly: false };
-    if (u.role === 'root') continue;   // root xem mọi sở: không gửi (tránh tin tổng hợp lẫn sở)
+    if (u.role === 'root') continue;   // root xem mọi tổ chức: không gửi (tránh tin tổng hợp lẫn tổ chức)
     const a = access(u), gs = ['device', 'other'].filter(k => a[k]); if (!gs.length) continue;
     const lines = [];
     for (const g of gs) {

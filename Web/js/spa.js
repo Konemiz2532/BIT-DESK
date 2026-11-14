@@ -1,6 +1,6 @@
 // js/spa.js — chuyển trang QLCV KHÔNG tải lại (Lần 211, SPA đợt 1). Từ Lần 241 nạp thẳng từ khung tĩnh Web/index/shell.html (không còn shell.js / document.write).
 // Cách làm: bấm liên kết sang trang trong danh sách SPA_PAGES → xin máy chủ CHÍNH địa chỉ đó (đi qua đúng các cổng kiểm quyền như mở trang thường: đăng nhập,
-// đổi mật khẩu, chức năng bật / tắt theo sở, quyền Đấu thầu, hạn chế phiên quản trị viên…; kèm X-Requested-With: qlcv nên máy chủ chỉ trả "mảnh" Web/index/views/<tên>.html), lấy phần <main> + danh sách script, thay vào khung hiện có rồi gọi PageMount.mount() (app.js).
+// đổi mật khẩu, chức năng bật / tắt theo tổ chức, quyền Đấu thầu, hạn chế phiên quản trị viên…; kèm X-Requested-With: qlcv nên máy chủ chỉ trả "mảnh" Web/index/views/<tên>.html), lấy phần <main> + danh sách script, thay vào khung hiện có rồi gọi PageMount.mount() (app.js).
 // BẢO MẬT: không có đường dẫn "lấy mảnh trang" riêng nào để lách quyền; máy chủ trả chuyển hướng / lỗi (khác 200 HTML) → làm đúng như bấm liên kết thường (tải trang đầy đủ, để máy chủ quyết định);
 // dữ liệu vẫn chỉ đi qua API có kiểm quyền từng mục; không lưu đệm HTML (no-store); chỉ nạp script cùng nguồn (js/…) hoặc CDN trong danh sách cho phép; 401 / hết phiên do SessionGuard + api.js xử lý như cũ.
 // Trang ngoài SPA_PAGES (đăng nhập, đổi mật khẩu, QLTS, QLCT…) vẫn mở bằng tải trang đầy đủ.

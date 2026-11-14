@@ -1,7 +1,8 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
 // Thứ tự = thứ tự trong ô chọn quyền. root = quản trị hệ thống (một, toàn quyền); admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, chỉ trong phòng mình — Lần 80);
-// unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
-const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', lead: 'Lãnh đạo', get staff() { return Terms.me().staff; }, prov_lead: 'Lãnh đạo cấp 1', get unit_lead() { return Terms.me().lead; }, dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', get specialist() { return Terms.me().staff; } };
+// unit_lead = lãnh đạo tổ chức; dept_lead = lãnh đạo phòng thuộc Tổ chức / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
+// Tên quyền KHÔNG gắn cấp / loại tổ chức (Lần 267, bước 4): quyền chỉ là Quản trị viên / Lãnh đạo / Nhân viên; tên cụ thể (Giám đốc, Trưởng phòng…) là CHỨC VỤ của người đó
+const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', lead: 'Lãnh đạo', staff: 'Nhân viên', prov_lead: 'Lãnh đạo cấp 1', unit_lead: 'Lãnh đạo tổ chức', dept_lead: 'Lãnh đạo', sub_lead: 'Lãnh đạo', specialist: 'Nhân viên' };
 /** Có trang Quản trị + đăng nhập 2 lớp: root hoặc quản trị viên phòng */
 const isAdminRole = r => r === 'root' || r === 'admin';
 const Fmt = {
@@ -45,11 +46,11 @@ const Account = {
     return box;
   },
 
-  /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Sở). Nhớ lần trước để không nháy chữ khi tải trang */
+  /** Thanh bên: tên viết tắt phòng của tài khoản (không có thì tên phòng, chưa thuộc phòng thì tên Tổ chức). Nhớ lần trước để không nháy chữ khi tải trang */
   brand(u) {
     const t = u ? (u.departmentShort || (u.departmentName ? u.departmentName.toUpperCase() : CONFIG.ORG_SHORT)) : (() => { try { return localStorage.getItem('brand'); } catch { return null; } })();
-    document.querySelectorAll('.brand-logo').forEach(i => { if (!i.dataset.def) i.dataset.def = i.getAttribute('src'); const want = u && u.orgLogo ? '/api/org/logo?v=' + u.orgLogo : i.dataset.def; if (i.getAttribute('src') !== want) i.src = want; });   // Lần 146: logo riêng của sở (không có thì logo mặc định)
-    if (u && u.orgName) document.querySelectorAll('.brand-dept + span').forEach(el => { el.textContent = u.orgName; }); // Lần 136: tên sở lấy từ cây tổ chức (dòng dưới), không còn gắn cứng ở 16 trang HTML
+    document.querySelectorAll('.brand-logo').forEach(i => { if (!i.dataset.def) i.dataset.def = i.getAttribute('src'); const want = u && u.orgLogo ? '/api/org/logo?v=' + u.orgLogo : i.dataset.def; if (i.getAttribute('src') !== want) i.src = want; });   // Lần 146: logo riêng của tổ chức (không có thì logo mặc định)
+    if (u && u.orgName) document.querySelectorAll('.brand-dept + span').forEach(el => { el.textContent = u.orgName; }); // Lần 136: tên tổ chức lấy từ cây tổ chức (dòng dưới), không còn gắn cứng ở 16 trang HTML
     if (!t) return this.fitBrand(); // lần đầu (chưa nhớ tên): vẫn thu nhỏ chữ mặc định trong HTML cho vừa một dòng
     document.querySelectorAll('.brand-dept').forEach(el => { el.textContent = t; el.title = u && u.departmentName || ''; });
     this.fitBrand();
@@ -127,7 +128,7 @@ const Account = {
         return a;
       };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
-      info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (Role.label(u))));
+      info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + Role.title(u)));
       if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
@@ -137,12 +138,12 @@ const Account = {
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
-      // Lần 140: root chọn SỞ ĐANG XEM (nhiều sở) — dữ liệu mọi trang theo sở này; "Tất cả các sở" xem gộp. Đổi xong tải lại trang
-      if (u.role === 'root' || Role.isProv(u)) api.req('GET', '/api/org/list').then(r => {   // Lần 159: lãnh đạo cấp 1 chọn sở trong nhánh của mình (không có "tất cả")
+      // Lần 140: root chọn SỞ ĐANG XEM (nhiều tổ chức) — dữ liệu mọi trang theo tổ chức này; "Tất cả các tổ chức" xem gộp. Đổi xong tải lại trang
+      if (u.role === 'root' || Role.isProv(u)) api.req('GET', '/api/org/list').then(r => {   // Lần 159: lãnh đạo cấp 1 chọn tổ chức trong nhánh của mình (không có "tất cả")
         if (!r.orgs || r.orgs.length < 2) return;
-        const wrap = el('label', 'acc-org'); wrap.append(el('span', '', 'Đang xem sở'));
-        const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Sở đang xem');
-        sel.innerHTML = r.orgs.map(o => `<option value="${o.id}"${o.id === r.active ? ' selected' : ''}>${Utils.esc(o.name)}</option>`).join('') + (r.noAll ? '' : `<option value="0"${r.active === 0 ? ' selected' : ''}>— Tất cả các sở —</option>`);
+        const wrap = el('label', 'acc-org'); wrap.append(el('span', '', 'Đang xem tổ chức'));
+        const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Tổ chức đang xem');
+        sel.innerHTML = r.orgs.map(o => `<option value="${o.id}"${o.id === r.active ? ' selected' : ''}>${Utils.esc(o.name)}</option>`).join('') + (r.noAll ? '' : `<option value="0"${r.active === 0 ? ' selected' : ''}>— Tất cả các tổ chức —</option>`);
         sel.addEventListener('change', async () => { try { await api.req('POST', '/api/org/active', { orgId: +sel.value }); location.reload(); } catch (e) { alert(e.message); } });
         wrap.append(sel); menu.insertBefore(wrap, menu.children[2] || null); // sau khối thông tin + đường kẻ
       }).catch(() => { });
@@ -187,7 +188,7 @@ const Account = {
     if (/\.html$/.test(here) && !this.PROV_PAGES.includes(here) && !/chitieu|fin/i.test(here)) location.replace('index.html');
   },
 
-  /** Lần 155: chức năng root tắt cho sở của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
+  /** Lần 155: chức năng root tắt cho tổ chức của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
   FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
   applyFeatures(u) {
     const f = u && u.features; if (!f) return;   // root: null = không hạn chế
@@ -207,7 +208,7 @@ const Account = {
     const show = !!u.qltsOn && !!u.qlts; n.style.display = show ? '' : 'none'; if (show) delete n.dataset.off; else n.dataset.off = '1';
   },
   set(u) {
-    this.user = window.__user = u; document.body.dataset.role = Role.legacy(u); window.dispatchEvent(new Event('userchange')); Terms.start(); this.brand(u); this.qlts(u); this.navGroups(u); if (window.Switcher && !document.querySelector('.fx-side')) Switcher.mount('qlcv', u);   // QLTS cũng nạp account.js → nó tự gọi mount('qlts')   // Lần 228: nút chuyển chức năng
+    this.user = window.__user = u; document.body.dataset.role = Role.legacy(u); window.dispatchEvent(new Event('userchange')); this.brand(u); this.qlts(u); this.navGroups(u); if (window.Switcher && !document.querySelector('.fx-side')) Switcher.mount('qlcv', u);   // QLTS cũng nạp account.js → nó tự gọi mount('qlts')   // Lần 228: nút chuyển chức năng
     document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); document.body.classList.toggle('is-so-admin', u.role === 'admin' && !u.departmentId); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa

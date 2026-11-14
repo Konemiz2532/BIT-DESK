@@ -1,6 +1,6 @@
-// server/orgcfg.js — cấu hình RIÊNG từng sở (Lần 146): logo và file mẫu biên bản. Lưu ở Data/org/<id sở>/ (cùng sao lưu với Data).
-// Sở mặc định (sở đầu tiên, KH&CN) không có file mẫu riêng thì dùng mẫu chung Data/templates (tương thích cũ). Sở khác PHẢI tự tải file mẫu của mình lên:
-// mẫu chung có thông tin cá nhân của bên giao nên không dùng chéo sang sở khác.
+// server/orgcfg.js — cấu hình RIÊNG từng tổ chức (Lần 146): logo và file mẫu biên bản. Lưu ở Data/org/<id tổ chức>/ (cùng sao lưu với Data).
+// Tổ chức mặc định (tổ chức đầu tiên, KH&CN) không có file mẫu riêng thì dùng mẫu chung Data/templates (tương thích cũ). Tổ chức khác PHẢI tự tải file mẫu của mình lên:
+// mẫu chung có thông tin cá nhân của bên giao nên không dùng chéo sang tổ chức khác.
 const fs = require('fs'), path = require('path'), cfg = require('./config-server');
 const ROOT = path.join(cfg.DATA_DIR, 'org');
 const dirOf = id => path.join(ROOT, String(+id));
@@ -19,7 +19,7 @@ function setLogo(id, buf, mime) {
 }
 const removeLogo = id => { const l = logoFile(id); if (l) fs.unlinkSync(l.file); };
 
-/** File mẫu biên bản cho sở: riêng của sở → (chỉ sở mặc định) mẫu chung → null */
+/** File mẫu biên bản cho tổ chức: riêng của tổ chức → (chỉ tổ chức mặc định) mẫu chung → null */
 function templateFile(orgId, key, defaultOrgId) {
   const spec = TEMPLATES[key], own = path.join(dirOf(orgId), 'templates', spec.file);
   if (fs.existsSync(own)) return { file: own, source: 'org' };

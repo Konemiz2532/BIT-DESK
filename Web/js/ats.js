@@ -70,8 +70,8 @@
       <div class="as-cols"><section class="fx-card"><h2 class="as-h2">Hoạt động gần đây</h2>${rec || '<p class="mut">Chưa có hoạt động nào.</p>'}</section>
       <div class="as-stack">${warrantyCard(d.warranty)}<section class="fx-card"><h2 class="as-h2">Gợi ý</h2><div class="as-tips">
         ${A.groups.cks ? '<p><i class="fa-solid fa-lock"></i> Mật khẩu chứng thư chỉ root và người nhập admin_key xem được; quản trị viên (trừ root) không xem, không xuất biên bản.</p>' : ''}
-        ${A.groups.device || A.groups.other ? `<p><i class="fa-solid fa-hashtag"></i> Mã tài sản tự sinh: <span class="as-code">${esc(A.assetCode || 'mã sở') }-ngày tháng năm-số thứ tự</span>.</p>` : ''}
-        ${A.canAssign ? '<p><i class="fa-solid fa-user-shield"></i> Vào <a href="#access">Phân quyền</a> để giao nhóm tài sản cho người trong sở.</p>' : ''}
+        ${A.groups.device || A.groups.other ? `<p><i class="fa-solid fa-hashtag"></i> Mã tài sản tự sinh: <span class="as-code">${esc(A.assetCode || 'mã tổ chức') }-ngày tháng năm-số thứ tự</span>.</p>` : ''}
+        ${A.canAssign ? '<p><i class="fa-solid fa-user-shield"></i> Vào <a href="#access">Phân quyền</a> để giao nhóm tài sản cho người trong tổ chức.</p>' : ''}
         ${A.groups.device || A.groups.other ? '<p><i class="fa-solid fa-clipboard-check"></i> Vào <a href="#stock">Kiểm kê</a> để lập đợt kiểm kê định kỳ (nên 12 tháng một lần), <a href="#depr">Khấu hao</a> để xem giá trị còn lại, và in nhãn QR dán lên tài sản ở danh sách Thiết bị / Tài sản khác.</p>' : ''}
         ${A.groups.device ? '<p><i class="fa-solid fa-calendar-check"></i> Thiết bị sắp hết bảo hành được nhắc qua Thông báo vào 07:30 khi còn 30, 14, 7, 3, 1 và 0 ngày.</p>' : ''}</div></section></div></div>`;
   }
@@ -94,7 +94,7 @@
   const refit = () => { Minutes.fill(C.rows, today()); C.noOf = new Map([...C.rows].sort((a, b) => b.id - a.id).map((r, i) => [r.id, i + 1])); };
   const kpi = (l, v, cls = '') => `<div class="fx-card as-kpi ${cls}"><small>${l}</small><b>${num(v)}</b></div>`;
   async function vCks(sub) {
-    if (!A.groups.cks) return empty('lock', 'Nhóm chữ ký số chỉ dành cho người được phân', 'Liên hệ ' + Terms.me().admin.toLowerCase() + ' để được phân nhóm.');
+    if (!A.groups.cks) return empty('lock', 'Nhóm chữ ký số chỉ dành cho người được phân', 'Liên hệ quản trị viên tổ chức để được phân nhóm.');
     sub = ['stats', 'list', 'min'].includes(sub) ? sub : 'stats';
     await loadCks();
     const tab = (k, t) => `<a href="#cks/${k}" class="${sub === k ? 'on' : ''}">${t}</a>`;
@@ -399,7 +399,7 @@
       <label class="as-f wide"><span class="fx-lbl">Tên *</span><input class="fx-in" name="name" type="text" value="${esc(v.name || '')}" required autocomplete="off"></label>
       ${cur ? '' : `<label class="as-f"><span class="fx-lbl">Số lượng (1–500)</span><input class="fx-in" name="quantity" type="text" inputmode="numeric" value="1" autocomplete="off"></label>`}${fieldHtml(g, v)}${hp}
       <label class="as-f wide"><span class="fx-lbl">Ghi chú</span><textarea class="fx-in as-ta" name="note" rows="2">${esc(v.note || '')}</textarea></label>
-      <p class="as-hint wide"><i class="fa-solid fa-hashtag"></i> ${cur ? `Mã tài sản <b class="as-code">${esc(cur.asset.code)}</b> gắn suốt vòng đời, không sửa được. Trạng thái và người giữ đổi bằng thao tác (cấp phát, thu hồi…).` : `Mã tự sinh dạng <b class="as-code">${esc(A.assetCode || 'mã-sở')}-ngày tháng năm-số thứ tự</b>; nhập 20 cái thì tạo 20 dòng, mỗi dòng một mã. Chọn phòng / người giữ thì trạng thái là "${g === 'device' ? 'đã cấp phát' : 'đang sử dụng'}".`}</p>
+      <p class="as-hint wide"><i class="fa-solid fa-hashtag"></i> ${cur ? `Mã tài sản <b class="as-code">${esc(cur.asset.code)}</b> gắn suốt vòng đời, không sửa được. Trạng thái và người giữ đổi bằng thao tác (cấp phát, thu hồi…).` : `Mã tự sinh dạng <b class="as-code">${esc(A.assetCode || 'mã-tổ chức')}-ngày tháng năm-số thứ tự</b>; nhập 20 cái thì tạo 20 dòng, mỗi dòng một mã. Chọn phòng / người giữ thì trạng thái là "${g === 'device' ? 'đã cấp phát' : 'đang sử dụng'}".`}</p>
       <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
     dateInit(b); b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); }); if (!cur) wireHolder(b, g);
     b.querySelector('form').onsubmit = async ev => {
@@ -523,15 +523,15 @@
   async function delUnit(x) { if (!await ask(`Xóa đơn vị "${x.name}"?`, { danger: true, ok: 'Xóa' })) return; try { await req('DELETE', '/api/assets/units/' + x.id); toast('Đã xóa'); render(); } catch (e) { toast(e.message, 'err'); } }
 
   // ============ Phân quyền nhóm ============
-  /** Hàng người dùng gom theo CÂY TỔ CHỨC (cơ quan → sở → đơn vị / phòng → phòng con), thu / phóng từng nút; người chưa có phòng ở nhóm cuối */
+  /** Hàng người dùng gom theo CÂY TỔ CHỨC (cơ quan → tổ chức → đơn vị / phòng → phòng con), thu / phóng từng nút; người chưa có phòng ở nhóm cuối */
   const accShut = new Set(); let accInit = false, ACC = null;
   function accRows(d) {
     const e = esc, cols = d.assignable.length + 3, by = new Map(), kids = new Map(), add = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
-    // Cùng cách chia như Quản trị → Tài khoản: lãnh đạo cấp sở (chức vụ cấp sở, không thuộc phòng) → các phòng / đơn vị → "Chưa thuộc phòng"
+    // Cùng cách chia như Quản trị → Tài khoản: lãnh đạo tổ chức (chức vụ cấp tổ chức, không thuộc phòng) → các phòng / đơn vị → "Chưa thuộc phòng"
     d.users.forEach(u => add(by, u.atSo ? 'so' + u.orgId : u.deptId ? String(u.deptId) : 'none' + u.orgId, u));
     d.depts.forEach(x => add(kids, x.parent ? String(x.parent) : '0', x));
     const cnt = new Map(), count = x => { const k = String(x.id); if (!cnt.has(k)) cnt.set(k, (by.get(k) || []).length + (x.level === 2 ? (by.get('so' + k) || []).length + (by.get('none' + k) || []).length : 0) + (kids.get(k) || []).reduce((s, c) => s + count(c), 0)); return cnt.get(k); };
-    if (!accInit) { accInit = true; d.depts.filter(x => x.level >= 3).forEach(x => accShut.add(String(x.id))); }   // lần đầu: mở tới cấp sở, phòng đóng
+    if (!accInit) { accInit = true; d.depts.filter(x => x.level >= 3).forEach(x => accShut.add(String(x.id))); }   // lần đầu: mở tới cấp tổ chức, phòng đóng
     const urow = (u, depth) => `<tr class="as-urow"><td data-l="" class="as-un" style="padding-left:${12 + depth * 22}px"><b>${e(u.name)}</b> <small class="mut">${e(u.username)}</small></td><td data-l="Phòng" class="as-hide-m">${e(u.dept)}</td>${d.assignable.map(g => `<td data-l="${G[g].label}"><button type="button" class="as-sw" role="switch" aria-checked="${!!u.groups[g]}" data-sw="${g}" data-u="${u.id}" aria-label="${G[g].label} cho ${e(u.name)}"><i></i></button></td>`).join('')}<td data-l="Phân bởi" class="mut">${e([...new Set(Object.values(u.groups).map(x => x.by))].join(', '))}</td></tr>`;
     const out = [];
     const head = (key, depth, cls, icon, name, n) => { const shut = accShut.has(key); out.push(`<tr class="as-grp ${cls}" data-g="${key}" tabindex="0" role="button" aria-expanded="${!shut}"><td colspan="${cols}" style="padding-left:${10 + depth * 22}px"><i class="fa-solid fa-chevron-down as-chev${shut ? ' shut' : ''}"></i> <i class="fa-solid ${icon}"></i> ${e(name)} <em>${n}</em></td></tr>`); return !shut; };
@@ -539,15 +539,15 @@
     const walk = (x, depth) => {
       const k = String(x.id), n = count(x); if (!n) return;
       if (!head(k, depth, 'l' + Math.min(x.level, 4), x.level <= 2 ? 'fa-sitemap' : 'fa-people-group', x.name, n)) return;
-      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', Terms.me().leadGroup); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
+      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', 'Lãnh đạo tổ chức'); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
       (kids.get(k) || []).forEach(c => walk(c, depth + 1));
       if (x.level === 2) leaf('none' + k, depth + 1, 'fa-circle-question', 'Chưa thuộc phòng');
     };
     (kids.get('0') || []).forEach(x => walk(x, 0));
-    return out.join('') || `<tr><td colspan="${cols}">${empty('users', 'Chưa có người dùng nào trong sở')}</td></tr>`;
+    return out.join('') || `<tr><td colspan="${cols}">${empty('users', 'Chưa có người dùng nào trong tổ chức')}</td></tr>`;
   }
   async function vAccess() {
-    if (!A.canAssign) return empty('lock', 'Chỉ root và ' + Terms.me().admin.toLowerCase() + ' phân nhóm được');
+    if (!A.canAssign) return empty('lock', 'Chỉ root và quản trị viên tổ chức phân nhóm được');
     const d = await req('GET', '/api/assets/access'), e = esc; ACC = d;
     setTimeout(() => {
       const tog = g => { const id = g.dataset.g; if (accShut.has(id)) accShut.delete(id); else accShut.add(id); $('acBody').innerHTML = accRows(ACC); };
@@ -561,7 +561,7 @@
         try { await req('PUT', '/api/assets/access', { userId: +s.dataset.u, group: s.dataset.sw, on }); s.setAttribute('aria-checked', on); toast(on ? 'Đã phân nhóm' : 'Đã thu hồi nhóm'); render(true); } catch (er) { toast(er.message, 'err'); s.disabled = false; }
       };
     }, 0);
-    return `<p class="as-note top"><i class="fa-solid fa-circle-info"></i> Chỉ phân được nhóm mà chính bạn đang quản lý, cho người trong sở của bạn. Mỗi lần phân có ghi người phân và thời điểm. Nhóm Chữ ký số là nhóm nhạy cảm: quản trị viên không được phân thì không thấy.</p>
+    return `<p class="as-note top"><i class="fa-solid fa-circle-info"></i> Chỉ phân được nhóm mà chính bạn đang quản lý, cho người trong tổ chức của bạn. Mỗi lần phân có ghi người phân và thời điểm. Nhóm Chữ ký số là nhóm nhạy cảm: quản trị viên không được phân thì không thấy.</p>
       <div class="as-toolbar"><button type="button" class="fx-btn" id="acAll"><i class="fa-solid fa-angles-down"></i> Mở hết</button><button type="button" class="fx-btn" id="acNone"><i class="fa-solid fa-angles-up"></i> Thu hết</button></div>
       <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th>Người dùng</th><th>Phòng</th>${d.assignable.map(g => `<th>${G[g].label}${G[g].sec ? ' <i class="fa-solid fa-lock"></i>' : ''}</th>`).join('')}<th>Phân bởi</th></tr></thead><tbody id="acBody">
       ${accRows(d)}</tbody></table></div>`;
@@ -641,7 +641,7 @@
       <p class="as-sc-l">${c.overdue ? `<span class="as-st warn">${num(c.overdue)} cái quá ${d.cycle.months} tháng chưa kiểm kê</span>` : `<span class="as-st ok">Không có tài sản nào quá hạn kiểm kê</span>`}</p>
       <p class="mut as-sc-l">Đợt kiểm kê gần nhất: <b>${c.last ? dmy(c.last) : 'chưa có'}</b></p>
       <div class="as-toolbar"><button type="button" class="fx-btn pri" data-new="${g}"><i class="fa-solid fa-plus"></i> Tạo đợt kiểm kê</button><button type="button" class="fx-btn" data-new="${g}" data-overdue="1"${c.overdue ? '' : ' disabled'}><i class="fa-solid fa-hourglass-half"></i> Chỉ tài sản đến hạn</button></div></div>`; };
-    const row = s => `<tr class="row" data-st="${s.id}" tabindex="0"><td data-l="Tên đợt"><b>${e(s.name)}</b></td><td data-l="Nhóm">${e(s.groupLabel)}</td><td data-l="Phạm vi">${e(s.dept) || 'Cả sở'}</td>
+    const row = s => `<tr class="row" data-st="${s.id}" tabindex="0"><td data-l="Tên đợt"><b>${e(s.name)}</b></td><td data-l="Nhóm">${e(s.groupLabel)}</td><td data-l="Phạm vi">${e(s.dept) || 'Cả tổ chức'}</td>
       <td data-l="Tiến độ"><div class="as-pg"><div class="fx-bar"><i style="width:${s.counts.total ? Math.round(s.counts.checked / s.counts.total * 100) : 0}%"></i></div><small>${num(s.counts.checked)} / ${num(s.counts.total)}</small></div></td>
       <td data-l="Kết quả"><small>${s.counts.missing ? `<span class="as-st bad">${s.counts.missing} không thấy</span> ` : ''}${s.counts.damaged ? `<span class="as-st warn">${s.counts.damaged} hỏng</span> ` : ''}${s.counts.moved ? `<span class="as-st info">${s.counts.moved} sai vị trí</span> ` : ''}${s.counts.surplus ? `<span class="as-st warn">${s.counts.surplus} thừa</span>` : ''}</small></td>
       <td data-l="Trạng thái">${s.status === 'open' ? '<span class="as-st info">Đang kiểm kê</span>' : '<span class="as-st ok">Đã đóng</span>'}</td><td data-l="Tạo">${dmy(s.created_at)} · ${e(s.createdBy)}</td></tr>`;
@@ -654,7 +654,7 @@
     let hp; try { hp = await people(g); } catch (e) { return toast(e.message, 'err'); }
     const b = openDlg(`Tạo đợt kiểm kê — ${G[g].label}`, `<form class="as-fg" novalidate>
       <label class="as-f wide"><span class="fx-lbl">Tên đợt</span><input class="fx-in" name="name" type="text" value="Kiểm kê ${esc(G[g].label.toLowerCase())} ${UI.two(new Date().getMonth() + 1)}/${new Date().getFullYear()}" autocomplete="off"></label>
-      <label class="as-f wide"><span class="fx-lbl">Phạm vi</span><select class="fx-in" name="dept_id"><option value="">${hp.depts.length && A.scoped && A.scoped.includes(g) ? '— Mọi phòng trong phạm vi của bạn —' : '— Cả sở —'}</option>${hp.depts.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>
+      <label class="as-f wide"><span class="fx-lbl">Phạm vi</span><select class="fx-in" name="dept_id"><option value="">${hp.depts.length && A.scoped && A.scoped.includes(g) ? '— Mọi phòng trong phạm vi của bạn —' : '— Cả tổ chức —'}</option>${hp.depts.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>
       <label class="as-f wide as-inl"><input type="checkbox" class="as-cb" name="overdue"${overdue ? ' checked' : ''}> <span>Chỉ tài sản quá ${12} tháng chưa kiểm kê</span></label>
       <label class="as-f wide"><span class="fx-lbl">Ghi chú</span><input class="fx-in" name="note" type="text" autocomplete="off" placeholder="Không bắt buộc"></label>
       <p class="as-hint wide"><i class="fa-solid fa-camera"></i> Danh sách được chụp ngay lúc tạo (không gồm tài sản đã thanh lý). Tài sản nhập sau đó không tự vào đợt này.</p>
@@ -674,7 +674,7 @@
     const act = x => open && x.result === 'surplus' ? '<div class="as-racts"><button type="button" class="as-ia" data-del title="Bỏ dòng (ghi nhầm)" aria-label="Bỏ dòng"><i class="fa-solid fa-trash"></i></button></div>' : open ? `<div class="as-racts">${RES_PICK.map(([k, v]) => `<button type="button" class="as-ia as-r-${v[1]}${x.result === k ? ' on' : ''}" data-r="${k}" title="${v[0]}" aria-label="${v[0]}"><i class="fa-solid ${v[2]}"></i></button>`).join('')}${x.result ? '<button type="button" class="as-ia" data-r="" title="Bỏ kết quả" aria-label="Bỏ kết quả"><i class="fa-solid fa-rotate-left"></i></button>' : ''}</div>` : '';
     return `<div class="as-sthead"><a class="as-back" href="#stock"><i class="fa-solid fa-chevron-left"></i> Các đợt kiểm kê</a>
       <div class="fx-card as-stinfo"><div><h2 class="as-h2">${e(s.name)} ${open ? '<span class="as-st info">Đang kiểm kê</span>' : '<span class="as-st ok">Đã đóng</span>'}</h2>
-        <p class="mut">${e(s.groupLabel)} · ${e(s.dept) || 'Cả sở'} · tạo ${dmy(s.created_at)} bởi ${e(s.createdBy)}${s.closed_at ? ` · đóng ${dmy(s.closed_at)} bởi ${e(s.closedBy)}` : ''}${s.note ? ` · ${e(s.note)}` : ''}</p>
+        <p class="mut">${e(s.groupLabel)} · ${e(s.dept) || 'Cả tổ chức'} · tạo ${dmy(s.created_at)} bởi ${e(s.createdBy)}${s.closed_at ? ` · đóng ${dmy(s.closed_at)} bởi ${e(s.closedBy)}` : ''}${s.note ? ` · ${e(s.note)}` : ''}</p>
         <div class="as-pg wide"><div class="fx-bar"><i style="width:${c.total ? Math.round(c.checked / c.total * 100) : 0}%"></i></div><small>Đã kiểm ${num(c.checked)} / ${num(c.total)} (${c.total ? Math.round(c.checked / c.total * 100) : 0}%)</small></div></div>
         <div class="as-toolbar"><button type="button" class="fx-btn" id="stXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button>${open ? '<button type="button" class="fx-btn pri" id="stClose"><i class="fa-solid fa-lock"></i> Đóng đợt</button><button type="button" class="fx-btn danger" id="stDel"><i class="fa-solid fa-trash"></i> Xóa đợt</button>' : ''}</div></div></div>
       <div class="as-chips">${chip('', 'Tất cả', c.total)}${chip('pending', 'Chưa kiểm', c.total - c.checked)}${Object.entries(RES).map(([k, v]) => chip(k, v[0], c[k])).join('')}</div>
@@ -828,7 +828,7 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
     try {
       ME = (await req('GET', '/api/auth/me')).user; A = await req('GET', '/api/assets/me'); A.restricted = !!(ME.tier && ME.tier !== 'token' && ME.role === 'admin'); Gate.sync(ME.unlockMs || 0);
     } catch (e) { view.innerHTML = guardErr(e); return; }
-    if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ ' + Terms.me().admin.toLowerCase() + ' để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
+    if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ quản trị viên tổ chức để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
     buildNav(); header(); render();
   })();
 })();

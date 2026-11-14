@@ -31,7 +31,7 @@ function build(u, q, { visibleTasks, taskStatus, deptOf }) {
     for (const [m, key] of [[byDept, deptOf(t) || '(Chưa rõ phòng)'], [byPrio, t.priority || '(Chưa đặt)'], [byField, t.field || '(Chưa có danh mục)']].filter(([m]) => m !== byField || t.source !== 'web')) { const r = by(m, key); r.total++; r[k]++; }
   }
   const rows = m => [...m].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'vi'));
-  const meet = db.prepare(`SELECT status, COUNT(*) AS c FROM meetings WHERE day >= ? AND day <= ?${org.only(u)} GROUP BY status`).all(per.from, per.to), mt = { total: 0, active: 0, cancelled: 0 };
+  const meet = db.prepare(`SELECT status, COUNT(*) AS c FROM meetings WHERE day >= ? AND day <= ?${require('./meetings').visibleSql(u)} GROUP BY status`).all(per.from, per.to), mt = { total: 0, active: 0, cancelled: 0 };
   for (const r of meet) { mt.total += r.c; mt[r.status === 'cancelled' ? 'cancelled' : 'active'] += r.c; }
   backlog.sort((a, b) => b.days - a.days);
   return { period: per, tasks: T, byDept: rows(byDept), byPriority: rows(byPrio), byField: rows(byField), backlog, meetings: mt, generatedAt: Date.now(), orgName: u.orgName || '' };

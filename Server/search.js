@@ -12,7 +12,7 @@ function run(u, q, { visibleTasks }) {
   const add = (kind, label, icon, list, map) => { if (list.length) out.push({ kind, label, icon, total: list.length, items: list.slice(0, MAX).map(map) }); };
   add('task', 'Nhiệm vụ', 'fa-list-check', visibleTasks(u).filter(t => hit(t.task, t.owner, t.field, t.basis, t.result)).sort((a, b) => b.id - a.id), t => ({ title: t.task, sub: [t.owner, t.deadline && 'hạn ' + t.deadline].filter(Boolean).join(' · '), link: `tasks.html?task=${t.id}` }));
   const mp = meetings.names(), now = new Date(), from = new Date(now.getFullYear() - 1, now.getMonth(), 1).toISOString().slice(0, 10);
-  add('meeting', 'Cuộc họp', 'fa-calendar-days', db.prepare(`SELECT * FROM meetings WHERE day >= ?${org.only(u)} ORDER BY day DESC`).all(from).map(m => meetings.view(u, m, mp)).filter(v => v.full && hit(v.title, v.chair_name, v.content, (v.people_names || []).join(' '))),
+  add('meeting', 'Cuộc họp', 'fa-calendar-days', db.prepare(`SELECT * FROM meetings WHERE day >= ?${meetings.visibleSql(u)} ORDER BY day DESC`).all(from).map(m => meetings.view(u, m, mp)).filter(v => v.full && hit(v.title, v.chair_name, v.content, (v.people_names || []).join(' '))),
     v => ({ title: v.title, sub: `${v.day.split('-').reverse().join('/')} ${v.start} · ${v.place || ''}`, link: `meetings.html?id=${v.id}` }));
   add('proposal', 'Phiếu đề nghị', 'fa-file-pen', proposals.visibleList(u).filter(p => hit(p.title, p.content)), p => ({ title: p.title || `Phiếu #${p.id}`, sub: `#${p.id}`, link: `proposals.html?id=${p.id}` }));
   if (packages.pkgOk(u)) add('package', 'Gói thầu', 'fa-gavel', packages.visible(u, db).filter(x => hit(x.name, x.code)), x => ({ title: x.name, sub: x.code || '', link: 'packages.html' }));

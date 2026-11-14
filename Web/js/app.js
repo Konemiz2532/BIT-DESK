@@ -134,7 +134,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ===== (1) PHẦN KHUNG — chạy một lần =====
-  window.addEventListener('userchange', () => { const tracker = window.__tracker; if (document.getElementById('personTable') && tracker && tracker.tasks) { const tb = document.querySelector('#personTable tbody'); delete tb.dataset.bound; tracker.renderPersonTable(); } }); // biết vai trò sau khi bảng đã vẽ → vẽ lại (nhóm theo phòng cho root / lãnh đạo Sở)
+  window.addEventListener('userchange', () => { const tracker = window.__tracker; if (document.getElementById('personTable') && tracker && tracker.tasks) { const tb = document.querySelector('#personTable tbody'); delete tb.dataset.bound; tracker.renderPersonTable(); } }); // biết vai trò sau khi bảng đã vẽ → vẽ lại (nhóm theo phòng cho root / lãnh đạo tổ chức)
 
   // Phiên bản và tác giả lấy từ CONFIG (js/config-web.js), HTML chỉ để ô trống
   // Lần 242: điền lại mỗi lần dựng trang (mount) — ô phiên bản / tác giả của trang Cài đặt → Giới thiệu nằm trong <main>, bị thay khi chuyển trang bằng SPA

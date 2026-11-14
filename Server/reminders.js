@@ -1,7 +1,7 @@
 // server/reminders.js — nhắc việc qua kênh "Thông báo hệ thống" (🔔):
 //  1) Báo ngay khi người khác giao / chuyển / sửa / xóa / khôi phục nhiệm vụ web của mình (server.js gọi taskEvent).
 //  2) Nhắc hằng ngày lúc DIGEST_TIME các ngày DIGEST_DAYS: nhiệm vụ quá hạn và sắp đến hạn (≤ SOON_DAYS ngày) — cả nhiệm vụ Google Sheet —
-//     gửi cho người chủ trì và lãnh đạo TRỰC TIẾP của phòng (dept_lead / sub_lead cùng phòng; không gửi lãnh đạo đơn vị / lãnh đạo Sở);
+//     gửi cho người chủ trì và lãnh đạo TRỰC TIẾP của phòng (dept_lead / sub_lead cùng phòng; không gửi lãnh đạo đơn vị / lãnh đạo tổ chức);
 //     kèm phiếu đề nghị đang mở đã quá / sắp đến thời hạn mong muốn (gửi người đang giữ phiếu). Mỗi người MỘT tin gộp, không có gì thì không gửi.
 //     Máy chủ tắt đúng giờ: bật lại trong ngày thì gửi bù (mỗi ngày một lần, ghi meta digest_date).
 // Trạng thái tính giống web (Utils.calcStatus): Done / tiến độ 100% = xong; ngày bắt đầu sau hôm nay = lên lịch; không có hạn = thường xuyên;
@@ -44,7 +44,7 @@ function buildDigest(now = new Date()) {
   const box = new Map(), get = id => box.get(id) || box.set(id, { own: [], team: [], props: [], meets: [] }).get(id);
   for (const [id, list] of meetings.todayFor(isoDay(now))) if (byId.has(id)) get(id).meets.push(...list); // cuộc họp hôm nay (người đăng ký, chủ trì, được mời)
   for (const t of db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL').all()) {
-    const owner = t.source === 'web' ? byId.get(t.owner_id) : byKey.get(sheet.nameKey(t.owner)); if (!owner || (t.org_id != null && owner.org_id != null && owner.org_id !== t.org_id)) continue;   // Lần 139: người và nhiệm vụ cùng sở
+    const owner = t.source === 'web' ? byId.get(t.owner_id) : byKey.get(sheet.nameKey(t.owner)); if (!owner || (t.org_id != null && owner.org_id != null && owner.org_id !== t.org_id)) continue;   // Lần 139: người và nhiệm vụ cùng tổ chức
     const d = dueOf(t, now); if (!d) continue;
     const item = { d, task: t.task, name: owner.full_name || owner.username };
     get(owner.id).own.push(item);

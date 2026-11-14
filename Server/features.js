@@ -1,7 +1,7 @@
-// server/features.js — bật / tắt CHỨC NĂNG theo sở (Lần 155, giai đoạn 4B). Không phải sở nào cũng cần mọi chức năng (vd Chứng thư số).
-// Chỉ root bật / tắt (Quản trị → "Chức năng theo sở"). Nhiệm vụ (bản chất hệ thống), Tin nhắn, Tài khoản, Cài đặt, Tổng quan: luôn có, không nằm trong danh sách này (root cũng không tắt được).
-// Mặc định khi chưa có dòng riêng: sở mặc định = bật hết; sở khác = chỉ bật các chức năng def:true (Nhiệm vụ, Phiếu đề nghị, Lịch họp).
-// root không bị chặn (xem mọi sở). Máy chủ chặn API (403) — menu chỉ là ẩn cho gọn.
+// server/features.js — bật / tắt CHỨC NĂNG theo tổ chức (Lần 155, giai đoạn 4B). Không phải tổ chức nào cũng cần mọi chức năng (vd Chứng thư số).
+// Chỉ root bật / tắt (Quản trị → "Chức năng theo tổ chức"). Nhiệm vụ (bản chất hệ thống), Tin nhắn, Tài khoản, Cài đặt, Tổng quan: luôn có, không nằm trong danh sách này (root cũng không tắt được).
+// Mặc định khi chưa có dòng riêng: tổ chức mặc định = bật hết; tổ chức khác = chỉ bật các chức năng def:true (Nhiệm vụ, Phiếu đề nghị, Lịch họp).
+// root không bị chặn (xem mọi tổ chức). Máy chủ chặn API (403) — menu chỉ là ẩn cho gọn.
 const { db } = require('./db');
 
 db.exec('CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature))');
@@ -11,21 +11,21 @@ const FEATURES = [
   { key: 'meetings', label: 'Lịch họp', def: true, pages: ['meetings.html'], api: ['/api/meetings'] },
   { key: 'propsign', label: 'Ký số phiếu đề nghị (người trình + trưởng phòng, token VGCA)', def: false, pages: [], api: [] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },
-  // Lần 195: bật QLTS (cfg.QLTS) → "Chứng thư số" thay bằng "Quản lý tài sản" (migrate-qlts.js chép bật / tắt của từng sở từ cts sang qlts)
+  // Lần 195: bật QLTS (cfg.QLTS) → "Chứng thư số" thay bằng "Quản lý tài sản" (migrate-qlts.js chép bật / tắt của từng tổ chức từ cts sang qlts)
   require('./config-server').QLTS
     ? { key: 'qlts', label: 'Quản lý tài sản (chữ ký số, thiết bị, tài sản khác)', def: false, pages: ['taisan.html'], api: ['/api/assets'] }
     : { key: 'cts', label: 'Chứng thư số (thống kê, chứng thư, biên bản, đơn vị)', def: false, pages: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], api: ['/api/cts', '/api/import/cts', '/api/minutes'] }
 ];
 const byKey = Object.fromEntries(FEATURES.map(f => [f.key, f]));
 
-/** Chức năng `key` có bật cho sở `orgId` không (defId = id sở mặc định) */
+/** Chức năng `key` có bật cho tổ chức `orgId` không (defId = id tổ chức mặc định) */
 function on(orgId, key, defId) {
   const f = byKey[key]; if (!f) return true;
   const r = orgId == null ? null : db.prepare('SELECT enabled FROM org_features WHERE org_id = ? AND feature = ?').get(orgId, key);
   if (r) return !!r.enabled;
   return orgId == null || orgId === defId ? true : f.def;
 }
-/** { key: true/false } cho một sở */
+/** { key: true/false } cho một tổ chức */
 function map(orgId, defId) { return Object.fromEntries(FEATURES.map(f => [f.key, on(orgId, f.key, defId)])); }
 /** Đặt bật / tắt (root) */
 function set(orgId, key, enabled) {

@@ -1,8 +1,8 @@
 // server/users.js — quản lý tài khoản bằng dòng lệnh (chạy trong thư mục server, KHÔNG cần bật web):
 //   node users.js list
-//   node users.js add <tên-đăng-nhập> [--name "Họ và tên"] [--email a@b.vn] [--role specialist|dept_lead|unit_lead|sub_lead]   (mặc định specialist = chuyên viên; mật khẩu tạm tự sinh)
+//   node users.js add <tên-đăng-nhập> [--name "Họ và tên"] [--email a@b.vn] [--role specialist|dept_lead|unit_lead|sub_lead]   (mặc định specialist = nhân viên; mật khẩu tạm tự sinh)
 //   node users.js passwd <tên-đăng-nhập>        cấp lại mật khẩu tạm (người dùng phải đổi khi đăng nhập), đăng xuất mọi nơi
-//   node users.js role <tên-đăng-nhập> <admin|specialist|dept_lead|unit_lead|sub_lead>   (quản trị viên phòng / đơn vị | chuyên viên | lãnh đạo phòng / đơn vị | lãnh đạo Sở | lãnh đạo phòng sự nghiệp)
+//   node users.js role <tên-đăng-nhập> <admin|specialist|dept_lead|unit_lead|sub_lead>   (quản trị viên phòng / đơn vị | nhân viên | lãnh đạo phòng / đơn vị | lãnh đạo tổ chức | lãnh đạo phòng sự nghiệp)
 //                                                  root (quản trị hệ thống) chỉ có một, không tạo thêm / đổi được. Quản trị viên phòng phải đã thuộc một phòng (gán ở trang Quản trị)
 //   node users.js disable <tên-đăng-nhập>       vô hiệu hóa (đăng xuất mọi nơi, không đăng nhập được)
 //   node users.js enable <tên-đăng-nhập>
@@ -51,7 +51,7 @@ function qrText(text) {
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(name, email || name)) die('Tên đăng nhập hoặc email đã tồn tại');
     const pw = auth.genPassword(), t = now();
     adb.prepare('INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, org_id, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?,?)')
-      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, (auth.defaultOrg() || {}).id ?? null, t, t);   // Lần 139: dòng lệnh tạo tài khoản cho sở mặc định
+      .run(name, email, flag('name', name), await auth.hashPassword(pw), role, t, (auth.defaultOrg() || {}).id ?? null, t, t);   // Lần 139: dòng lệnh tạo tài khoản cho tổ chức mặc định
     console.log(`Đã tạo tài khoản ${name} (${role}).\nMật khẩu tạm: ${pw}\n(dùng được trong ${cfg.TEMP_PASSWORD_HOURS} giờ; người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên)`);
   } else if (cmd === 'passwd') {
     const u = find(name), pw = auth.genPassword(), t = now();

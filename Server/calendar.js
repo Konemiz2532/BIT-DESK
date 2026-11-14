@@ -21,7 +21,7 @@ function events(u, from, to, visibleTasks) {
     out.push({ kind: 'task', id: t.id, title: t.task, date: d, time: `${p2(t.dl_hour || 17)}:00`, who: t.owner || '', late: d < today, link: `tasks.html?task=${t.id}` });
   }
   const mp = meetings.names();
-  for (const x of db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ? AND status = 'active'${org.only(u)} ORDER BY day, start`).all(from, to)) {
+  for (const x of db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ? AND status = 'active'${meetings.visibleSql(u)} ORDER BY day, start`).all(from, to)) {
     const v = meetings.view(u, x, mp); out.push({ kind: 'meeting', id: x.id, title: v.title, date: x.day, time: x.start, end: x.end, who: v.chair_name || '', place: v.place || '', link: `meetings.html?id=${x.id}` });
   }
   if (packages.pkgOk(u)) {

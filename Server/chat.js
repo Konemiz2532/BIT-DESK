@@ -79,7 +79,7 @@ const approval = (userId, refId, text) => post(sysChat('approval', userId), null
 /** Danh bạ: tài khoản đang hoạt động (ảnh đại diện tải riêng qua /api/chat/avatar/:id) */
 function people() {
   const all = adb.prepare('SELECT id, name, short_name, level FROM departments').all(), deps = new Map(all.map(d => [d.id, d.short_name || d.name])), multi = all.filter(d => d.level === 2).length > 1;
-  const orgs = new Map(all.filter(d => d.level === 2).map(d => [d.id, d.short_name || d.name]));   // Lần 140: nhiều sở → nhãn "Phòng – Sở" (danh bạ liên sở)
+  const orgs = new Map(all.filter(d => d.level === 2).map(d => [d.id, d.short_name || d.name]));   // Lần 140: nhiều tổ chức → nhãn "Phòng – Tổ chức" (danh bạ liên tổ chức)
   return adb.prepare('SELECT id, username, full_name, role, department_id, org_id, position, active, updated_at, avatar IS NOT NULL AND avatar <> \'\' AS has_av FROM users WHERE fin_only = 0 ORDER BY full_name').all()   // fin_only (Lần 135): tài khoản chỉ dùng QLCT không nằm trong danh bạ
     .map(x => ({ id: x.id, username: x.username, fullName: x.full_name || x.username, role: x.role, dept: [deps.get(x.department_id) || '', multi && x.org_id ? orgs.get(x.org_id) || '' : ''].filter(Boolean).join(' – '), position: x.position || '',
       active: !!x.active, avatar: x.has_av ? `/api/chat/avatar/${x.id}?v=${x.updated_at || 0}` : '' }));
@@ -124,7 +124,10 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
       WHERE user_id = ? AND chat_id IN (SELECT id FROM chats WHERE kind IN ('notice', 'approval'))`).run(u.id);
     return ok(200, { ok: true });
   }
-  if (p === '/api/chat/people' && m === 'GET') return ok(200, people().filter(x => x.active));
+  // Danh bạ chat chỉ trong CHÍNH NÚT CẤP 1 (Lần 267): cùng khối / cơ quan chủ quản thấy nhau; khác khối không thấy (root: tất cả)
+  const l1Of = new Map(), l1 = id => { if (!l1Of.has(id)) { const r = adb.prepare('SELECT * FROM users WHERE id = ?').get(id); l1Of.set(id, r ? auth.l1RootId(r) : undefined); } return l1Of.get(id); };
+  const sameL1 = id => { const mine = auth.l1RootId(u); return mine == null || l1(id) === mine; };
+  if (p === '/api/chat/people' && m === 'GET') return ok(200, people().filter(x => x.active && sameL1(x.id)));
   const am = p.match(/^\/api\/chat\/avatar\/(\d+)$/);
   if (am && m === 'GET') {
     const r = adb.prepare('SELECT avatar FROM users WHERE id = ?').get(+am[1]), mt = r && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(r.avatar || '');
@@ -142,7 +145,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   // Mở trò chuyện 1–1 (tạo nếu chưa có)
   if (p === '/api/chat/direct' && m === 'POST') {
     const id = +(await readBody(req)).userId, o = adb.prepare('SELECT id, active FROM users WHERE id = ?').get(id);
-    if (!o || !o.active) return ok(404, { error: 'Không tìm thấy người này' });
+    if (!o || !o.active || !sameL1(id)) return ok(404, { error: 'Không tìm thấy người này' });
     if (id === u.id) return ok(400, { error: 'Không nhắn cho chính mình được' });
     const key = `d:${Math.min(id, u.id)}:${Math.max(id, u.id)}`, now = Date.now();
     let c = db.prepare('SELECT id FROM chats WHERE key = ?').get(key);
@@ -160,7 +163,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   // Tạo nhóm
   if (p === '/api/chat/groups' && m === 'POST') {
     const d = await readBody(req), title = txt(d.title, 100), act = new Set(adb.prepare('SELECT id FROM users WHERE active = 1 AND fin_only = 0').all().map(x => x.id));
-    const ids = [...new Set((Array.isArray(d.members) ? d.members : []).map(Number))].filter(x => x !== u.id && act.has(x));
+    const ids = [...new Set((Array.isArray(d.members) ? d.members : []).map(Number))].filter(x => x !== u.id && act.has(x) && sameL1(x));
     if (!title) return ok(400, { error: 'Hãy đặt tên nhóm' });
     if (!ids.length) return ok(400, { error: 'Hãy chọn ít nhất một thành viên' });
     if (ids.length > 200) return ok(400, { error: 'Nhóm quá đông' });
@@ -287,7 +290,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
     if (!group || !me.admin) return ok(403, { error: 'Chỉ quản trị nhóm mới thêm được thành viên.' });
     const d = await readBody(req), have = new Set(membersOf(c.id).map(x => x.user_id));
     const act = new Map(adb.prepare('SELECT id, full_name, username FROM users WHERE active = 1').all().map(x => [x.id, x]));
-    const ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number))].filter(x => act.has(x) && !have.has(x));
+    const ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number))].filter(x => act.has(x) && !have.has(x) && sameL1(x));
     if (!ids.length) return ok(400, { error: 'Chưa chọn người mới nào' });
     if (have.size + ids.length > 200) return ok(400, { error: 'Nhóm quá đông' });
     const now = Date.now(), last = db.prepare('SELECT MAX(id) AS x FROM chat_messages WHERE chat_id = ?').get(c.id).x || 0;

@@ -58,7 +58,7 @@ db.exec('DROP INDEX IF EXISTS idx_tasks_stt');
 db.exec('DROP INDEX IF EXISTS idx_tasks_owner_stt');
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_sheet_key ON tasks(owner, stt) WHERE source = 'sheet'");
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_web_key ON tasks(owner_id, stt) WHERE source = 'web'");
-// Lần 253: nhiệm vụ web — chuyên viên BÁO hoàn thành (review = 'pending', claim_kind = trong hạn / quá hạn tự báo), cấp trên gần nhất XÁC NHẬN hoặc chỉnh (done_kind) hoặc trả lại
+// Lần 253: nhiệm vụ web — nhân viên BÁO hoàn thành (review = 'pending', claim_kind = trong hạn / quá hạn tự báo), cấp trên gần nhất XÁC NHẬN hoặc chỉnh (done_kind) hoặc trả lại
 for (const [c, def] of [['review', "TEXT NOT NULL DEFAULT ''"], ['claim_kind', "TEXT NOT NULL DEFAULT ''"], ['done_kind', "TEXT NOT NULL DEFAULT ''"], ['done_at', 'INTEGER'], ['confirmed_by', 'INTEGER'], ['confirmed_at', 'INTEGER'], ['review_note', "TEXT NOT NULL DEFAULT ''"]])
   if (!cols('tasks').includes(c)) db.exec(`ALTER TABLE tasks ADD COLUMN ${c} ${def}`);
 // Trước Lần 253 tiến độ 100% = hoàn thành; từ nay nhiệm vụ web chỉ hoàn thành khi cấp trên xác nhận → giữ nguyên những nhiệm vụ đang 100% (một lần)
