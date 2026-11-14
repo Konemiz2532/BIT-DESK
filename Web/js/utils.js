@@ -193,15 +193,15 @@ const Utils = {
 /** Thuật ngữ theo LOẠI TỔ CHỨC (Lần 256): phần mềm phục vụ cả cơ quan nhà nước ('nn': Sở…) lẫn doanh nghiệp ('dn': Công ty…). Chỉ đổi cách gọi, không đổi quyền.
  *  Terms.me() = theo tổ chức của người đang đăng nhập; Terms.of(loại); Terms.forOrg(id sở) tra theo cây tổ chức đã tải (window.__orgTypes). */
 const Terms = {
-  T: { nn: { org: 'Sở', orgLc: 'sở', lead: 'Lãnh đạo Sở', top: 'Cấp Sở', topLc: 'cấp sở', admin: 'Quản trị viên cấp sở' },
-       dn: { org: 'Công ty', orgLc: 'công ty', lead: 'Ban giám đốc', top: 'Cấp công ty', topLc: 'cấp công ty', admin: 'Quản trị viên công ty' } },
+  T: { nn: { org: 'Sở', orgLc: 'sở', lead: 'Lãnh đạo Sở', leadGroup: 'Lãnh đạo cấp sở', staff: 'Chuyên viên', top: 'Cấp Sở', topLc: 'cấp sở', admin: 'Quản trị viên cấp sở' },
+       dn: { org: 'Công ty', orgLc: 'công ty', lead: 'Ban Giám đốc', leadGroup: 'Ban Giám đốc', staff: 'Nhân viên', top: 'Cấp công ty', topLc: 'cấp công ty', admin: 'Quản trị viên công ty' } },
   of(t) { return this.T[t === 'dn' ? 'dn' : 'nn']; },
   me() { return this.of((window.__user || (window.Account && Account.user) || {}).orgType); },
   forOrg(id) { return this.of(id != null && window.__orgTypes ? window.__orgTypes[id] : null); },
   /** Doanh nghiệp: đổi cách gọi của cơ quan nhà nước trong MỌI chữ hiển thị (kể cả câu lỗi do máy chủ trả về). Cơ quan nhà nước: giữ nguyên. Không đụng "cơ sở", "sở hữu"… */
   RULES: (() => {
     const W = (s, f = 'u') => new RegExp('(?<![\\p{L}])' + s + '(?![\\p{L}])', 'g' + f), SO = '(?<![\\p{L}])(?<![Cc]ơ\\s)sở(?![\\p{L}])(?!\\s+(?:hữu|dĩ|trường|thích|tại|cứ|làm|thú))';
-    return [[W('Lãnh đạo Sở'), 'Ban giám đốc'], [W('lãnh đạo Sở'), 'ban giám đốc'], [W('lãnh đạo sở'), 'ban giám đốc'], [W('Quản trị viên cấp sở'), 'Quản trị viên công ty'], [W('quản trị viên cấp sở'), 'quản trị viên công ty'],
+    return [[W('Lãnh đạo cấp sở'), 'Ban Giám đốc'], [W('lãnh đạo cấp sở'), 'Ban Giám đốc'], [W('Lãnh đạo Sở'), 'Ban Giám đốc'], [W('lãnh đạo Sở'), 'Ban Giám đốc'], [W('lãnh đạo sở'), 'Ban Giám đốc'], [W('Chuyên viên'), 'Nhân viên'], [W('chuyên viên'), 'nhân viên'], [W('Quản trị viên cấp sở'), 'Quản trị viên công ty'], [W('quản trị viên cấp sở'), 'quản trị viên công ty'],
       [W('Giám đốc, Phó Giám đốc Sở'), 'Giám đốc, Phó Giám đốc'], [W('cơ quan ngang sở'), 'tổ chức cùng cấp'], [W('Cấp Sở'), 'Cấp công ty'], [W('cấp [Ss]ở'), 'cấp công ty'],
       [new RegExp(SO.replace('sở', 'Sở'), 'gu'), 'Công ty'], [new RegExp(SO, 'gu'), 'công ty'], [W('SỞ'), 'CÔNG TY']];
   })(),

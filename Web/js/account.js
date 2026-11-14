@@ -1,7 +1,7 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
 // Thứ tự = thứ tự trong ô chọn quyền. root = quản trị hệ thống (một, toàn quyền); admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, chỉ trong phòng mình — Lần 80);
 // unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
-const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', prov_lead: 'Lãnh đạo cấp 1', get unit_lead() { return Terms.me().lead; }, dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', specialist: 'Chuyên viên' };
+const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', prov_lead: 'Lãnh đạo cấp 1', get unit_lead() { return Terms.me().lead; }, dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', get specialist() { return Terms.me().staff; } };
 const LEAD_ROLES = ['unit_lead', 'dept_lead', 'sub_lead'];
 /** Có trang Quản trị + đăng nhập 2 lớp: root hoặc quản trị viên phòng */
 const isAdminRole = r => r === 'root' || r === 'admin';

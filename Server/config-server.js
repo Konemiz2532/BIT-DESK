@@ -90,6 +90,7 @@ module.exports = {
   DUTY_SEED: [['CTS', 'Chứng thư số'], ['BMNN', 'Bí mật nhà nước'], ['NBS', 'Ninhbinh-S'], ['EPAY', 'Giao dịch điện tử'], ['IOC', 'IOC'], ['TiCu', 'Tỉnh cũ']],
   // Gắn danh mục nhiệm vụ có sẵn vào lĩnh vực (chạy MỘT lần). Danh mục không có ở đây (PGĐ, QLNN, TH, GPY) là chung cho mọi lĩnh vực.
   DEFAULT_FIELDS: ['PGĐ', 'QLNN', 'TH', 'GPY'],   // danh mục nhiệm vụ mặc định của MỌI lĩnh vực (bật cờ một lần; sau đó admin bật/tắt ở trang Danh mục nhiệm vụ)
+  MAX_LEVEL: Math.max(4, Math.min(8, +process.env.MAX_LEVEL || 4)),   // Lần 265: cây tổ chức sâu tối đa mấy cấp (hôm nay 4; đặt 5–6 khi cần — không gắn cứng trong mã). Cấp là SỐ độ sâu, tên nút không gắn với cấp
   DEPARTMENT_SEED: 'Phòng Chuyển đổi số',
   // Tên viết tắt của phòng (hiện ở thanh bên, trên dòng "Sở Khoa học và Công nghệ"): điền MỘT lần khi thêm cột, theo tên phòng; sau đó sửa ở Quản trị → Cơ cấu tổ chức
   DEPARTMENT_SHORT_SEED: { 'Văn phòng Sở': 'VĂN PHÒNG', 'Phòng Khoa Học': 'KHOA HỌC NB', 'Phòng Chuyển đổi số': 'CHUYỂN ĐỔI SỐ NB',

@@ -173,9 +173,9 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     const orgcfg = require('./orgcfg'), so = org.of(me);
     if (!root && !auth.isSoAdmin(me)) return ok(403, { error: 'Chỉ quản trị viên cấp sở (hoặc root) cấu hình sở.' });
     if (so == null) return ok(400, { error: 'Hãy chọn một sở ở menu tài khoản (Đang xem sở) rồi cấu hình.' });
-    const node = adb.prepare('SELECT id, name, org_type FROM departments WHERE id = ?').get(so), defId = org.defaultOrgId();
+    const node = adb.prepare('SELECT id, name, org_type, parent_id FROM departments WHERE id = ?').get(so), defId = org.defaultOrgId();
     if (oc[1] === 'type' && m === 'PUT') { const b = await readBody(req), t = b.org_type === 'dn' ? 'dn' : 'nn'; adb.prepare('UPDATE departments SET org_type = ? WHERE id = ?').run(t, so); A('org_config', `Loại tổ chức ${node.name}: ${t === 'dn' ? 'doanh nghiệp' : 'cơ quan nhà nước'}`); return ok(200, { orgType: t }); }
-    if (!oc[1] && m === 'GET') return ok(200, { orgId: so, orgName: node.name, orgType: node.org_type === 'dn' ? 'dn' : 'nn', isDefault: so === defId, logoV: orgcfg.logoV(so), templates: orgcfg.templateInfo(so, defId) });
+    if (!oc[1] && m === 'GET') return ok(200, { orgId: so, orgName: node.name, orgType: auth.orgTypeOf(node), isDefault: so === defId, logoV: orgcfg.logoV(so), templates: orgcfg.templateInfo(so, defId) });
     if (m === 'PUT' && +req.headers['content-length'] > (oc[1] === 'logo' ? 450 * 1024 : 3.2 * 1024 * 1024)) return ok(413, { error: oc[1] === 'logo' ? 'Logo lớn hơn 400 KB. Hãy dùng ảnh nhỏ hơn (khoảng 256 × 256 điểm ảnh).' : 'File mẫu lớn hơn 3 MB.' });
     try {
       if (oc[1] === 'logo' && m === 'PUT') { orgcfg.setLogo(so, await readRaw(req, 450 * 1024), String(req.headers['content-type'] || '').split(';')[0].trim()); A('org_config', `Logo ${node.name}: tải lên`); return ok(200, { logoV: orgcfg.logoV(so) }); }
@@ -428,14 +428,16 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
         if (ac && !/^[a-z0-9]{2,12}$/.test(ac)) return ok(400, { error: 'Mã tài sản của sở chỉ gồm chữ thường không dấu và số, 2–12 ký tự (vd: skhcn).' });
         if (ac && adb.prepare('SELECT 1 FROM departments WHERE asset_code = ? AND id <> ?').get(ac, cur.id)) return ok(409, { error: `Mã "${ac}" đã được sở khác dùng.` });
       }
-      adb.prepare('UPDATE departments SET name = ?, short_name = ?, asset_code = ? WHERE id = ?').run(nm, sh, ac, cur.id);
+      const ot = cur.level <= 2 && 'org_type' in b ? (b.org_type === 'dn' ? 'dn' : 'nn') : cur.org_type || 'nn';   // Lần 262: loại tổ chức đặt ở khối (cấp 1) → mọi tổ chức bên dưới theo; hoặc riêng từng tổ chức (cấp 2)
+      adb.prepare('UPDATE departments SET name = ?, short_name = ?, asset_code = ?, org_type = ? WHERE id = ?').run(nm, sh, ac, ot, cur.id);
       A('department_update', `${cur.level === 1 ? 'Cấp tỉnh' : 'Sở'}: ${cur.name} → ${nm}${sh ? ` (${sh})` : ''}${ac !== (cur.asset_code || '') ? ` · mã tài sản: ${ac || '(trống)'}` : ''}`);
       return ok(200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(cur.id));
     }
     // Quản trị viên phòng: chỉ thêm / sửa / xóa phòng con của đơn vị mình (không sửa chính phòng / đơn vị của mình — việc của root)
-    if (!root && cur && cur.id === myDep) return ok(403, { error: 'Phòng / đơn vị của bạn chỉ quản trị hệ thống (root) sửa được. Bạn quản lý được các phòng con.' });
-    if (!root && !cur && (adb.prepare('SELECT kind, parent_id FROM departments WHERE id = ?').get(myDep) || {}).kind !== 'donvi')
-      return ok(403, { error: 'Chỉ đơn vị trực thuộc (Chi cục, Trung tâm...) mới có phòng con.' });
+    const myNode = root ? null : (auth.nodeOf(me) || {}).id || null;   // nút của quản trị viên (quản trị viên cấp tổ chức: nút cấp 2 của tổ chức)
+    if (!root && cur && cur.id === myNode) return ok(403, { error: 'Phòng / đơn vị của bạn chỉ quản trị hệ thống (root) sửa được. Bạn quản lý được các phòng con.' });
+    if (!root && !cur && !auth.canHaveChild(adb.prepare('SELECT level FROM departments WHERE id = ?').get(myNode)))
+      return ok(403, { error: `Nút của bạn đã ở cấp sâu nhất (tối đa ${auth.MAX_LEVEL} cấp), không thêm được nút con.` });
     if (m === 'DELETE') {
       const n = adb.prepare('SELECT COUNT(*) AS c FROM duties WHERE department_id = ?').get(id).c;
       const nu = adb.prepare('SELECT COUNT(*) AS c FROM users WHERE department_id = ?').get(id).c;
@@ -451,7 +453,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       if (!name) return ok(400, { error: 'Tên không được để trống' });
       if (body.kind === 'tinh') {
         if (adb.prepare('SELECT name FROM departments WHERE level = 1').all().some(o => nk(o.name) === nk(name))) return ok(409, { error: `Đã có cơ quan cấp 1 "${name}"` });
-        const nid = adb.prepare("INSERT INTO departments (name, short_name, kind, parent_id, level, sort_order, created_at) VALUES (?, ?, 'tinh', NULL, 1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments), ?)").run(name, short, Date.now()).lastInsertRowid;
+        const nid = adb.prepare("INSERT INTO departments (name, short_name, kind, parent_id, level, sort_order, created_at, org_type) VALUES (?, ?, 'tinh', NULL, 1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments), ?, ?)").run(name, short, Date.now(), body.org_type === 'dn' ? 'dn' : 'nn').lastInsertRowid;
         A('department_create', `Cấp 1: ${name}`); return ok(201, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
       }
       const l1 = body.parent_id ? adb.prepare('SELECT id FROM departments WHERE id = ? AND level = 1').get(+body.parent_id) : adb.prepare('SELECT id FROM departments WHERE level = 1 ORDER BY sort_order, id').get();
@@ -460,7 +462,11 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       const id = makeOrg(name, short, l1.id, body.org_type); A('department_create', `${body.org_type === 'dn' ? 'Doanh nghiệp' : 'Sở'}: ${name}`);
       return ok(201, adb.prepare('SELECT * FROM departments WHERE id = ?').get(id));
     }
-    if (!root) { body.parent_id = myDep; body.kind = 'phong'; } // phòng con của đơn vị mình
+    if (!root) {
+      const sub = auth.deptSubtree(myNode), want = body.parent_id === '' || body.parent_id == null ? null : +body.parent_id;
+      if (want != null && !sub.includes(want)) return ok(403, { error: 'Chỉ thêm / chuyển nút trong nhánh của bạn.' });   // trước đây lặng lẽ đổi về nút của mình; nay từ chối rõ ràng
+      if (want == null && !cur) body.parent_id = myDep;
+    } // quản trị viên: nút con của nút mình hoặc của nút cấp dưới của mình (Lần 265: mọi cấp)
     if (cur && (body.move === 'up' || body.move === 'down')) { // đổi chỗ với phòng liền trên / dưới trong cùng cấp cha
       const all = adb.prepare('SELECT id FROM departments WHERE parent_id IS ? ORDER BY sort_order, id').all(cur.parent_id ?? null).map(x => x.id), i = all.indexOf(id), j = body.move === 'up' ? i - 1 : i + 1;
       if (j >= 0 && j < all.length) { [all[i], all[j]] = [all[j], all[i]]; const set = adb.prepare('UPDATE departments SET sort_order = ? WHERE id = ?'); all.forEach((x, k) => set.run(k + 1, x)); }
@@ -470,29 +476,30 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     const short = String('short_name' in body ? body.short_name ?? '' : cur ? cur.short_name : '').replace(/\s+/g, ' ').trim().slice(0, 40); // tên viết tắt hiện ở thanh bên
     if (!name) return ok(400, { error: 'Tên phòng không được để trống' });
     // Loại: phòng / văn phòng ('phong') hoặc đơn vị trực thuộc ('donvi'). Cấp cha: trống = trực thuộc Sở; chỉ đơn vị trực thuộc Sở mới có phòng con (cây 2 cấp)
-    const kind = 'kind' in body ? (body.kind === 'donvi' ? 'donvi' : 'phong') : cur ? cur.kind : 'phong';
+    const kind = cur ? cur.kind : 'phong';   // Lần 265: `kind` không còn ý nghĩa (cấp tính theo cây); giữ cột cho dữ liệu cũ
     // Lần 136: phòng thuộc thẳng sở có cha THẬT là nút sở (cha trống từ giao diện / mã cũ = nút sở)
     // Cha trống = nút sở của người thao tác: admin — sở mình; root — sở chỉ định (body.org_id), hoặc sở của phòng đang sửa, hoặc sở đang xem (Lần 141)
     const SO = root ? ((+body.org_id && org.list().some(o => o.id === +body.org_id) ? +body.org_id : null) || (cur && cur.org_id) || org.mine(me)) : org.mine(me);
     const parent = 'parent_id' in body ? (body.parent_id === '' || body.parent_id == null ? SO : +body.parent_id) : cur ? cur.parent_id ?? SO : SO;
-    const children = cur ? adb.prepare('SELECT COUNT(*) AS c FROM departments WHERE parent_id = ?').get(id).c : 0;
-    if (parent !== SO) {
-      const pr = adb.prepare('SELECT * FROM departments WHERE id = ?').get(parent);
-      if (!pr || pr.id === id || pr.level !== 3 || pr.kind !== 'donvi') return ok(400, { error: 'Chỉ chọn được đơn vị trực thuộc Sở (Chi cục, Trung tâm...) làm cấp trên' });
-      if (kind === 'donvi') return ok(400, { error: 'Đơn vị trực thuộc phải trực thuộc Sở, không nằm trong đơn vị khác' });
-      if (children) return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc nên không chuyển vào đơn vị khác được` });
+    let pr = null;
+    if (parent !== SO) {   // cấp trên là MỘT NÚT BẤT KỲ trong cùng tổ chức (không còn luật "chỉ đơn vị trực thuộc"); không chuyển vào chính nhánh con của mình
+      pr = adb.prepare('SELECT * FROM departments WHERE id = ?').get(parent);
+      if (!pr || pr.id === id || pr.level < 3 || pr.org_id !== SO) return ok(400, { error: 'Cấp trên không hợp lệ: phải là một nút trong cùng tổ chức.' });
+      if (cur && auth.deptSubtree(cur.id).includes(pr.id)) return ok(400, { error: 'Không chuyển được một nút vào chính nhánh con của nó.' });
     }
-    if (children && kind !== 'donvi') return ok(400, { error: `"${cur.name}" đang có ${children} phòng trực thuộc, phải giữ loại "Đơn vị trực thuộc"` });
+    const level = parent === SO ? 3 : pr.level + 1;
+    if (level > auth.MAX_LEVEL) return ok(400, { error: `Cây tổ chức chỉ sâu tối đa ${auth.MAX_LEVEL} cấp.` });
+    if (cur) { const deepest = Math.max(...auth.deptSubtree(cur.id).map(x => (adb.prepare('SELECT level FROM departments WHERE id = ?').get(x) || { level: cur.level }).level)); if (level + (deepest - cur.level) > auth.MAX_LEVEL) return ok(400, { error: `Chuyển nút này (cùng các nút con) sẽ vượt quá ${auth.MAX_LEVEL} cấp.` }); }
     if (adb.prepare('SELECT 1 FROM departments WHERE name = ? AND parent_id IS ? AND id <> ?').get(name, parent, id || 0)) return ok(409, { error: `Cùng cấp này đã có "${name}"` });
     // Nguồn nhiệm vụ: 'sheet' | 'web'; phòng của đơn vị được để trống (= theo đơn vị). Trực thuộc Sở mà để trống → web
     let src = 'task_source' in body ? body.task_source : cur ? cur.task_source : null;
     src = src === 'sheet' || src === 'web' ? src : parent !== SO ? null : 'web';
     // Quy tắc người dùng chốt (09/11/2026): CHỈ Phòng Chuyển đổi số của Sở KH&CN lấy nhiệm vụ từ Google Sheet; MỌI phòng / đơn vị / sở khác nhập nhiệm vụ trên web
     if (src === 'sheet' && !(parent === SO && SO === org.defaultOrgId() && name === cfg.DEPARTMENT_SEED)) return ok(400, { error: `Chỉ "${cfg.DEPARTMENT_SEED}" của sở đầu tiên lấy nhiệm vụ từ Google Sheet; mọi phòng / đơn vị khác nhập nhiệm vụ trên web.` });
-    const level = parent === SO ? 3 : 4, dorg = parent === SO ? SO : (adb.prepare('SELECT org_id FROM departments WHERE id = ?').get(parent) || {}).org_id;
+    const dorg = parent === SO ? SO : pr.org_id;
     if (cur && cur.org_id != null && dorg != null && cur.org_id !== dorg) return ok(400, { error: 'Không chuyển được phòng / đơn vị sang sở khác.' });
     const nid = m === 'POST' ? adb.prepare('INSERT INTO departments (name, short_name, kind, parent_id, level, org_id, task_source, created_at, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM departments))').run(name, short, kind, parent, level, dorg, src, Date.now()).lastInsertRowid
-      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ?, level = ?, org_id = ?, task_source = ? WHERE id = ?').run(name, short, kind, parent, level, dorg, src, id), id);
+      : (adb.prepare('UPDATE departments SET name = ?, short_name = ?, kind = ?, parent_id = ?, level = ?, org_id = ?, task_source = ? WHERE id = ?').run(name, short, kind, parent, level, dorg, src, id), auth.relevel(id), id);   // cấp con cháu tính lại theo cấp mới
     A(m === 'POST' ? 'department_create' : 'department_update', (auth.deptLabel(nid) || name) + (short ? ` (${short})` : '') + ` • nhiệm vụ: ${auth.taskSource(nid) === 'sheet' ? 'Google Sheet' : 'nhập trên web'}${src ? '' : ' (theo đơn vị)'}`);
     return ok(m === 'POST' ? 201 : 200, adb.prepare('SELECT * FROM departments WHERE id = ?').get(nid));
   }

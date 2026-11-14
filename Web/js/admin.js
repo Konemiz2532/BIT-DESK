@@ -33,7 +33,7 @@ window.PageInit = api => {
   const fail = err => Utils.showError(err.message);
   // root (quản trị hệ thống): toàn bộ; quản trị viên phòng: chỉ phạm vi phòng mình (máy chủ đã lọc dữ liệu và tự chặn — ở đây chỉ ẩn nút / lựa chọn không dùng được)
   const isRoot = () => document.body.classList.contains('is-root');
-  const roleBadge = (r, u) => `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(r === 'admin' && u && !u.departmentId ? Terms.forOrg(u.orgId).admin : r === 'unit_lead' && u ? Terms.forOrg(u.orgId).lead : ROLE_NAMES[r] || r)}</span>`;
+  const roleBadge = (r, u) => `<span class="badge ${{ root: 's-bad', admin: 's-bad', unit_lead: 's-warn', dept_lead: 's-info', sub_lead: 's-info' }[r] || 's-ok'}">${e(r === 'admin' && u && !u.departmentId ? Terms.forOrg(u.orgId).admin : r === 'unit_lead' && u ? Terms.forOrg(u.orgId).lead : r === 'specialist' && u ? Terms.forOrg(u.orgId).staff : ROLE_NAMES[r] || r)}</span>`;
   const dutyChips = list => list.length ? list.map(d => `<span class="badge duty" title="${e(d.name)}">${e(d.code)}</span>`).join(' ') : '<span class="muted-s">—</span>';
   const exp = u => u.mustChange && u.tempExpired;   // mật khẩu tạm quá hạn: điện thoại thay nhãn Hoạt động bằng nhãn này (máy tính: nhãn + ghi chú như cũ)
   // Tên phòng ở cột Chức vụ / phòng. Điện thoại (thẻ hẹp): phòng con của đơn vị (VD các phòng thuộc Trung tâm) → không hiện; đơn vị (Trung tâm, Chi cục) → tên viết tắt; phòng của Sở → như cũ
@@ -153,7 +153,7 @@ window.PageInit = api => {
     const sortU = (a, b) => posRank(a) - posRank(b) || (ROLE_RANK[a.role] ?? 5) - (ROLE_RANK[b.role] ?? 5) || a.fullName.localeCompare(b.fullName, 'vi');
     const mk = g => ({ ...g, users: list.filter(u => groupOf(u) === g.key).sort(sortU) });
     const blocks = orgNodes.map(n => {
-      const subs = [mk({ key: 'so' + n.id, name: withOrg ? 'Lãnh đạo ' + Terms.forOrg(n.id).topLc : n.name, icon: 'fa-landmark', inOrg: true }),
+      const subs = [mk({ key: 'so' + n.id, name: withOrg ? Terms.forOrg(n.id).leadGroup : n.name, icon: 'fa-landmark', inOrg: true }),
         ...depAll.filter(d => d.org_id === n.id).map(d => mk({ key: d.id, name: d.label, icon: d.kind === 'donvi' ? 'fa-sitemap' : 'fa-building', sub: d.depth > 0, inOrg: true })),
         mk({ key: 'none' + n.id, name: 'Chưa thuộc phòng', icon: 'fa-circle-question', inOrg: true })].filter(g => g.users.length);
       return { org: n, subs, total: subs.reduce((t, g) => t + g.users.length, 0) };
@@ -604,9 +604,9 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   // Lần 137: cây 4 cấp (tỉnh → sở → phòng / đơn vị thuộc sở → phòng của đơn vị). Mỗi người chỉ thấy phần cây được nhìn (/api/org/tree): đường từ gốc tới nút của mình,
   // quản trị viên / lãnh đạo thấy thêm cây con; nút ngoài phạm vi KHÔNG có trong dữ liệu máy chủ trả về. Nút gấp / mở: bấm mũi tên (nhớ trong phiên)
   S.orgFold = S.orgFold || new Set();
-  const LV_BADGE = n => n.level === 1 ? '<span class="badge s-bad">Cấp 1</span>' : n.level === 2 ? '<span class="badge s-info">Cấp 2 · Sở</span>'
-    : n.level === 3 ? (n.kind === 'donvi' ? '<span class="badge s-warn">Cấp 3 · Đơn vị trực thuộc</span>' : '<span class="badge s-info">Cấp 3 · Phòng</span>') : '<span class="badge s-info">Cấp 4 · Phòng của đơn vị</span>';
-  const LV_ICON = n => n.level === 1 ? 'fa-flag' : n.level === 2 ? 'fa-landmark' : n.kind === 'donvi' ? 'fa-sitemap' : 'fa-building';
+  // Cấp chỉ là SỐ độ sâu, tên nút không gắn với cấp (Lần 265): nhãn "Cấp N", biểu tượng theo vị trí (có nút con = nhánh)
+  const LV_BADGE = n => `<span class="badge ${n.level === 1 ? 's-bad' : n.level === 2 ? 's-info' : n.level === 3 ? 's-ok' : 's-warn'}">Cấp ${n.level}</span>`;
+  const LV_ICON = n => n.level === 1 ? 'fa-flag' : n.level === 2 ? 'fa-landmark' : (S.orgTree || []).some(c => c.parent_id === n.id) ? 'fa-sitemap' : 'fa-building';
   function renderDepartments() {
     const nodes = S.orgTree || [], by = new Map(nodes.map(n => [n.id, n])), kids = new Map(), dep = new Map((S.orgDepts || S.departments).map(d => [d.id, d]));
     nodes.forEach(n => { const k = by.has(n.parent_id) ? n.parent_id : 0; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(n); });
@@ -650,7 +650,8 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   /** Thêm cơ quan cấp 1 (UBND tỉnh, HĐND tỉnh, Tỉnh ủy, Khối doanh nghiệp, Tập đoàn…) — root */
   const l1AddForm = () => openDialog(`<form><h3>Thêm cơ quan cấp 1</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" maxlength="150" required placeholder="VD: Hội đồng nhân dân tỉnh Ninh Bình"></label>
-      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: HĐND TỈNH"></label></div>
+      <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: HĐND TỈNH"></label>
+      <label class="wide">Loại tổ chức<select name="org_type"><option value="nn"${'' === 'dn' ? '' : ' selected'}>Cơ quan nhà nước (UBND, Sở, ban, ngành…)</option><option value="dn"${'' === 'dn' ? ' selected' : ''}>Doanh nghiệp (Khối doanh nghiệp, Tập đoàn, Công ty…)</option></select></label></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Cơ quan cấp 1 là gốc của một nhánh cây (UBND tỉnh, HĐND tỉnh, Tỉnh ủy, Khối doanh nghiệp, Tập đoàn…). Sau khi thêm, bấm <i class="fa-solid fa-folder-plus"></i> ở dòng đó để thêm các sở / cơ quan cấp 2 bên dưới.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm</button></div></form>`, async v => {
     await api.req('POST', '/api/admin/departments', { ...v, kind: 'tinh' }); dlg.close(); await loadUsers(); Utils.toast('Đã thêm cơ quan cấp 1');
@@ -664,6 +665,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   const nodeForm = n => openDialog(`<form><h3>Sửa ${n.level === 1 ? 'nút cấp 1' : 'sở'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(n.name)}" maxlength="150" required></label>
       <label class="wide">Tên viết tắt<input name="short_name" value="${e(n.short_name || '')}" maxlength="40"></label>
+      ${n.level <= 2 ? `<label class="wide">Loại tổ chức<select name="org_type"><option value="nn"${n.org_type === 'dn' ? '' : ' selected'}>Cơ quan nhà nước (UBND, Sở, ban, ngành…)</option><option value="dn"${n.org_type === 'dn' ? ' selected' : ''}>Doanh nghiệp (Khối doanh nghiệp, Tập đoàn, Công ty…)</option></select></label>` : ''}
       ${n.level === 2 ? `<label class="wide">Mã tài sản của sở (dùng trong mã Quản lý tài sản)<input name="asset_code" value="${e(n.asset_code || '')}" maxlength="12" placeholder="VD: skhcn" autocapitalize="off" autocomplete="off" spellcheck="false"></label>` : ''}</div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Tên này hiện ở thanh bên của mọi người thuộc ${n.level === 1 ? 'tỉnh' : 'sở'}.${n.level === 2 ? ' Mã tài sản: chữ thường không dấu và số, 2–12 ký tự, mỗi sở một mã riêng; mã đã cấp cho tài sản không đổi theo.' : ''}</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Lưu</button></div></form>`, async v => {
@@ -673,12 +675,12 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   const depForm = (x, parentId, orgId) => {
     // Lần 141: phòng / đơn vị thuộc một sở CỤ THỂ (root: bấm + ở dòng sở đó; sửa: sở của phòng; nút trên cùng: sở đang xem). Chọn đơn vị cha trong CÙNG sở
     const oid = x ? x.org_id : (orgId || (window.__user || {}).activeOrg || ((S.orgTree || []).find(n => n.level === 2) || {}).id), oname = ((S.orgTree || []).find(n => n.id === oid) || {}).name || orgName();
-    const par = x ? x.parent_id || null : parentId || null, units = (S.orgDepts || S.departments).filter(d => d.org_id === oid && d.kind === 'donvi' && !d.depth && (!x || d.id !== x.id));
+    const par = x ? x.parent_id || null : parentId || null, tr = S.orgTree || [], kidsOf = id => tr.filter(c => c.parent_id === id), under = id => [id, ...kidsOf(id).flatMap(c => under(c.id))], inOrg = n => { for (let c = n, i = 0; c && i < 12; c = tr.find(t => t.id === c.parent_id), i++) if (c.id === oid) return true; return false; },
+      units = tr.filter(n => n.level >= 3 && inOrg(n) && n.canAdd.length && (!x || !under(x.id).includes(n.id)));   // cấp trên: nút bất kỳ trong tổ chức còn thêm con được, trừ chính nó và nhánh con của nó
     openDialog(`<form><h3>${x ? 'Sửa ' + e(x.name) : 'Thêm phòng / đơn vị'}</h3><div class="form-grid">
       <label class="wide">Tên *<input name="name" value="${e(x ? x.name : '')}" maxlength="150" required placeholder="VD: Phòng Chuyển đổi số, Trung tâm…, Phòng Hành chính - Tổng hợp"></label>
       <input type="hidden" name="org_id" value="${oid || ''}">
-      <label>Trực thuộc<select name="parent_id">${isRoot() ? `<option value="">${e(oname)}</option>` : ''}${units.map(d => `<option value="${d.id}"${d.id === par ? ' selected' : ''}>${e(d.name)}</option>`).join('')}</select></label>
-      <label>Loại<select name="kind">${Object.entries(KIND_NAMES).map(([k, n]) => `<option value="${k}"${(x ? x.kind : 'phong') === k ? ' selected' : ''}>${n}${k === 'donvi' ? ' (Chi cục, Trung tâm…)' : ' / Văn phòng'}</option>`).join('')}</select></label>
+      <label>Trực thuộc<select name="parent_id">${isRoot() ? `<option value="">${e(oname)}</option>` : ''}${units.map(d => `<option value="${d.id}"${d.id === par ? ' selected' : ''}>${'\u00a0\u00a0\u00a0'.repeat(Math.max(0, d.level - 3))}${e(d.name)} (Cấp ${d.level})</option>`).join('')}</select></label>
       <label class="wide">Nguồn nhiệm vụ<select name="task_source">
         <option value="" data-child>Theo đơn vị cấp trên</option>
         <option value="web"${x && x.task_source === 'web' ? ' selected' : ''}>Nhập trên web — người trong phòng tự thêm nhiệm vụ</option>
@@ -686,17 +688,15 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
         <small class="muted-s">Đổi nguồn không xóa nhiệm vụ đã có. Phòng dùng Google Sheet: mỗi người một trang tính mang họ tên mình.</small></label>
       <label class="wide">Tên viết tắt (hiện ở thanh bên)<input name="short_name" value="${e(x ? x.short_name : '')}" maxlength="40" placeholder="VD: CHUYỂN ĐỔI SỐ NB">
         <small class="muted-s">Người thuộc nơi này thấy tên này ở góc trên bên trái, trên dòng "${e(oname)}". Để trống thì hiện tên đầy đủ.</small></label></div>
-      <p class="hint"><i class="fa-solid fa-circle-info"></i> Chỉ đơn vị trực thuộc Sở (Chi cục, Trung tâm…) mới có phòng con. Phòng nằm trong một đơn vị luôn là loại "Phòng".</p>
+      <p class="hint"><i class="fa-solid fa-circle-info"></i> Nút nào cũng thêm được nút con, miễn chưa tới cấp sâu nhất. Cấp là số tự tính theo vị trí trong cây.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${x ? 'Lưu' : 'Thêm'}</button></div></form>`, async (v, f) => {
-      v.kind = f.elements.kind.value; // ô Loại bị khóa thì FormData bỏ qua → lấy thẳng giá trị đang hiện
       await api.req(x ? 'PATCH' : 'POST', '/api/admin/departments' + (x ? '/' + x.id : ''), v);
       dlg.close(); await loadUsers(); Account.refresh(); // tên viết tắt phòng của mình đổi → thanh bên đổi theo
     });
     // Chọn cấp trên là một đơn vị → loại cố định "Phòng"
-    const f = dlg.querySelector('form'), ps = f.elements.parent_id, ks = f.elements.kind;
+    const f = dlg.querySelector('form'), ps = f.elements.parent_id;
     const ts = f.elements.task_source, child = ts.querySelector('[data-child]');
     const sync = () => {
-      if (ps.value) ks.value = 'phong'; ks.disabled = !!ps.value || !!(x && x.children);
       child.hidden = child.disabled = !ps.value; // "theo đơn vị" chỉ dành cho phòng của đơn vị trực thuộc
       if (!ps.value && !ts.value) ts.value = 'web';
     };

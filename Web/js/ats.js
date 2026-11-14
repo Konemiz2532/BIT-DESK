@@ -539,7 +539,7 @@
     const walk = (x, depth) => {
       const k = String(x.id), n = count(x); if (!n) return;
       if (!head(k, depth, 'l' + Math.min(x.level, 4), x.level <= 2 ? 'fa-sitemap' : 'fa-people-group', x.name, n)) return;
-      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', 'Lãnh đạo ' + Terms.me().topLc); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
+      if (x.level === 2) leaf('so' + k, depth + 1, 'fa-landmark', Terms.me().leadGroup); else (by.get(k) || []).forEach(u => out.push(urow(u, depth + 1)));
       (kids.get(k) || []).forEach(c => walk(c, depth + 1));
       if (x.level === 2) leaf('none' + k, depth + 1, 'fa-circle-question', 'Chưa thuộc phòng');
     };

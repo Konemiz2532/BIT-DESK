@@ -108,6 +108,7 @@ tbody tr:hover td.stk-l1, tbody tr:hover td.stk-l2, tbody tr:hover td.stk-r { ba
 
 #taskTable { min-width: 1750px; } #taskTable .col-task { min-width: 320px; width: 320px; }
 #taskTable.no-field th:nth-child(5), #taskTable.no-field td:nth-child(5) { display: none; }   /* Lần 254: nhiệm vụ web không có Danh mục */
+#soonTable tbody td.col-task, #lateTable tbody td.col-task { cursor: pointer; } #soonTable tbody td.col-task:hover, #lateTable tbody td.col-task:hover { color: var(--t-2563eb); }   /* Lần 261: bấm tên nhiệm vụ ở trang Tới hạn = xem chi tiết */
 #taskTable tbody td.col-task { cursor: pointer; } #taskTable tbody td.col-task:hover { color: var(--t-2563eb); }   /* bấm tên nhiệm vụ = xem chi tiết (Lần 69) */
 #taskTable td { vertical-align: top; } #taskTable td:nth-child(n+6) { min-width: 90px; }
 #taskTable tr.web-owned td { background: var(--b-fffbea); }

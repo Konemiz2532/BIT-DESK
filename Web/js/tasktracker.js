@@ -577,11 +577,16 @@ class TaskTracker {
   renderDue() {
     const fill = (id, list, suffix, empty) => {
       document.querySelector(id + ' tbody').innerHTML = list.length ? list.map((t, i) => `
-        <tr><td>${i + 1}</td><td>${Utils.esc(t.task)}${this.ownerTag(t)}</td><td>${Utils.esc(t.basis)}</td>
+        <tr data-id="${t.id}"><td>${i + 1}</td><td class="col-task" title="Bấm để xem chi tiết nhiệm vụ">${Utils.esc(t.task)}${this.ownerTag(t)}</td><td>${Utils.esc(t.basis)}</td>
         <td>${Utils.esc(t.priority)}</td><td>${Utils.esc(t.field)}</td>
         <td>${Math.abs(t.daysLeft)} ngày</td><td>${Utils.formatDate(t.deadline)}</td></tr>`).join('')
         : `<tr><td colspan="7" class="empty">${empty}</td></tr>`;
     };
+    // Bấm tên nhiệm vụ = mở hộp chi tiết (như trang Nhiệm vụ; trừ khi đang bôi đen chữ để sao chép)
+    for (const id of ['#soonTable', '#lateTable']) {
+      const tb = document.querySelector(id + ' tbody'); if (tb.dataset.bound) continue; tb.dataset.bound = '1';
+      tb.addEventListener('click', ev => { const td = ev.target.closest('td.col-task'); if (!td || String(getSelection()).trim()) return; const t = this.tasks.find(x => x.id === +td.closest('tr').dataset.id); if (t) this.openDetail(t); });
+    }
     fill('#soonTable', this.tasks.filter(t => this.isSoon(t)).sort((a, b) => a.daysLeft - b.daysLeft), '', 'Không có nhiệm vụ sắp đến hạn');
     fill('#lateTable', this.tasks.filter(t => t.status === 'Trễ').sort((a, b) => a.daysLeft - b.daysLeft), '', 'Không có nhiệm vụ quá hạn');
   }
