@@ -1,8 +1,7 @@
 // js/account.js — ô tài khoản trên thanh trên cùng (avatar + tên, menu theo quyền) và hộp nhập admin_key (KeyGate) dùng chung mọi trang
 // Thứ tự = thứ tự trong ô chọn quyền. root = quản trị hệ thống (một, toàn quyền); admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, chỉ trong phòng mình — Lần 80);
 // unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng thuộc Sở / Chi cục / Trung tâm; sub_lead = lãnh đạo phòng của đơn vị trực thuộc
-const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', prov_lead: 'Lãnh đạo cấp 1', get unit_lead() { return Terms.me().lead; }, dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', get specialist() { return Terms.me().staff; } };
-const LEAD_ROLES = ['unit_lead', 'dept_lead', 'sub_lead'];
+const ROLE_NAMES = { root: 'Quản trị hệ thống', admin: 'Quản trị viên', lead: 'Lãnh đạo', get staff() { return Terms.me().staff; }, prov_lead: 'Lãnh đạo cấp 1', get unit_lead() { return Terms.me().lead; }, dept_lead: 'Lãnh đạo phòng / đơn vị', sub_lead: 'Lãnh đạo phòng sự nghiệp', get specialist() { return Terms.me().staff; } };
 /** Có trang Quản trị + đăng nhập 2 lớp: root hoặc quản trị viên phòng */
 const isAdminRole = r => r === 'root' || r === 'admin';
 const Fmt = {
@@ -72,7 +71,7 @@ const Account = {
    *  Nhóm đang chứa trang mở thì luôn mở; còn lại nhớ trạng thái lần trước. Người khác giữ thanh bên như cũ */
   navGroups(u) {
     const nav = document.querySelector('.app-sidebar nav'); if (!nav) return;
-    const want = isAdminRole(u.role) || LEAD_ROLES.includes(u.role);
+    const want = isAdminRole(u.role) || Role.isLead(u);
     for (const g of NAV_GROUPS) {
       let box = nav.querySelector(`.nav-group[data-group="${g.key}"]`);
       if (!want) { if (box) { box.replaceWith(...box.querySelector('.nav-sub').children); } continue; }
@@ -128,7 +127,7 @@ const Account = {
         return a;
       };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
-      info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (ROLE_NAMES[u.role] || u.role)));
+      info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + (Role.label(u))));
       if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
@@ -139,7 +138,7 @@ const Account = {
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');
       // Lần 140: root chọn SỞ ĐANG XEM (nhiều sở) — dữ liệu mọi trang theo sở này; "Tất cả các sở" xem gộp. Đổi xong tải lại trang
-      if (u.role === 'root' || u.role === 'prov_lead') api.req('GET', '/api/org/list').then(r => {   // Lần 159: lãnh đạo cấp 1 chọn sở trong nhánh của mình (không có "tất cả")
+      if (u.role === 'root' || Role.isProv(u)) api.req('GET', '/api/org/list').then(r => {   // Lần 159: lãnh đạo cấp 1 chọn sở trong nhánh của mình (không có "tất cả")
         if (!r.orgs || r.orgs.length < 2) return;
         const wrap = el('label', 'acc-org'); wrap.append(el('span', '', 'Đang xem sở'));
         const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Sở đang xem');
@@ -155,7 +154,7 @@ const Account = {
         nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);
       }
       SessionGuard.start(api, u.session);
-      if (typeof MiniChat !== 'undefined' && u.role !== 'prov_lead') MiniChat.start(u);   // lãnh đạo cấp 1 không dùng Tin nhắn
+      if (typeof MiniChat !== 'undefined' && !Role.isProv(u)) MiniChat.start(u);   // lãnh đạo cấp 1 không dùng Tin nhắn
       window.dispatchEvent(new CustomEvent('account-ready', { detail: u }));
     });
   },
@@ -168,7 +167,7 @@ const Account = {
     if (!host || CONFIG.DEMO || this.addTaskAsked) return;
     this.addTaskAsked = true;
     const fab = can => { if (typeof Mobile !== 'undefined') Mobile.fab(can); };
-    if (u.role === 'prov_lead') return fab(false);   // Lần 159: lãnh đạo cấp 1 chỉ xem
+    if (Role.isProv(u)) return fab(false);   // Lần 159: lãnh đạo cấp 1 chỉ xem
     if (document.getElementById('taskAdd')) return fab(null);   // trang Nhiệm vụ: có nút Thêm riêng, quyền thêm xét lúc bấm nút cộng (nút Thêm đang hiện hay ẩn)
     (this.taskMeta || this.api.req('GET', '/api/tasks/meta')).then(m => {
       const can = !!(m && m.canCreate);
@@ -180,7 +179,7 @@ const Account = {
   /** Lần 159: lãnh đạo cấp 1 CHỈ XEM nhiệm vụ / họp / đấu thầu → ẩn các mục menu khác (máy chủ chặn thật: PROV_READONLY) và đưa về Tổng quan nếu mở trang khác */
   PROV_PAGES: ['index.html', 'tasks.html', 'soon.html', 'meetings.html', 'packages.html', 'profile.html', 'settings.html', 'change-password.html', 'login.html'],
   applyProv(u) {
-    const prov = !!u && u.role === 'prov_lead'; document.body.classList.toggle('is-prov', prov);
+    const prov = !!u && Role.isProv(u); document.body.classList.toggle('is-prov', prov);
     if (!prov) return;
     document.querySelectorAll('.app-sidebar a[href]').forEach(a => { const h = a.getAttribute('href'); if (/^[\w-]+\.html$/.test(h) && !this.PROV_PAGES.includes(h)) { a.dataset.off = '1'; a.style.display = 'none'; } });
     document.querySelectorAll('.sidebar-cta').forEach(b => { b.style.display = 'none'; });
@@ -208,7 +207,7 @@ const Account = {
     const show = !!u.qltsOn && !!u.qlts; n.style.display = show ? '' : 'none'; if (show) delete n.dataset.off; else n.dataset.off = '1';
   },
   set(u) {
-    this.user = window.__user = u; document.body.dataset.role = u.role; window.dispatchEvent(new Event('userchange')); Terms.start(); this.brand(u); this.qlts(u); this.navGroups(u); if (window.Switcher && !document.querySelector('.fx-side')) Switcher.mount('qlcv', u);   // QLTS cũng nạp account.js → nó tự gọi mount('qlts')   // Lần 228: nút chuyển chức năng
+    this.user = window.__user = u; document.body.dataset.role = Role.legacy(u); window.dispatchEvent(new Event('userchange')); Terms.start(); this.brand(u); this.qlts(u); this.navGroups(u); if (window.Switcher && !document.querySelector('.fx-side')) Switcher.mount('qlcv', u);   // QLTS cũng nạp account.js → nó tự gọi mount('qlts')   // Lần 228: nút chuyển chức năng
     document.body.classList.toggle('is-admin', isAdminRole(u.role)); document.body.classList.toggle('is-root', u.role === 'root'); document.body.classList.toggle('is-so-admin', u.role === 'admin' && !u.departmentId); // layout.css
     // Ẩn/hiện chức năng theo lĩnh vực: phần tử có data-duty="cts" chỉ hiện khi <body> có lớp duty-cts (admin thấy tất cả, xem layout.css).
     // Lĩnh vực chỉ được xem (lãnh đạo, quyền xem tạm thời): thêm lớp ro-<mã> để ẩn nút thêm / sửa / xóa
@@ -220,7 +219,7 @@ const Account = {
     // Quản trị viên đăng nhập bằng mã OTP: quyền hạn chế (server chặn thật — tier.js), lớp tier-otp ẩn các nút bị cấm (layout.css), Đấu thầu ẩn hẳn
     const otp = Account.limited(u);
     document.body.classList.toggle('tier-otp', otp);
-    const pkg = !otp && (isAdminRole(u.role) || LEAD_ROLES.includes(u.role) || u.role === 'prov_lead' || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
+    const pkg = !otp && (isAdminRole(u.role) || Role.isLead(u) || Role.isProv(u) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
     document.body.classList.toggle('duty-pkg', pkg);
     this.applyFeatures(u); this.applyProv(u);
     this.addTaskButton(u);
@@ -368,7 +367,7 @@ const Inbox = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Lỗi máy chủ (${r.status})`);
     return r.json();
   },
-  async check() { if ((window.__user || {}).role === 'prov_lead') return; try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
+  async check() { if (Role.isProv(window.__user)) return; try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
   show(d) {
     if (this.last && d.notice > this.last.notice) Account.refresh();
     this.last = d;

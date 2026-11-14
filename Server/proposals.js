@@ -92,7 +92,7 @@ const dutyRow = id => id ? adb.prepare('SELECT id, code, name, department_id, or
  *  quản trị viên phòng (admin) cũng được nếu thuộc nút cấp 3 (phòng thuộc sở) — người dùng chốt 11/11/2026 */
 const handlersOf = dutyId => dutyId ? adb.prepare(`SELECT u.id, u.full_name, u.username, u.department_id FROM users u JOIN user_duties ud ON ud.user_id = u.id
   LEFT JOIN departments dp ON dp.id = u.department_id
-  WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3)) ORDER BY u.full_name`).all(dutyId, ...auth.DEPT_LEADS) : [];
+  WHERE ud.duty_id = ? AND u.active = 1 AND (${auth.sqlDeptLead('u.')} OR (u.role = 'admin' AND dp.level = 3)) ORDER BY u.full_name`).all(dutyId) : [];
 /** Người ký duyệt: cấp trên gần nhất của người trình theo tổ chức cấp 1-2-3-4 (auth.nearestLeaders): lãnh đạo phòng → đơn vị cha → … → lãnh đạo đứng đầu tổ chức (giám đốc / lãnh đạo Sở) */
 const approversOf = p => auth.nearestLeaders(p.created_by, p.creator_dept_id, p.org_id);
 const isApprover = (u, p) => !!u && p.status === 'approval' && approversOf(p).some(a => a.id === u.id);

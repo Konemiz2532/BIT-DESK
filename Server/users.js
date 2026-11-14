@@ -45,8 +45,8 @@ function qrText(text) {
       'Đăng nhập gần nhất': fmt(u.last_login_at) })));
   } else if (cmd === 'add') {
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(name || '')) die('Tên đăng nhập 3–40 ký tự, chỉ gồm chữ không dấu, số, dấu . _ -');
-    const role = flag('role', 'specialist'), email = flag('email').trim().toLowerCase() || null;
-    if (!ROLES.includes(role) || auth.isAdmin({ role })) die('Quyền phải là: specialist | dept_lead | unit_lead | sub_lead (quản trị viên phòng: tạo xong gán phòng rồi đổi quyền)');
+    const role = auth.normRole(flag('role', 'staff')), email = flag('email').trim().toLowerCase() || null;
+    if (!ROLES.includes(role) || auth.isAdmin({ role })) die('Quyền phải là: staff | lead (quản trị viên phòng: tạo xong gán phòng rồi đổi quyền)');
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) die('Email không hợp lệ');
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(name, email || name)) die('Tên đăng nhập hoặc email đã tồn tại');
     const pw = auth.genPassword(), t = now();

@@ -15,7 +15,7 @@ class MeetingPage {
     this.view = ['day', 'week', 'month', 'list'].includes(v) ? v : 'week'; this.date = new Date(); this.date.setHours(0, 0, 0, 0); this.range = 'next';
     this.mini = new Date(this.date.getFullYear(), this.date.getMonth(), 1); // tháng đang xem ở lịch nhỏ
   }
-  static CHAIR_ROLES = ['unit_lead', 'dept_lead', 'sub_lead']; // được chủ trì họp (khớp Server/meetings.js)
+  static isChair = u => Role.isLead(u); // được chủ trì họp = lãnh đạo (khớp Server/meetings.js)
   static iso(d) { return Utils.iso(d); }
   static monday(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
   static add(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
@@ -237,7 +237,7 @@ class MeetingPage {
     const sel = new Set(x ? x.people_ids : []), groups = [...new Set(users.map(u => u.dept))];
     const loc = x ? (x.location_kind === 'room' ? String(x.room_id) : x.location_kind) : String((M.rooms[0] || {}).id || 'online');
     // Lần 89: ô Chủ trì chỉ liệt kê lãnh đạo Sở / lãnh đạo phòng, đơn vị (sửa cuộc họp cũ: giữ người chủ trì hiện tại)
-    const chairs = users.filter(u => MeetingPage.CHAIR_ROLES.includes(u.role) || (x && x.chair_id === u.id));
+    const chairs = users.filter(u => MeetingPage.isChair(u) || (x && x.chair_id === u.id));
     const chairOpts = '<option value="">— Chọn người chủ trì —</option>' + [...new Set(chairs.map(u => u.dept))].map(g => `<optgroup label="${e(g)}">${chairs.filter(u => u.dept === g)
       .map(u => `<option value="${u.id}"${x && x.chair_id === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</optgroup>`).join('');
     d.className = 'task-form meet-form';

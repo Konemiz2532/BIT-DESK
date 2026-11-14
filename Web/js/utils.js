@@ -190,6 +190,22 @@ const Utils = {
   }
 };
 
+/** Quyền theo vị trí trong cây (Lần 266, bước 2): root | admin | lead | staff. Mã cũ (unit_lead / dept_lead / sub_lead / prov_lead / specialist) vẫn hiểu được trong giai đoạn chuyển.
+ *  Lãnh đạo đứng đầu tổ chức = lãnh đạo không thuộc phòng, không có nhánh; lãnh đạo cấp 1 = có nhánh (branchId), không thuộc phòng; lãnh đạo phòng = thuộc một phòng. KHÔNG so mã quyền trực tiếp — dùng Role.* */
+const Role = {
+  dep: u => (u && (u.departmentId ?? u.department_id)) ?? null, bra: u => (u && (u.branchId ?? u.branch_id)) ?? null,
+  isProv(u) { return !!u && (u.role === 'prov_lead' || (u.role === 'lead' && this.dep(u) == null && this.bra(u) != null)); },
+  isUnit(u) { return !!u && (u.role === 'unit_lead' || (u.role === 'lead' && this.dep(u) == null && this.bra(u) == null)); },
+  isDeptLead(u) { return !!u && (u.role === 'dept_lead' || u.role === 'sub_lead' || (u.role === 'lead' && this.dep(u) != null)); },
+  isLead(u) { return this.isUnit(u) || this.isDeptLead(u); },
+  isStaff(u) { return !!u && (u.role === 'specialist' || u.role === 'staff'); },
+  /** mã quyền chuẩn (root | admin | lead | staff) của một mã bất kỳ */
+  norm(r) { return { unit_lead: 'lead', dept_lead: 'lead', sub_lead: 'lead', prov_lead: 'lead', specialist: 'staff' }[r] || r; },
+  /** mã cũ tương đương: dùng cho CSS [data-role], bảng nhãn ROLE_NAMES, màu huy hiệu */
+  legacy(u) { if (!u) return ''; if (u.role === 'lead') return this.isProv(u) ? 'prov_lead' : this.isUnit(u) ? 'unit_lead' : 'dept_lead'; return u.role === 'staff' ? 'specialist' : u.role; },
+  label(u) { return typeof ROLE_NAMES !== 'undefined' ? ROLE_NAMES[this.legacy(u)] || u.role : u.role; }
+};
+
 /** Thuật ngữ theo LOẠI TỔ CHỨC (Lần 256): phần mềm phục vụ cả cơ quan nhà nước ('nn': Sở…) lẫn doanh nghiệp ('dn': Công ty…). Chỉ đổi cách gọi, không đổi quyền.
  *  Terms.me() = theo tổ chức của người đang đăng nhập; Terms.of(loại); Terms.forOrg(id sở) tra theo cây tổ chức đã tải (window.__orgTypes). */
 const Terms = {

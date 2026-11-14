@@ -10,7 +10,7 @@ const getUser = id => adb.prepare('SELECT * FROM users WHERE id = ?').get(id);
 const activeAdmins = () => adb.prepare("SELECT COUNT(*) AS c FROM users WHERE role IN ('root', 'admin') AND active = 1").get().c;
 const ROOT_ONLY = { error: 'Chỉ quản trị hệ thống (root) dùng được chức năng này.' };
 /** Quyền quản trị viên phòng được cấp cho người trong phòng (không cấp root / admin / lãnh đạo Sở) */
-const SCOPED_ROLES = ['specialist', 'dept_lead', 'sub_lead', 'admin'];   // 'admin' = bổ nhiệm quản trị viên cho phòng / đơn vị CẤP DƯỚI (roleRule kiểm thêm)
+const SCOPED_ROLES = ['staff', 'lead', 'admin'];   // 'admin' = bổ nhiệm quản trị viên cho phòng / đơn vị CẤP DƯỚI (roleRule kiểm thêm)
 // Thêm token bằng cách ký (token đang cắm): mã thử thách theo phiên, vài phút, dùng một lần
 const TOKEN_CH_MS = 5 * 60e3, tokenCh = new Map();
 const row = u => ({ ...auth.publicUser(u), active: !!u.active, keyBy: u.admin_key_by || '', avatar: u.avatar || '', transferTo: u.transfer_to_org ? ((adb.prepare('SELECT name FROM departments WHERE id = ?').get(u.transfer_to_org) || {}).name || '') : '', transferredAt: u.transferred_at || 0, finMoved: !!u.fin_moved_to,
@@ -35,10 +35,10 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   // Phạm vi: root = toàn Sở; quản trị viên phòng = phòng / đơn vị mình + phòng con (myDep = phòng của chính họ)
   const root = auth.isRoot(me), myDep = me.departmentId || null, inSc = dep => auth.inScope(me, dep);
   /** Thấy tài khoản này ở trang Quản trị: root thấy hết; quản trị viên phòng thấy người trong phạm vi (kể cả quản trị viên phòng con) và chính mình */
-  const sees = u => root ? (u.role === 'root' || u.role === 'prov_lead' || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 159: lãnh đạo cấp 1 do root cấp, chỉ root thấy / quản   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
+  const sees = u => root ? (u.role === 'root' || auth.isProvLead(u) || u.id === me.id || org.ok(me, u)) : (u.id === me.id || (u.role !== 'root' && !auth.isProvLead(u) && !u.fin_only && org.ok(me, u) && inSc(u.department_id)));   // Lần 159: lãnh đạo cấp 1 do root cấp, chỉ root thấy / quản   // Lần 150: tài khoản "Chỉ dùng QLCT" do root cấp, chỉ root thấy / quản   // Lần 140: root chỉ thấy sở đang xem (hoặc tất cả)
   /** Được sửa / khóa / xóa / cấp key cho tài khoản này: root — mọi người; quản trị viên phòng — người trong phạm vi, trừ root và quản trị viên */
   // Lần 145: quản trị viên cấp trên quản cả quản trị viên của nút CẤP DƯỚI (bổ nhiệm / hạ quyền); không quản người ngang cấp hoặc chính mình
-  const manages = u => root ? (u.role === 'root' || u.role === 'prov_lead' || org.ok(me, u)) : u.role !== 'root' && u.role !== 'prov_lead' && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
+  const manages = u => root ? (u.role === 'root' || auth.isProvLead(u) || org.ok(me, u)) : u.role !== 'root' && !auth.isProvLead(u) && !u.fin_only && org.ok(me, u) && inSc(u.department_id)
     && (!auth.ADMINS.includes(u.role) || (u.role === 'admin' && u.department_id != null && u.department_id !== myDep));
   const NOT_MINE = { error: 'Tài khoản này không thuộc phạm vi quản trị của bạn.' };
   /** Kiểm tra quyền sẽ đặt cho tài khoản (role, phòng dep, id tài khoản đang sửa). Trả lỗi hoặc '' */
@@ -48,7 +48,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   const roleRule = (role, dep, id = 0, so0 = null) => {
     if (!auth.ROLES.includes(role)) return 'Quyền không hợp lệ';
     if (role === 'root') return 'Không tạo thêm được quản trị hệ thống (root): hệ thống chỉ có một root.';
-    if (!root && !SCOPED_ROLES.includes(role) && !(role === 'unit_lead' && auth.isSoAdmin(me))) return 'Bạn chỉ cấp được quyền Chuyên viên / Lãnh đạo phòng cho người trong phòng mình.';
+    if (!root && !(SCOPED_ROLES.includes(role) && (role !== 'lead' || dep != null || auth.isSoAdmin(me)))) return 'Bạn chỉ cấp được quyền Nhân viên / Lãnh đạo cho người trong nhánh của mình.';   // lãnh đạo không thuộc phòng (đứng đầu tổ chức): chỉ quản trị viên cấp tổ chức cấp
     if (role === 'admin') {
       if (dep == null) { // quản trị viên CẤP SỞ: chỉ root bổ nhiệm, mỗi sở một người
         if (!root) return 'Chỉ quản trị hệ thống (root) bổ nhiệm quản trị viên cấp sở.';
@@ -63,7 +63,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     return '';
   };
   /** Không thuộc phòng (cấp Sở) chỉ dành cho Lãnh đạo Sở (root luôn ở cấp Sở). Trả lỗi hoặc '' */
-  const soRule = (role, dep) => dep == null && !root && !['unit_lead', 'root', 'admin'].includes(role)   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào)
+  const soRule = (role, dep) => dep == null && !root && role !== 'admin' && !(role === 'lead' && auth.isSoAdmin(me))   // lãnh đạo không thuộc phòng: chỉ quản trị viên cấp tổ chức đặt được (kể cả khi chuyển phòng → trống, tránh nâng quyền ngầm)   // Lần 159: root đặt ai ở đâu cũng được (kể cả không thuộc phòng nào)
     ? 'Chỉ Lãnh đạo Sở mới thuộc cấp Sở (không thuộc phòng). Hãy chọn phòng / đơn vị ở ô "Thuộc phòng".' : '';
   /** Phòng gán cho tài khoản: quản trị viên phòng chỉ chọn được phòng trong phạm vi (không để trống) */
   const depRule = dep => root || inSc(dep) ? '' : 'Bạn chỉ chọn được phòng / đơn vị thuộc phạm vi quản trị của mình.';
@@ -72,12 +72,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   /** department_id trong dữ liệu gửi lên: null = chưa thuộc phòng, false = không hợp lệ */
   const deptOf = d => { const v = d.department_id; if (v === '' || v == null) return null; return auth.isDept(v) ? +v : false; };
   /** Quyền hợp với nơi công tác: lãnh đạo phòng sự nghiệp (sub_lead) chỉ ở phòng của đơn vị trực thuộc; lãnh đạo phòng / đơn vị (dept_lead) không ở đó. Trả lỗi hoặc '' */
-  const roleMismatch = (role, dep) => {
-    const child = !!auth.deptParentId(dep);
-    if (role === 'sub_lead' && !child) return 'Quyền "Lãnh đạo phòng sự nghiệp" dành cho lãnh đạo các phòng của đơn vị trực thuộc (Trung tâm…). Hãy chọn một phòng của đơn vị ở ô "Thuộc phòng".';
-    if (role === 'dept_lead' && child) return `${auth.deptLabel(dep)} là phòng của đơn vị trực thuộc: lãnh đạo phòng này dùng quyền "Lãnh đạo phòng sự nghiệp".`;
-    return '';
-  };
+  const roleMismatch = () => '';   // Lần 266: không còn quyền riêng theo loại phòng (lãnh đạo phòng sự nghiệp / lãnh đạo phòng): lãnh đạo = lãnh đạo của nút người đó thuộc
   const posMismatch = (pos, dep) => dep ? `Chức vụ "${pos}" không thuộc ${auth.deptLabel(dep)}. Chọn chức vụ khác, hoặc tick phòng này cho chức vụ ở tab Chức vụ.`
     : `Chức vụ "${pos}" không dùng ở cấp Sở (tài khoản không thuộc phòng nào). Chọn phòng cho tài khoản, hoặc tick "Cấp Sở" cho chức vụ ở tab Chức vụ.`;
   /** Lĩnh vực sẽ đặt cho tài khoản: root — đúng như gửi lên; quản trị viên phòng — chỉ đổi các lĩnh vực thuộc phạm vi, lĩnh vực khác giữ như cũ */
@@ -122,19 +117,20 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       if (r.error) return ok(400, { error: r.error });
       const pw = auth.genPassword(), t = Date.now(), s = { email: null, ...r.set };
       const id = adb.prepare(`INSERT INTO users (username, email, full_name, password_hash, role, must_change_password, temp_password_at, fin_only, org_id, created_at, updated_at)
-        VALUES (?,?,?,?, 'specialist', 1, ?, 1, ?, ?, ?)`).run(username, s.email, s.full_name, await auth.hashPassword(pw), t, org.mine(me), t, t).lastInsertRowid;
+        VALUES (?,?,?,?, 'staff', 1, ?, 1, ?, ?, ?)`).run(username, s.email, s.full_name, await auth.hashPassword(pw), t, org.mine(me), t, t).lastInsertRowid;
       try { require('./finance').setAccess(id, 'active', { requested_at: t, decided_at: t, decided_by: me.id }); } catch { }
       A('user_create', `${username} (chỉ dùng QLCT)`); log(`Quản trị: ${me.username} tạo tài khoản ${username} (chỉ dùng Quản lý chi tiêu)`);
       return ok(201, { user: row(getUser(id)), tempPassword: pw, tempHours: cfg.TEMP_PASSWORD_HOURS });
     }
+    const wasProv = d.role === 'prov_lead'; d.role = auth.normRole(d.role);   // mã cũ từ giao diện cũ → mã chuẩn (lãnh đạo cấp 1 = lead + branch_id)
     if (!auth.ROLES.includes(d.role)) return ok(400, { error: 'Quyền không hợp lệ' });
     if (adb.prepare('SELECT 1 FROM users WHERE username = ? OR email = ?').get(username, username)) return ok(409, { error: 'Tên đăng nhập đã tồn tại' });
     if (deptOf(d) === false) return ok(400, { error: 'Phòng không hợp lệ' });
     // Lần 159: lãnh đạo cấp 1 (chỉ root tạo) gắn với một nút CẤP 1 (vd UBND tỉnh), không thuộc sở / phòng nào; sở mặc định để xem = sở "Văn phòng…" của nhánh
-    const prov = d.role === 'prov_lead'; let branch = null;
+    const prov = wasProv || (d.role === 'lead' && !!d.branch_id); let branch = null;
     if (prov || d.branch_id) {
       if (!root) return ok(403, ROOT_ONLY);
-      if (!prov) return ok(400, { error: 'Chỉ quyền "Lãnh đạo cấp 1" mới gắn với cơ quan cấp 1.' });
+      if (!prov) return ok(400, { error: 'Chỉ lãnh đạo cấp 1 mới gắn với cơ quan cấp 1.' });
       branch = +d.branch_id;
       if (!branch || !adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level = 1').get(branch)) return ok(400, { error: 'Lãnh đạo cấp 1 phải gắn với một cơ quan cấp 1 (vd UBND tỉnh): hãy bấm "Chọn" ở ô "Thuộc đơn vị" rồi chọn cơ quan cấp 1.' });
       if (deptOf(d) != null) return ok(400, { error: 'Lãnh đạo cấp 1 không thuộc phòng nào.' });
@@ -210,10 +206,11 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     if (!act && m === 'PATCH') {
       const d = await readBody(req), r = auth.profileFields(d, u.id);
       if (r.error) return ok(400, { error: r.error });
+      const wasProv = d.role === 'prov_lead'; if ('role' in d) d.role = auth.normRole(d.role); const curRole = auth.normRole(u.role);   // so sánh theo mã chuẩn
       const set = r.set, changes = [];
       if ('department_id' in d) {
         const dep = deptOf(d); if (dep === false) return ok(400, { error: 'Phòng không hợp lệ' });
-        if (dep != null && u.role === 'prov_lead') return ok(400, { error: 'Lãnh đạo cấp 1 không thuộc phòng nào.' });
+        if (dep != null && auth.isProvLead(u)) return ok(400, { error: 'Lãnh đạo cấp 1 không thuộc phòng nào.' });
         if (dep !== (u.department_id || null) && u.role === 'root') return ok(400, { error: 'Quản trị hệ thống (root) thuộc cấp Sở, không gán vào phòng.' });
         if (dep !== (u.department_id || null) && depRule(dep)) return ok(400, { error: depRule(dep) });
         // Lần 139: chuyển sang đơn vị của SỞ KHÁC không làm bằng sửa tài khoản — tài khoản cũ vô hiệu hóa, tạo tài khoản mới ở sở kia (giữ nguyên lịch sử dữ liệu)
@@ -225,15 +222,15 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
         const pos = 'position' in set ? set.position : u.position, dep = 'department_id' in set ? set.department_id : u.department_id || null;
         if (!auth.positionFits(pos, dep, u.org_id)) return ok(400, { error: posMismatch(pos, dep) });
       }
-      if (('role' in d && d.role !== u.role) || 'department_id' in set) { // như trên: chỉ kiểm tra khi đổi quyền / phòng
-        const nr = 'role' in d ? d.role : u.role, nd = 'department_id' in set ? set.department_id : u.department_id || null;
+      if (('role' in d && d.role !== curRole) || 'department_id' in set) { // như trên: chỉ kiểm tra khi đổi quyền / phòng
+        const nr = 'role' in d ? d.role : curRole, nd = 'department_id' in set ? set.department_id : u.department_id || null;
         const err = roleMismatch(nr, nd) || soRule(nr, nd);
         if (err) return ok(400, { error: err });
       }
-      if ('role' in d && d.role !== u.role) {
+      if ('role' in d && d.role !== curRole) {
         if (u.id === me.id) return ok(400, { error: 'Không thể tự đổi quyền của chính mình' });
         if (u.role === 'root') return ok(400, { error: 'Không đổi được quyền của quản trị hệ thống (root).' });
-        if (d.role === 'prov_lead' || u.role === 'prov_lead') return ok(400, { error: 'Không đổi quyền từ / sang "Lãnh đạo cấp 1" bằng sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới.' });
+        if (wasProv || auth.isProvLead(u)) return ok(400, { error: 'Không đổi quyền từ / sang "Lãnh đạo cấp 1" bằng sửa tài khoản: hãy vô hiệu hóa tài khoản này và tạo tài khoản mới.' });
         const rr = roleRule(d.role, 'department_id' in set ? set.department_id : u.department_id || null, u.id); if (rr) return ok(400, { error: rr });
         set.role = d.role; changes.push(`quyền ${u.role} → ${d.role}`);
       } else if (u.role === 'admin' && 'department_id' in set) { // quản trị viên chuyển phòng: phòng mới chưa có quản trị viên, không để trống
@@ -462,6 +459,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       const id = makeOrg(name, short, l1.id, body.org_type); A('department_create', `${body.org_type === 'dn' ? 'Doanh nghiệp' : 'Sở'}: ${name}`);
       return ok(201, adb.prepare('SELECT * FROM departments WHERE id = ?').get(id));
     }
+    if (!root && (body.kind === 'so' || body.kind === 'tinh')) return ok(403, ROOT_ONLY);   // thêm sở / cơ quan cấp 1: chỉ root (không để rơi xuống đường thêm nút con)
     if (!root) {
       const sub = auth.deptSubtree(myNode), want = body.parent_id === '' || body.parent_id == null ? null : +body.parent_id;
       if (want != null && !sub.includes(want)) return ok(403, { error: 'Chỉ thêm / chuyển nút trong nhánh của bạn.' });   // trước đây lặng lẽ đổi về nút của mình; nay từ chối rõ ràng

@@ -4,7 +4,7 @@
 // Cả trang chỉ dành cho admin, lãnh đạo (phòng / đơn vị) và người phụ trách lĩnh vực trong cfg.PKG_DUTIES (Kế toán, Đấu thầu);
 // người có quyền xem tạm thời lĩnh vực đó chỉ xem.
 const auth = require('./auth'), cfg = require('./config-server'), org = require('./org'), { adb } = auth;
-const pkgOk = u => !!u && (u.role === 'root' || u.role === 'prov_lead' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.canSee(u, c)));
+const pkgOk = u => !!u && (u.role === 'root' || auth.isProvLead(u) || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.canSee(u, c)));
 const pkgWrite = u => !!u && (u.role === 'root' || auth.isLead(u) || cfg.PKG_DUTIES.some(c => auth.hasDuty(u, c)));
 
 const TEXT = ['name', 'project', 'category', 'method', 'mode', 'contract_type', 'funding', 'est_start', 'duration', 'owner', 'code',
@@ -17,7 +17,7 @@ const MAX_MONEY = 1e15; // số nguyên an toàn (đồng)
 const isAdmin = u => u.role === 'root'; // quản trị hệ thống: mọi phòng (quản trị viên phòng: như lãnh đạo phòng — auth.isDeptLead)
 const soAdm = u => auth.isSoAdmin(u);   // Lần 159: quản trị viên cấp sở quản gói thầu của MỌI phòng trong sở mình (org.ok vẫn giới hạn đúng sở)
 const chooser = u => isAdmin(u) || soAdm(u);   // chọn / đổi phòng của gói thầu
-const seeAll = u => isAdmin(u) || u.role === 'unit_lead' || soAdm(u) || u.role === 'prov_lead';   // prov_lead: chỉ xem (máy chủ chặn mọi thao tác ghi ở server.js)
+const seeAll = u => isAdmin(u) || auth.isUnitLead(u) || soAdm(u) || auth.isProvLead(u);   // prov_lead: chỉ xem (máy chủ chặn mọi thao tác ghi ở server.js)
 const canView = (u, x) => org.ok(u, x) && (seeAll(u) || (!!u.departmentId && (x.department_id === u.departmentId || (auth.isDeptLead(u) && auth.deptSubtree(u.departmentId).includes(x.department_id)))));   // Lần 139: gói thầu riêng từng sở
 const canEdit = (u, x) => org.ok(u, x) && auth.canWrite(u) && pkgWrite(u) && (isAdmin(u) || soAdm(u) || (!!u.departmentId && x.department_id === u.departmentId));
 const canDelete = (u, x) => isAdmin(u) || (soAdm(u) && org.ok(u, x)) || (canEdit(u, x) && (x.created_by === u.id || auth.isDeptLead(u)));

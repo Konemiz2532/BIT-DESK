@@ -12,10 +12,10 @@ const activeBy = (where, ...a) => adb.prepare(`SELECT id, full_name, username, r
 function approversFor(r) {
   // Lãnh đạo phòng mình → (phòng thuộc đơn vị trực thuộc) lãnh đạo đơn vị đó → lãnh đạo Sở → quản trị viên
   const parent = auth.deptParentId(r.department_id);
-  const LEADS = "role IN ('dept_lead', 'sub_lead')";
-  if (!auth.DEPT_LEADS.includes(r.role) && r.department_id) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, r.department_id, r.id); if (x.length) return x; }
+  const LEADS = auth.sqlDeptLead();
+  if (!auth.isDeptLeadRole(r) && r.department_id) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, r.department_id, r.id); if (x.length) return x; }
   if (parent) { const x = activeBy(`${LEADS} AND department_id = ? AND id <> ?`, parent, r.id); if (x.length) return x; }
-  const x = activeBy("role = 'unit_lead' AND id <> ? AND org_id IS ?", r.id, r.org_id ?? org.defaultOrgId());   // Lần 139: lãnh đạo Sở của CHÍNH sở người xin
+  const x = activeBy(`${auth.sqlUnitLead()} AND id <> ? AND org_id IS ?`, r.id, r.org_id ?? org.defaultOrgId());   // Lần 139: lãnh đạo Sở của CHÍNH sở người xin
   return x.length ? x : activeBy("role = 'root' AND id <> ?", r.id);
 }
 // root: mọi yêu cầu; quản trị viên phòng: yêu cầu của người trong phòng / đơn vị mình
@@ -28,7 +28,7 @@ const timeText = t => new Date(t).toLocaleString('vi-VN', { hour: '2-digit', min
 
 /** Lĩnh vực tài khoản này xin được (chưa phụ trách, chưa tự xem được do là lãnh đạo) */
 function requestable(u) {
-  if (u.role === 'root' || u.role === 'admin' || u.role === 'unit_lead') return []; // quản trị viên phòng: đã phụ trách mọi lĩnh vực của phòng
+  if (u.role === 'root' || u.role === 'admin' || auth.isUnitLead(u)) return []; // quản trị viên phòng: đã phụ trách mọi lĩnh vực của phòng
   const skip = new Set([...u.duties, ...u.viewDuties.filter(d => d.via === 'lead')].map(d => d.id));
   // chuyên viên: lĩnh vực của phòng mình + của đơn vị cha (phòng thuộc Trung tâm / Chi cục); lãnh đạo: lĩnh vực ngoài phạm vi mình đã tự xem được
   const sub = auth.deptSubtree(u.departmentId), own = [u.departmentId, auth.deptParentId(u.departmentId)].filter(Boolean);

@@ -43,7 +43,7 @@ window.PageInit = api => {
     me = u; Account.set(u);
     $('pAvatar').replaceChildren(Account.avatar(u, 132)); // cỡ thật do CSS (.pf-avwrap) quyết định, theo máy tính / điện thoại
     $('pName').textContent = u.fullName;
-    $('pSub').textContent = ROLE_NAMES[u.role] || u.role;
+    $('pSub').textContent = Role.label(u);
     // thông tin ngắn dưới tên (kiểu hồ sơ mạng xã hội): chức vụ, đơn vị, email, số điện thoại — dòng nào trống thì bỏ
     $('pInfo').innerHTML = [['briefcase', u.position], ['building', u.departmentName || u.department], ['envelope', u.email], ['phone', u.phone]]
       .filter(x => x[1]).map(([ic, v]) => `<li><i class="fa-solid fa-${ic}"></i><span>${e(v)}</span></li>`).join('');
@@ -56,13 +56,13 @@ window.PageInit = api => {
     form.elements.position.disabled = !isAdminRole(u.role) || u.role === 'root'; form.elements.position.title = isAdminRole(u.role) ? '' : 'Chỉ quản trị viên đổi được chức vụ';
     form.elements.fullName.readOnly = !isAdminRole(u.role); // họ tên gắn với danh sách nhiệm vụ: chỉ quản trị viên đổi
     $('fDept').value = u.departmentName || 'Chưa thuộc phòng';
-    $('pMeta').innerHTML = [['Thuộc', '<span id="pPath" class="muted-s">…</span>'], ['Quyền', e(ROLE_NAMES[u.role] || u.role)],
+    $('pMeta').innerHTML = [['Thuộc', '<span id="pPath" class="muted-s">…</span>'], ['Quyền', e(Role.label(u))],
       ['Lĩnh vực', (u.duties || []).length ? u.duties.map(d => `<span class="badge duty" title="${e(d.code)}">${e(d.name)}</span>`).join(' ') : 'Chưa được phân'],
       // Lãnh đạo: các lĩnh vực tự xem được gom thành một dòng (tên đơn vị + số lĩnh vực), bấm để xổ danh sách. Quyền xem tạm thời: liệt kê kèm hạn
       ...(() => {
         const vd = u.viewDuties || [], lead = vd.filter(d => d.via === 'lead'), grant = vd.filter(d => d.via !== 'lead'), out = [];
         const chip = d => `<span class="badge s-info" title="${e(d.code)}${d.until ? ' · đến ' + e(Fmt.time(d.until)) : ''}">${e(d.name)}</span>`;
-        if (lead.length) out.push(['Được xem', `<details class="vd-drop"><summary title="${e(u.role === 'unit_lead' ? CONFIG.ORG_NAME : u.departmentName)}"><b>${e(u.role === 'unit_lead' ? 'Toàn Sở' : u.departmentShort || u.departmentName || 'Phòng của bạn')}</b>
+        if (lead.length) out.push(['Được xem', `<details class="vd-drop"><summary title="${e(Role.isUnit(u) ? CONFIG.ORG_NAME : u.departmentName)}"><b>${e(Role.isUnit(u) ? 'Toàn Sở' : u.departmentShort || u.departmentName || 'Phòng của bạn')}</b>
           <span class="vd-n" title="${lead.length} lĩnh vực">(${lead.length})</span><i class="fa-solid fa-chevron-down"></i></summary><div class="vd-list">${lead.map(chip).join(' ')}</div></details>`]);
         if (grant.length) out.push([lead.length ? 'Xem tạm thời' : 'Được xem', grant.map(chip).join(' ')]);
         return out;

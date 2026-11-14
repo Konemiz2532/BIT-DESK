@@ -58,7 +58,7 @@ const when = m => `${m.start}–${m.end} ngày ${dmy(m.day)}`;
 const label = m => m.private && !m.title ? `cuộc họp riêng tư ${when(m)}` : `cuộc họp "${m.title}"`;
 
 /** Người trong cuộc: người đăng ký, chủ trì, người được mời */
-const CHAIR_ROLES = ['unit_lead', 'dept_lead', 'sub_lead']; // được chủ trì họp: lãnh đạo Sở, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
+// chủ trì họp = lãnh đạo (cũ: CHAIR_ROLES); kiểm bằng auth.sqlUnitLead / sqlDeptLead // được chủ trì họp: lãnh đạo Sở, lãnh đạo phòng / đơn vị, lãnh đạo phòng sự nghiệp
 const insiders = m => [...new Set([m.created_by, m.chair_id, ...peopleOf(m.id)].filter(Boolean))];
 const canFull = (u, m) => org.ok(u, m) && (u.role === 'root' || !m.private || insiders(m).includes(u.id)); // xem đầy đủ (Lần 139: chỉ cuộc họp của sở mình)
 const canEdit = (u, m) => org.ok(u, m) && (u.role === 'root' || m.created_by === u.id || m.chair_id === u.id);
@@ -92,7 +92,7 @@ function cleanMeeting(d, cur, u) {
   v.chair_id = +g('chair_id') || null;
   // Lần 89: chủ trì chỉ là lãnh đạo Sở / lãnh đạo phòng, đơn vị (CHAIR_ROLES); cuộc họp cũ giữ nguyên người chủ trì cũ thì vẫn sửa được
   if (!v.chair_id || !(cur && cur.chair_id === v.chair_id ? adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`)
-    : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND role IN (${CHAIR_ROLES.map(() => '?').join(',')})${org.only(u)}`)).get(v.chair_id, ...(cur && cur.chair_id === v.chair_id ? [] : CHAIR_ROLES)))
+    : adb.prepare(`SELECT 1 FROM users WHERE id = ? AND active = 1 AND (${auth.sqlUnitLead()} OR ${auth.sqlDeptLead()})${org.only(u)}`)).get(v.chair_id))
     throw fail('Hãy chọn người chủ trì (lãnh đạo Sở hoặc lãnh đạo phòng / đơn vị)');
   v.location_kind = g('location_kind') || 'room';
   if (!['room', 'online', 'other'].includes(v.location_kind)) throw fail('Địa điểm không hợp lệ');
@@ -119,8 +119,8 @@ function tell(m, u, text, extra = []) {
   const props = propsOf(m.id).filter(p => ['sent', 'received', 'processing'].includes(p.status)), ids = new Set([...insiders(m), ...extra]);
   for (const p of props) {
     if (p.assignee_id && p.status === 'processing') ids.add(p.assignee_id);
-    else adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3))`)
-      .all(p.duty_id, ...auth.DEPT_LEADS).forEach(x => ids.add(x.id));
+    else adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (${auth.sqlDeptLead('u.')} OR (u.role = 'admin' AND dp.level = 3))`)
+      .all(p.duty_id).forEach(x => ids.add(x.id));
   }
   const pnote = props.length ? ` (liên quan phiếu đề nghị ${props.map(p => '#' + p.id).join(', ')})` : '';
   ids.forEach(id => { if (id !== u.id) chat.notify(id, text + pnote, 'meeting', m.id); });

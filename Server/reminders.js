@@ -40,7 +40,7 @@ function buildDigest(now = new Date()) {
   const users = adb.prepare('SELECT id, full_name, username, role, department_id, org_id FROM users WHERE active = 1 AND fin_only = 0').all();
   const byId = new Map(users.map(u => [u.id, u])), byKey = new Map(users.filter(u => u.full_name).map(u => [sheet.nameKey(u.full_name), u]));
   const leadsOf = new Map(); // phòng → lãnh đạo trực tiếp
-  for (const u of users) if (auth.DEPT_LEADS.includes(u.role) && u.department_id) (leadsOf.get(u.department_id) || leadsOf.set(u.department_id, []).get(u.department_id)).push(u);
+  for (const u of users) if (auth.isDeptLeadRole(u) && u.department_id) (leadsOf.get(u.department_id) || leadsOf.set(u.department_id, []).get(u.department_id)).push(u);
   const box = new Map(), get = id => box.get(id) || box.set(id, { own: [], team: [], props: [], meets: [] }).get(id);
   for (const [id, list] of meetings.todayFor(isoDay(now))) if (byId.has(id)) get(id).meets.push(...list); // cuộc họp hôm nay (người đăng ký, chủ trì, được mời)
   for (const t of db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL').all()) {
@@ -59,7 +59,7 @@ function buildDigest(now = new Date()) {
       const dl = parseDay(p.want_date); if (!dl) continue;
       const days = Math.round((dl - today) / DAY); if (days > SOON_DAYS) continue;
       const holders = p.status === 'processing' && p.assignee_id ? [p.assignee_id]
-        : adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (u.role IN (${auth.DEPT_LEADS.map(() => '?').join(',')}) OR (u.role = 'admin' AND dp.level = 3))`).all(p.duty_id, ...auth.DEPT_LEADS).map(x => x.id);
+        : adb.prepare(`SELECT u.id FROM users u JOIN user_duties ud ON ud.user_id = u.id LEFT JOIN departments dp ON dp.id = u.department_id WHERE ud.duty_id = ? AND u.active = 1 AND (${auth.sqlDeptLead('u.')} OR (u.role = 'admin' AND dp.level = 3))`).all(p.duty_id).map(x => x.id);
       const text = `#${p.id} ${short(p.title, 80)} — ${days < 0 ? `quá thời hạn ${-days} ngày` : days === 0 ? 'thời hạn hôm nay' : `còn ${days} ngày`}`;
       holders.forEach(id => byId.has(id) && get(id).props.push({ days, text }));
     }

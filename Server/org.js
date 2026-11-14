@@ -13,7 +13,7 @@ const ALL_TABLES = ['tasks', 'fields', 'units', 'cts', 'assets', 'packages', 'pr
 const tables = () => ALL_TABLES.filter(t => require('./db').hasTable(t));
 const DATA_TABLES = tables();
 const defaultOrgId = () => (auth.defaultOrg() || {}).id ?? null;
-const of = u => !u ? null : u.role === 'root' ? (u.activeOrg ?? null) : u.role === 'prov_lead' ? (u.activeOrg ?? u.orgId ?? u.org_id ?? defaultOrgId()) : (u.orgId ?? u.org_id ?? defaultOrgId());   // prov_lead: sở đang xem trong nhánh của mình   // root: theo sở đang xem (null = mọi sở)
+const of = u => !u ? null : u.role === 'root' ? (u.activeOrg ?? null) : auth.isProvLead(u) ? (u.activeOrg ?? u.orgId ?? u.org_id ?? defaultOrgId()) : (u.orgId ?? u.org_id ?? defaultOrgId());   // prov_lead: sở đang xem trong nhánh của mình   // root: theo sở đang xem (null = mọi sở)
 const only = (u, col = 'org_id') => { const o = of(u); return o == null ? '' : ` AND ${col} = ${+o}`; };
 const ok = (u, row) => {
   const o = of(u); if (o == null) return true;

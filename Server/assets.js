@@ -30,7 +30,7 @@ const grantsOf = uid => new Set(adb.prepare('SELECT group_key FROM user_asset_gr
 /** { cks, device, other: true/false, scope: { device, other: null (cả sở) | [id phòng] } } */
 function access(u) {
   const none = { cks: false, device: false, other: false, scope: {} };
-  if (!u || u.finOnly || u.role === 'prov_lead') return none;
+  if (!u || u.finOnly || auth.isProvLead(u)) return none;
   if (u.role === 'root') return { cks: true, device: true, other: true, scope: {} };
   const g = grantsOf(u.id), adm = u.role === 'admin', so = adm && auth.isSoAdmin(u), out = { cks: g.has('cks'), scope: {} };
   for (const k of ['device', 'other']) {
@@ -116,7 +116,7 @@ function checkHolder(a, g, orgId, deptId, userId) {
   } else if (a.scope[g]) throw err('Hãy chọn phòng / đơn vị trong phạm vi quản trị của bạn.');
   if (userId != null) {
     const x = adb.prepare('SELECT id, org_id, active, fin_only, role, department_id FROM users WHERE id = ?').get(userId);
-    if (!x || !x.active || x.fin_only || ['root', 'prov_lead'].includes(x.role) || x.org_id !== orgId) throw err('Người nhận không hợp lệ (phải là tài khoản đang hoạt động của sở này).');
+    if (!x || !x.active || x.fin_only || x.role === 'root' || auth.isProvLead(x) || x.org_id !== orgId) throw err('Người nhận không hợp lệ (phải là tài khoản đang hoạt động của sở này).');
     if (deptId != null && x.department_id !== deptId && !auth.deptSubtree(deptId).includes(x.department_id)) throw err('Người nhận không thuộc phòng / đơn vị đã chọn.');
   }
 }
@@ -332,7 +332,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     let depts = adb.prepare('SELECT id, name FROM departments WHERE org_id = ? AND level >= 3 ORDER BY name').all(oid);
     if (a.scope[g]) depts = depts.filter(d => a.scope[g].includes(d.id));
     const ids = new Set(depts.map(d => d.id));
-    const users = adb.prepare("SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND fin_only = 0 AND org_id = ? AND role NOT IN ('root', 'prov_lead') ORDER BY full_name").all(oid)
+    const users = adb.prepare(`SELECT id, full_name, username, department_id FROM users WHERE active = 1 AND fin_only = 0 AND org_id = ? AND role <> 'root' AND NOT ${auth.sqlProvLead()} ORDER BY full_name`).all(oid)
       .filter(x => !a.scope[g] || ids.has(x.department_id)).map(x => ({ id: x.id, name: x.full_name || x.username, dept_id: x.department_id }));
     send(res, 200, { depts, users }); return true;
   }
@@ -341,7 +341,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   if (p === '/api/assets/access') {
     if (!canAssign(u)) return no(403, 'Chỉ root và quản trị viên cấp sở phân nhóm tài sản được.');
     if (m === 'GET') {
-      const rows = adb.prepare(`SELECT id, username, full_name, role, department_id, org_id, position FROM users WHERE active = 1 AND fin_only = 0 AND role NOT IN ('root', 'prov_lead')${org.only(u)} ORDER BY full_name`).all();
+      const rows = adb.prepare(`SELECT id, username, full_name, role, department_id, org_id, position FROM users WHERE active = 1 AND fin_only = 0 AND role <> 'root' AND NOT ${auth.sqlProvLead()}${org.only(u)} ORDER BY full_name`).all();
       const atSo = new Set(adb.prepare('SELECT name FROM positions WHERE at_so = 1').all().map(x => x.name.trim().toLowerCase()));   // chức vụ cấp sở (giống nhóm "Lãnh đạo cấp sở" của Quản trị → Tài khoản)
       const g = new Map(); for (const r of adb.prepare('SELECT user_id, group_key, granted_by, granted_at FROM user_asset_groups').all()) (g.get(r.user_id) || g.set(r.user_id, {}).get(r.user_id))[r.group_key] = { by: r.granted_by ? userName(r.granted_by) : 'Hệ thống chuyển đổi', at: r.granted_at };
       send(res, 200, { depts: orgTree(u), assignable: GROUPS.filter(k => a[k] && !a.scope[k]), users: rows.map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username, role: r.role, dept: auth.deptLabel(r.department_id), deptId: r.department_id || null, orgId: r.org_id || null, atSo: r.role === 'unit_lead' || (!r.department_id && atSo.has(String(r.position || '').trim().toLowerCase())), groups: g.get(r.id) || {} })) });
@@ -352,7 +352,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       if (!GROUPS.includes(gk)) return no(400, 'Nhóm tài sản không hợp lệ.');
       if (!a[gk] || a.scope[gk]) return no(403, 'Bạn chỉ phân được nhóm mà chính mình đang quản lý.');
       const t = adb.prepare('SELECT id, full_name, username, role, org_id, active, fin_only FROM users WHERE id = ?').get(uid);
-      if (!t || !t.active || t.fin_only || ['root', 'prov_lead'].includes(t.role) || !org.ok(u, t)) return no(404, 'Không tìm thấy tài khoản.');
+      if (!t || !t.active || t.fin_only || t.role === 'root' || auth.isProvLead(t) || !org.ok(u, t)) return no(404, 'Không tìm thấy tài khoản.');
       if (d.on) adb.prepare('INSERT OR IGNORE INTO user_asset_groups (user_id, group_key, granted_by, granted_at) VALUES (?, ?, ?, ?)').run(uid, gk, u.id, Date.now());
       else adb.prepare('DELETE FROM user_asset_groups WHERE user_id = ? AND group_key = ?').run(uid, gk);
       auth.audit(u, d.on ? 'asset_grant' : 'asset_revoke', `${LABEL[gk]} ${d.on ? '→' : '✕'} ${t.full_name || t.username}`, req);
@@ -673,7 +673,7 @@ const warrantyBetween = (u, from, to) => { if (!ON) return []; const a = access(
  *  và các đợt kiểm kê mở quá 30 ngày chưa đóng (do chính họ tạo, hoặc mọi đợt của sở với người không bị giới hạn phạm vi). Không có gì cần nhắc thì không gửi. Trả về số người nhận */
 function stockReminders(now = new Date()) {
   const chat = require('./chat'), cut = cutoff(now), old = now.getTime() - 30 * 864e5; let sent = 0;
-  const users = adb.prepare("SELECT id, role, org_id, department_id, fin_only FROM users WHERE active = 1 AND fin_only = 0 AND role <> 'prov_lead'").all();
+  const users = adb.prepare(`SELECT id, role, org_id, department_id, branch_id, fin_only FROM users WHERE active = 1 AND fin_only = 0 AND NOT ${auth.sqlProvLead()}`).all();
   for (const r of users) {
     const u = { id: r.id, role: r.role, org_id: r.org_id, orgId: r.org_id, department_id: r.department_id, departmentId: r.department_id, finOnly: false };
     if (u.role === 'root') continue;   // root xem mọi sở: không gửi (tránh tin tổng hợp lẫn sở)

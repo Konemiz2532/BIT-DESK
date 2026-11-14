@@ -85,7 +85,7 @@ const Mobile = {
       const acc = document.createElement('a'); acc.href = 'profile.html'; acc.className = 'm-acc' + (this.page === 'profile.html' ? ' on' : '');
       const info = document.createElement('span'), name = document.createElement('b'), sub = document.createElement('small');
       name.textContent = u.fullName || u.username;
-      sub.textContent = u.username + (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[u.role] ? ' • ' + ROLE_NAMES[u.role] : '');
+      sub.textContent = u.username + (typeof ROLE_NAMES !== 'undefined' && Role.label(u) ? ' • ' + Role.label(u) : '');
       info.append(name, sub);
       const go = document.createElement('i'); go.className = 'fa-solid fa-chevron-right';
       acc.append(Account.avatar(u, 42), info, go);
