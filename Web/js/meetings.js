@@ -8,7 +8,7 @@ const HOUR_PX = 56; // chiều cao 1 giờ trên lưới
 
 class MeetingPage {
   /** Lần 211 (SPA): rời trang → dừng bộ đếm, bỏ qua sự kiện cũ (không vẽ vào trang khác) */
-  dispose() { this.dead = true; clearInterval(this._iv); }
+  dispose() { this.dead = true; clearInterval(this._iv); this.closeAsk(); }
   /** Tổ chức tắt Lịch họp: chỉ ẩn lớp Họp (đọc lúc dùng vì thông tin tài khoản về sau khi trang dựng) */
   get meetOn() { const f = window.__user && window.__user.features; return !(f && f.meetings === false); }
   constructor(api) {
@@ -79,7 +79,7 @@ class MeetingPage {
     const ex = this.L.shown(Utils.fold($('meetSearch').value)), cnt = { meeting: this.meetOn ? this.rows.filter(x => x.status === 'active').length : 0 };
     this.L.events.forEach(x => { cnt[x.kind] = (cnt[x.kind] || 0) + 1; });
     $('calLayers').innerHTML = this.L.chips(cnt, this.meetOn);
-    ['meetWho', 'meetRoom', 'meetLegend'].forEach(id => { $(id).hidden = !this.meetOn; }); $('meetAdd').hidden = !this.meetOn;
+    ['meetWho', 'meetRoom', 'meetLegend'].forEach(id => { $(id).hidden = !this.meetOn; }); $('meetAdd').hidden = !(this.meetOn || (window.__user && window.__user.features && window.__user.features.todo) !== false);
     this._ex = ex;
     $('meetViews').value = v; $('meetRange').hidden = v !== 'list'; $('meetWeekNav').hidden = v === 'list';
     $('meetWeekLabel').innerHTML = v === 'week' ? `Tuần ${MeetingPage.weekNo(MeetingPage.monday(d))} <small>Tháng ${MeetingPage.monday(d).getMonth() + 1}, ${MeetingPage.monday(d).getFullYear()}</small>`
@@ -199,15 +199,62 @@ class MeetingPage {
       const b = ev.target.closest('[data-id]'); if (b) return this.openDetail(+b.dataset.id);
       const gd = ev.target.closest('[data-goday]'); if (gd) { this.view = 'day'; return this.go(Utils.parseDate(gd.dataset.goday)); }
       const slot = ev.target.closest('.mg-slot'); // ô trống trên lưới giờ → đăng ký đúng ngày / giờ
-      if (slot) { const h = +slot.dataset.h, hh = n => String(n).padStart(2, '0') + ':00'; return this.openForm(null, { day: slot.parentElement.dataset.day, start: hh(h), end: hh(Math.min(h + 1, 23)) }); }
+      if (slot) return this.askType({ slot: { day: slot.parentElement.dataset.day, h: +slot.dataset.h }, at: { x: ev.clientX, y: ev.clientY } });   // ô trống: hỏi Cuộc họp / Nhắc việc đúng giờ đó
       const cell = ev.target.closest('.mm-cell'); if (cell && ev.target.classList.contains('mm-d')) { this.view = 'day'; this.go(Utils.parseDate(cell.dataset.day)); }
     });
     document.querySelector('#meetTable tbody').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) return this.openDetail(+tr.dataset.id); const ex = ev.target.closest('tr[data-ex]'); if (ex) this.L.open(+ex.dataset.ex); });
     $('calLayers').addEventListener('click', ev => { const c = ev.target.closest('[data-layer]'); if (c) { this.L.toggle(c.dataset.layer); this.render(); } });
-    $('meetAdd').onclick = () => this.openForm(null, this.view === 'day' ? { day: MeetingPage.iso(this.date) } : null);
+    $('meetAdd').onclick = () => this.askType();
     $('meetRooms').onclick = () => this.openRooms();
     matchMedia('(max-width: 860px)').addEventListener('change', () => { if (!this.dead) this.render(); });
     this._iv = setInterval(() => { if (!this.dead && !document.hidden && (this.view === 'week' || this.view === 'day')) { const n = document.querySelector('.mg-now'); if (n) this.render(); } }, 60e3); // vạch giờ hiện tại
+  }
+
+  // ===== Lên lịch (Lần 279, gộp lịch đợt 3): menu chọn loại — Cuộc họp / Nhắc việc / Nhiệm vụ; bấm ô trống trên lưới giờ → hỏi Cuộc họp / Nhắc việc đúng giờ đó =====
+  /** Người này có quyền tạo nhiệm vụ không (hỏi một lần) */
+  async canAddTask() {
+    if (this._canTask === undefined) { try { this._canTask = !!((await this.api.req('GET', '/api/tasks/meta')) || {}).canCreate; } catch { this._canTask = false; } }
+    return this._canTask;
+  }
+  closeAsk() { if (this._ask) { this._ask.remove(); this._ask = null; } document.removeEventListener('pointerdown', this._askDown, true); document.removeEventListener('keydown', this._askKey, true); }
+  /** Mở hộp thêm nhắc việc (dùng chung mã với trang Nhắc việc); due = giờ điền sẵn (ms) hoặc undefined */
+  addReminder(due) {
+    if (typeof ReminderPage === 'undefined') return Dlg.alert('Chưa tải được hộp nhắc việc, hãy tải lại trang.');
+    if (!this.rm) { this.rm = new ReminderPage(this.api); this.rm.refresh = async () => { if (!this.dead) await this.load(); }; }
+    this.rm.openForm(null, due != null ? { due } : null);
+  }
+  /** Chọn loại rồi thêm. opt.slot = { day, h } khi bấm ô trống (không có Nhiệm vụ: nhiệm vụ không gắn giờ); opt.at = { x, y } toạ độ bấm; mặc định: dưới nút Lên lịch */
+  async askType(opt = {}) {
+    this.closeAsk();
+    const slot = opt.slot, f = (window.__user && window.__user.features) || {}, P = n => String(n).padStart(2, '0');
+    const items = [];
+    if (this.meetOn) items.push(['meeting', 'fa-calendar-days', 'Cuộc họp', 'Đặt phòng, chọn chủ trì và thành phần']);
+    if (f.todo !== false) items.push(['todo', 'fa-bell', 'Nhắc việc', 'Việc riêng của bạn, nhắc đúng giờ']);
+    if (!slot && await this.canAddTask()) items.push(['task', 'fa-list-check', 'Nhiệm vụ', 'Giao việc, theo dõi tiến độ']);
+    if (!items.length) return;
+    const day = slot ? slot.day : (this.view === 'day' ? MeetingPage.iso(this.date) : ''), hh = slot ? `${P(slot.h)}:00` : '';
+    const run = k => {
+      this.closeAsk();
+      if (k === 'meeting') this.openForm(null, slot ? { day: slot.day, start: hh, end: `${P(Math.min(slot.h + 1, 23))}:00` } : (day ? { day } : null));
+      else if (k === 'todo') this.addReminder(slot ? new Date(`${slot.day}T${hh}`).getTime() : (day ? new Date(`${day}T08:00`).getTime() : undefined));
+      else { const a = document.createElement('a'); a.href = 'tasks.html?add=1'; document.body.appendChild(a); a.click(); a.remove(); }   // trang Nhiệm vụ mở sẵn hộp thêm (đường dẫn của nút "+" nổi)
+    };
+    if (items.length === 1) return run(items[0][0]);   // chỉ một lựa chọn: không cần hỏi
+    const m = document.createElement('div'); m.className = 'cal-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Chọn loại để lên lịch');
+    m.innerHTML = (slot ? `<p class="cal-menu-h"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${hh} · ${MeetingPage.dmy(slot.day)}</p>` : '')
+      + items.map(([k, ic, t, s]) => `<button type="button" role="menuitem" data-k="${k}"><i class="fa-solid ${ic}" aria-hidden="true"></i><span><b>${t}</b><small>${s}</small></span></button>`).join('');
+    document.body.appendChild(m); this._ask = m;
+    const r = opt.at ? null : document.getElementById('meetAdd').getBoundingClientRect(), W = m.offsetWidth, H = m.offsetHeight, vw = innerWidth, vh = innerHeight;
+    const left = Math.max(8, Math.min(opt.at ? opt.at.x : r.right - W, vw - W - 8)), top = Math.max(8, Math.min(opt.at ? opt.at.y : r.bottom + 6, vh - H - 8));
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+    m.addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (b) run(b.dataset.k); });
+    this._askDown = ev => { if (!m.contains(ev.target)) this.closeAsk(); };
+    this._askKey = ev => {
+      const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      if (ev.key === 'Escape') { ev.stopPropagation(); this.closeAsk(); } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); bs[(i + (ev.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+    };
+    document.addEventListener('pointerdown', this._askDown, true); document.addEventListener('keydown', this._askKey, true);
+    m.querySelector('button').focus();
   }
 
   // ===== Chi tiết =====

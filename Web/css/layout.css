@@ -1134,6 +1134,16 @@ body[data-page="calendar"] #page-calendar.active { flex: 1; display: flex; flex-
 .mg-ev.late, .mm-ev.late, .mw-item.late { box-shadow: inset 3px 0 0 var(--t-c0392b); }
 .mm-ev.ex i { border-radius: 2px; }
 @media (max-width: 860px) { .mg-allday { grid-template-columns: 48px repeat(var(--cols), minmax(0, 1fr)); } }
+/* Lần 279 (gộp lịch, đợt 3): menu "Lên lịch" + menu tại ô trống trên lưới giờ */
+.cal-menu { position: fixed; z-index: 1300; width: 272px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--sk-line, var(--l-e5e7eb)); border-radius: 14px; background: var(--sk-solid, var(--b-ffffff)); box-shadow: 0 14px 36px rgba(15, 23, 42, .28); animation: cal-menu-in .12s ease-out; }
+@keyframes cal-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cal-menu-h { margin: 4px 10px 6px; font-size: 12.5px; font-weight: 700; color: var(--sk-mut, var(--t-64748b)); } .cal-menu-h i { margin-right: 6px; }
+.cal-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--sk-ink, var(--t-1e293b)); font: inherit; text-align: left; cursor: pointer; }
+.cal-menu button > i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--sk-acct, var(--b-eef1f6)); color: var(--sk-accd, var(--t-1a3a6b)); font-size: 15px; }
+.cal-menu button b { display: block; font-size: 14px; font-weight: 700; } .cal-menu button small { display: block; font-size: 12px; color: var(--sk-mut, var(--t-64748b)); }
+.cal-menu button:hover, .cal-menu button:focus-visible { background: var(--sk-acct, var(--b-eef1f6)); outline: none; }
+.cal-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--l-3b82f6); }
+@media (prefers-reduced-motion: reduce) { .cal-menu { animation: none; } }
 /* Tháng */
 .mmonth { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mm-head { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--l-e5e7eb); } .mm-head div { padding: 8px; text-align: center; font-size: 12px; font-weight: 600; color: var(--t-475569); }

@@ -180,11 +180,12 @@ class ReminderPage {
   }
 
   // ===== Hộp thêm / sửa nhắc việc =====
-  openForm(it) {
+  /** it = việc cần sửa (null: thêm mới); pre = { due: ms } giờ điền sẵn khi thêm từ Lịch công tác (bấm ô trống trên lưới giờ) */
+  openForm(it, pre) {
     const d = document.getElementById('rmForm'), e = Utils.esc, x = it || {}, P = ReminderPage, p2 = P.p2, slots = P.slots(), leads = new Set(x.lead_minutes || [0]), rep = x.repeat || 'none';
     const lead = [...RM_LEADS, ...[...leads].filter(v => !RM_LEADS.some(l => l[0] === v)).map(v => [v, `${v} phút`])];
-    const due = it ? x.due_at : slots[0][2], hhmm = ms => `${p2(new Date(ms).getHours())}:${p2(new Date(ms).getMinutes())}`;
-    const mode0 = it ? (due == null ? 'none' : (slots.find(s => s[2] === due) || [])[0] || 'custom') : slots[0][0];   // việc mới: đã chọn sẵn giờ gợi ý đầu tiên
+    const pd = !it && pre && pre.due != null ? pre.due : null, due = it ? x.due_at : pd != null ? pd : slots[0][2], hhmm = ms => `${p2(new Date(ms).getHours())}:${p2(new Date(ms).getMinutes())}`;
+    const mode0 = it ? (due == null ? 'none' : (slots.find(s => s[2] === due) || [])[0] || 'custom') : pd != null ? ((slots.find(s => s[2] === pd) || [])[0] || 'custom') : slots[0][0];   // việc mới: đã chọn sẵn giờ gợi ý đầu tiên
     const chip = (k, t, sub, ms) => `<button type="button" class="rm-chip" role="radio" data-slot="${k}"${ms ? ` data-ms="${ms}"` : ''} aria-checked="false">${e(t)}${sub ? ` <small>${sub}</small>` : ''}</button>`;
     d.className = 'task-form rm-form';
     d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
