@@ -54,14 +54,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const pkgs = $('pkgTable') ? new PackagePage(api) : null; // trang Quản lý gói thầu
     const props = $('propTable') ? new ProposalPage(api) : null; // trang Phiếu đề nghị
     const meets = $('meetWeek') ? new MeetingPage(api) : null; // trang Lịch họp
+    const rems = $('rmList') ? new ReminderPage(api) : null; // trang Nhắc việc (Lần 271)
     const loadAll = async () => {
-      await Promise.all([needTasks && tracker.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load()]);
+      await Promise.all([needTasks && tracker.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load(), rems && rems.load()]);
       if (cur.loadAll === loadAll) $('updatedAt').textContent = Utils.formatDate(new Date());   // đã sang trang khác thì thôi
     };
     // Khung chờ (Lần 113): lúc dữ liệu đang tải, bảng / thẻ số liệu / biểu đồ / lịch tuần hiện các khối xám lấp lánh (như phần bình luận Facebook) để người dùng biết đang tải.
     // Chèn vào vùng còn trống; dữ liệu về là phần hiển thị ghi đè lên, còn sót thì gỡ ở cuối lần tải đầu (hoặc sau 20 giây nếu tải treo)
     const skDone = () => { document.body.classList.remove('sk-loading'); document.querySelectorAll('[data-sk]').forEach(x => x.remove()); };
-    if (needTasks || catalog || pkgs || props || meets) {
+    if (needTasks || catalog || pkgs || props || meets || rems) {
       document.body.classList.add('sk-loading');
       const ln = (w, c = '') => `<div class="sk-ln ${c}" style="width:${w}"></div>`;
       document.querySelectorAll('.table-wrap tbody:empty').forEach(tb => {
@@ -127,6 +128,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.body.classList.remove('set-home');
       ac.abort(); timers.forEach(clearTimeout); extra.forEach(f => { try { f(); } catch { /* đã gỡ */ } });
       if (meets && meets.dispose) meets.dispose();
+      if (rems && rems.dispose) rems.dispose();
       Object.values(tracker.charts || {}).forEach(c => { try { c && c.destroy && c.destroy(); } catch { /* đã hủy */ } });
       document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch { /* đã đóng */ } });
       skDone(); cur.needTasks = null; cur.loadAll = async () => {}; cur.dispose = () => {};

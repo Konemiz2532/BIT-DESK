@@ -1,7 +1,7 @@
 // server/search.js — TÌM KIẾM TOÀN CỤC (Lần 206): một ô tìm → kết quả gom theo loại: nhiệm vụ, cuộc họp, phiếu đề nghị, gói thầu, tài sản (QLTS: mã / tên / serial; KHÔNG tìm mật khẩu hay mã chứng thư số của nhóm nhạy cảm nếu không có quyền).
 // Mọi nguồn dùng ĐÚNG hàm quyền của chức năng đó (visibleTasks, meetings.view, proposals.visibleList, packages.visible, assets.access) — không có đường tắt xem dữ liệu ngoài phạm vi.
 // GET /api/search?q=  (≥ 2 ký tự; mỗi loại tối đa 8 kết quả, kèm tổng số khớp)
-const org = require('./org'), meetings = require('./meetings'), proposals = require('./proposals'), packages = require('./packages'), assets = require('./assets');
+const org = require('./org'), meetings = require('./meetings'), proposals = require('./proposals'), packages = require('./packages'), assets = require('./assets'), todos = require('./todos');
 const { db } = require('./db');
 const fold = s => String(s ?? '').normalize('NFC').toLowerCase();
 const plain = s => fold(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');   // tìm không dấu cũng khớp
@@ -15,6 +15,9 @@ function run(u, q, { visibleTasks }) {
   add('meeting', 'Cuộc họp', 'fa-calendar-days', db.prepare(`SELECT * FROM meetings WHERE day >= ?${meetings.visibleSql(u)} ORDER BY day DESC`).all(from).map(m => meetings.view(u, m, mp)).filter(v => v.full && hit(v.title, v.chair_name, v.content, (v.people_names || []).join(' '))),
     v => ({ title: v.title, sub: `${v.day.split('-').reverse().join('/')} ${v.start} · ${v.place || ''}`, link: `meetings.html?id=${v.id}` }));
   add('proposal', 'Phiếu đề nghị', 'fa-file-pen', proposals.visibleList(u).filter(p => hit(p.title, p.content)), p => ({ title: p.title || `Phiếu #${p.id}`, sub: `#${p.id}`, link: `proposals.html?id=${p.id}` }));
+  // Lần 272: nhắc việc cá nhân — chỉ việc của chính người tìm
+  const dmyT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  add('todo', 'Nhắc việc', 'fa-bell', todos.searchOf(u, hit), r => ({ title: r.title, sub: `${r.status === 'done' ? 'Đã xong' : r.due_at != null ? dmyT(r.due_at) : 'Không hạn'}${r.note ? ' · ' + String(r.note).slice(0, 60) : ''}`, link: `reminders.html?id=${r.id}` }));
   if (packages.pkgOk(u)) add('package', 'Gói thầu', 'fa-gavel', packages.visible(u, db).filter(x => hit(x.name, x.code)), x => ({ title: x.name, sub: x.code || '', link: 'packages.html' }));
   const a = assets.ON ? assets.access(u) : null;
   if (a && (a.device || a.other)) {

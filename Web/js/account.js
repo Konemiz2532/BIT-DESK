@@ -189,7 +189,7 @@ const Account = {
   },
 
   /** Lần 155: chức năng root tắt cho tổ chức của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
-  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
+  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], todo: ['reminders.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
   applyFeatures(u) {
     const f = u && u.features; if (!f) return;   // root: null = không hạn chế
     const here = location.pathname.split('/').pop();

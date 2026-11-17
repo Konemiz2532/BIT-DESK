@@ -13,8 +13,8 @@ const MAX_FAIL = 10;             // lỗi liên tiếp quá số này → bỏ �
 // Chỉ gửi tới máy chủ đẩy chính thức: endpoint do trình duyệt gửi lên, không kiểm thì kẻ xấu lợi dụng server gọi vào mạng nội bộ (SSRF)
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
 /** Nhóm thông báo người dùng tự bật / tắt (trang Cài đặt → Cài đặt thông báo). Mặc định bật hết */
-const CATS = ['msg', 'task', 'proposal', 'meeting', 'approval', 'system'];
-const DEFAULT_PREFS = { ...Object.fromEntries(CATS.map(c => [c, true])), sound: true };
+const CATS = ['msg', 'task', 'proposal', 'meeting', 'approval', 'todo', 'system'];
+const DEFAULT_PREFS = { ...Object.fromEntries(CATS.map(c => [c, true])), sound: true, todoTitle: false };   // todoTitle: hiện tiêu đề nhắc việc trong thông báo đẩy (mặc định TẮT: màn hình khóa ai cũng đọc được)
 
 adb.exec(`CREATE TABLE IF NOT EXISTS push_subs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, session_id INTEGER NOT NULL,
@@ -99,19 +99,19 @@ async function toUser(uid, cat, msg, force = false) {
 }
 
 const cut = (s, n = 120) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-const NOTICE_CAT = { task: 'task', soon: 'task', proposal: 'proposal', meeting: 'meeting', meetings: 'meeting' };
+const NOTICE_CAT = { todo: 'todo', task: 'task', soon: 'task', proposal: 'proposal', meeting: 'meeting', meetings: 'meeting' };
 /** chat.js gọi sau khi lưu một tin: chat = { id, kind, title }, m = { id, userId (người gửi, null = hệ thống), kind, body, link }, members = id người nhận */
 function onMessage(chat, m, members) {
   if (!members.length || m.kind === 'event') return;
   let cat, msg;
-  if (chat.kind === 'notice') { cat = NOTICE_CAT[m.kind] || 'system'; msg = { t: 'Thông báo', b: cut(m.body), u: m.link || `messages.html#c=${chat.id}`, g: 'n' + m.id }; }
+  if (chat.kind === 'notice') { cat = NOTICE_CAT[m.kind] || 'system'; msg = { t: m.kind === 'todo' ? 'Nhắc việc' : 'Thông báo', b: m.kind === 'todo' ? 'Bạn có một nhắc việc' : cut(m.body), u: m.link || `messages.html#c=${chat.id}`, g: 'n' + m.id }; }
   else if (chat.kind === 'approval') { cat = 'approval'; msg = { t: 'Yêu cầu cần phê duyệt', b: cut(m.body), u: `messages.html#c=${chat.id}`, g: 'a' + m.id, hi: 1 }; }
   else {
     const who = (adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(m.userId) || {});
     const name = who.full_name || who.username || 'Một người';
     cat = 'msg'; msg = { t: 'Tin nhắn mới', b: chat.kind === 'group' ? `${name} đã nhắn trong nhóm ${cut(chat.title, 60)}` : `${name} đã gửi tin nhắn cho bạn`, u: `messages.html#c=${chat.id}`, g: 'c' + chat.id, hi: 1 };
   }
-  for (const uid of members) toUser(uid, cat, msg).catch(() => {});
+  for (const uid of members) toUser(uid, cat, m.kind === 'todo' && chat.kind === 'notice' && prefsOf(uid).todoTitle ? { ...msg, b: cut(m.body) } : msg).catch(() => {});   // nhắc việc: người dùng bật "hiện tiêu đề" mới kèm nội dung
 }
 
 /** /api/push/*: khóa công khai, đăng ký / hủy thiết bị, tùy chọn, gửi thử */

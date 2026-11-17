@@ -13,7 +13,7 @@ const Mobile = {
   qlvb() { return document.querySelector('.app-sidebar nav a[href*="qlvb"]'); },
   LABEL: { 'index.html': 'Tổng quan', 'tasks.html': 'Nhiệm vụ', 'proposals.html': 'Phiếu', 'meetings.html': 'Lịch họp', 'certs.html': 'Chứng thư',
     'soon.html': 'Tới hạn', 'ca.html': 'Thống kê CTS', 'minutes.html': 'Biên bản', 'packages.html': 'Gói thầu', 'fields.html': 'Danh mục nhiệm vụ',
-    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reports.html': 'Báo cáo' },
+    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reminders.html': 'Nhắc việc', 'reports.html': 'Báo cáo' },
   LABEL_QLVB: 'Văn bản',                                            // nhãn ngắn của Quản lý văn bản trên thanh dưới
   /** Mục menu trái (đã ẩn / hiện theo quyền bằng CSS data-duty) */
   link(href) { return document.querySelector(`.app-sidebar nav a[href="${href}"]`); },
@@ -165,18 +165,24 @@ const Mobile = {
     const wrap = document.createElement('div'); wrap.className = 'm-fab-wrap m-only d-fab';   // d-fab: máy tính cũng hiện (Lần 208)
     wrap.innerHTML = `<div class="m-fab-scrim"></div><div class="m-fab-menu">
         <a class="m-fab-act task" href="tasks.html?add=1"><i class="fa-solid fa-clipboard-check"></i><span>Thêm nhiệm vụ</span></a>
+        <a class="m-fab-act todo" href="reminders.html?add=1"><i class="fa-solid fa-bell"></i><span>Thêm nhắc việc</span></a>
         <a class="m-fab-act msg" href="messages.html?new=1"><i class="fa-solid fa-pen-to-square"></i><span>Nhắn tin cho…</span></a></div>
       <button type="button" class="m-fab" aria-label="Thêm" aria-expanded="false"><i class="fa-solid fa-plus"></i></button>`;
     document.body.append(wrap);
-    const btn = wrap.querySelector('.m-fab'), task = wrap.querySelector('.task');
+    const btn = wrap.querySelector('.m-fab'), task = wrap.querySelector('.task'), todo = wrap.querySelector('.todo');
     const set = on => { wrap.classList.toggle('open', on); btn.setAttribute('aria-expanded', on); };
     btn.addEventListener('click', () => {
       const add = document.getElementById('taskAdd');
+      todo.hidden = !!(window.__user && window.__user.features && window.__user.features.todo === false);   // tổ chức tắt Nhắc việc: ẩn lựa chọn
       task.hidden = !(can === null ? (add ? !add.hidden : !!window.__canCreate) : can);
       set(!wrap.classList.contains('open'));
     });
     wrap.querySelector('.m-fab-scrim').addEventListener('click', () => set(false));
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape') set(false); });
+    todo.addEventListener('click', ev => {   // đang ở trang Nhắc việc: mở hộp thêm ngay, không tải lại trang
+      const add = document.getElementById('rmAdd');
+      if (add) { ev.preventDefault(); set(false); add.click(); }
+    });
     task.addEventListener('click', ev => {   // đang ở trang Nhiệm vụ: mở form ngay, không tải lại trang
       const add = document.getElementById('taskAdd');
       if (add) { ev.preventDefault(); set(false); add.click(); }

@@ -86,6 +86,8 @@ window.PageInit = api => {
     ['proposal', 'fa-file-pen', 'Phiếu đề nghị', 'Phiếu đề nghị gửi tới bạn, phiếu của bạn được duyệt / trả lại.'],
     ['meeting', 'fa-calendar-days', 'Lịch họp', 'Được mời họp / chủ trì, lịch họp đổi giờ hoặc địa điểm, nhắc lịch họp.'],
     ['approval', 'fa-clipboard-check', 'Yêu cầu cần phê duyệt', 'Yêu cầu xin quyền xem lĩnh vực gửi tới bạn duyệt.'],
+    ['todo', 'fa-bell-concierge', 'Nhắc việc', 'Đến giờ việc cần làm bạn tự đặt ở mục Nhắc việc.'],
+    ['todoTitle', 'fa-eye', 'Hiện tiêu đề việc trong thông báo đẩy', 'Mặc định tắt: màn hình khóa chỉ báo "Bạn có một nhắc việc". Chỉ bật nếu thiết bị của riêng bạn.'],
     ['system', 'fa-bell', 'Thông báo hệ thống', 'Các thông báo khác. Ví dụ: kết quả xin quyền xem lĩnh vực, cảnh báo tài khoản, token sắp hết hạn.'],
     ['sound', 'fa-volume-high', 'Phát âm thanh cho thông báo', '']];
   let prefs = null, busy = false;
@@ -108,7 +110,23 @@ window.PageInit = api => {
     info.textContent = box.checked ? 'Đang bật: thiết bị này nhận thông báo kể cả khi đã đóng app.' : 'Đang tắt. Bật để nhận thông báo kể cả khi đã đóng app.';
     box.disabled = false;
   };
+  // Giờ yên lặng của Nhắc việc (Lần 273): nhắc rơi trong khoảng này được dời tới hết khoảng, không bỏ
+  const renderQuiet = q => {
+    const t = (k, v, lb) => `<label class="set-time"><span>${lb}</span><input type="time" data-q="${k}" value="${Utils.esc(v)}"${q.quiet_on ? '' : ' disabled'}></label>`;
+    $('todoQuiet').innerHTML = `<div class="set-row"><i class="fa-solid fa-moon set-ic"></i><span class="set-txt"><b>Giờ yên lặng</b><small>Nhắc việc đến trong khoảng này sẽ được báo ngay khi hết giờ yên lặng.</small></span>
+      <label class="switch"><input type="checkbox" data-q="quiet_on"${q.quiet_on ? ' checked' : ''}><span></span></label></div>
+      <div class="set-row set-quiet"><span class="set-txt">${t('quiet_from', q.quiet_from, 'Từ')}${t('quiet_to', q.quiet_to, 'Đến')}</span></div>`;
+  };
+  const loadQuiet = async () => {
+    try { renderQuiet(await api.req('GET', '/api/todos/prefs')); $('todoQuietHead').hidden = false; }
+    catch { $('todoQuiet').innerHTML = ''; $('todoQuietHead').hidden = true; }   // tổ chức tắt Nhắc việc / không có quyền: ẩn mục
+  };
+  $('todoQuiet').addEventListener('change', async ev => {
+    const b = ev.target.closest('[data-q]'); if (!b) return; const k = b.dataset.q, v = b.type === 'checkbox' ? b.checked : b.value;
+    try { renderQuiet(await api.req('PUT', '/api/todos/prefs', { [k]: v })); } catch (err) { Utils.showError(err.message); loadQuiet(); }
+  });
   const loadPush = async () => {
+    loadQuiet();
     if (prefs) return devState();
     try { prefs = (await api.req('GET', '/api/push/state')).prefs; renderPrefs(); } catch (err) { Utils.showError(err.message); }
     devState();

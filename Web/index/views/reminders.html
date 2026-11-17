@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Nhắc việc</title>
+</head>
+<body data-page="reminders" data-title="NHẮC VIỆC" data-qlcv-view>
+
+  <main>
+
+      <!-- Nhắc việc cá nhân (Lần 271, thiết kế lại Lần 274): thanh công cụ (tìm + Thêm nhắc việc mở hộp đầy đủ, như trang Nhiệm vụ) + cột lọc + danh sách nhóm; chỉ chủ xem -->
+      <section id="page-reminders" class="page active">
+        <div class="toolbar rm-toolbar">
+          <input id="rmSearch" type="search" placeholder="Tìm nhắc việc theo tiêu đề, ghi chú..." aria-label="Tìm nhắc việc" autocomplete="off" />
+          <button type="button" id="rmAdd" class="btn"><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm nhắc việc</button>
+        </div>
+        <div class="rm">
+          <aside class="rm-side" aria-label="Lọc việc cần làm">
+            <div class="rm-filters" id="rmFilters" role="group" aria-label="Nhóm việc"></div>
+            <p class="rm-hint"><i class="fa-solid fa-lock" aria-hidden="true"></i> Chỉ mình bạn xem được. Đến giờ hệ thống nhắc qua Thông báo và điện thoại.
+              Việc cần giao cho người khác hoặc cần báo cáo: dùng <a href="tasks.html">Nhiệm vụ</a> (hoặc bấm <i class="fa-solid fa-list-check" aria-hidden="true"></i> để chuyển).</p>
+          </aside>
+          <div class="rm-main">
+            <div id="rmList" class="rm-list" aria-live="polite"></div>
+          </div>
+        </div>
+        <dialog id="rmForm"></dialog>
+      </section>
+    </main>
+
+  <script src="js/reminders.js"></script>
+</body>
+</html>

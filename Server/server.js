@@ -4,7 +4,7 @@ const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, FIELDS, tx, setMeta } = require('./db');
 const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
-const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
+const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx'), todos = require('./todos');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
 const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (tổ chức) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -571,7 +571,7 @@ const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/e
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
-const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'meetings', 'packages', 'fields', 'calendar', 'reports', 'profile', 'settings', 'admin', 'messages']);
+const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'meetings', 'packages', 'fields', 'calendar', 'reminders', 'reports', 'profile', 'settings', 'admin', 'messages']);
 const isView = rel => /^\/[^/]+\.html$/i.test(rel) && VIEW_NAMES.has(rel.slice(1, -5));
 const viewCache = new Map();   // tên|loại → { raw, data, html }
 function viewHtml(name, frag) {
@@ -736,7 +736,8 @@ http.createServer(async (req, res) => {
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await finance.handle(req, res, p, user, { readBody, send })) return;
     if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;
-    if (await calendar.handle(req, res, p, user, { send, visibleTasks })) return;
+    if (await calendar.handle(req, res, p, user, { send, visibleTasks, readBody })) return;
+    if (await todos.handle(req, res, p, user, { send, readBody })) return;   // Lần 270: nhắc việc cá nhân (riêng tư tuyệt đối, chỉ chủ)
     if (await gsearch.handle(req, res, p, user, { send, visibleTasks })) return;
     if (/^\/api\/(tasks\/\d+\/checklist|task-templates)/.test(p) && await taskx.handle(req, res, p, user, { send, readBody, authed: () => auth.canWrite(user), visibleTasks, getTask, nextWebStt, isAdmin, ownerOf })) return;   // Lần 207: checklist con + mẫu / lặp lại   // Lần 206: tìm kiếm toàn cục
     if (p.startsWith('/api/reports')) {   // Lần 205: báo cáo tuần / tháng (thống kê thuần, xuất Excel / Word)
@@ -776,6 +777,7 @@ setInterval(() => {
   try { await syncTasks(); } catch (e) { log('Không đồng bộ được nhiệm vụ từ Google Sheet:', e.message); }
   taskx.startRecurring({ nextWebStt }, log);   // Lần 207: nhiệm vụ lặp lại từ mẫu
   assets.startAlerts(log);   // Lần 201: nhắc bảo hành thiết bị sắp hết (QLTS)
+  todos.start(log); // nhắc việc cá nhân: gửi các mốc đến hạn mỗi phút
   reminders.start(log); // nhắc việc hằng ngày (sau lần đồng bộ đầu để số liệu mới nhất; máy chủ bật muộn trong ngày thì gửi bù)
   setInterval(() => syncTasks().catch(e => log('Lỗi đồng bộ:', e.message)), cfg.SYNC_MINUTES * 60000);
   sheetWrite.start();

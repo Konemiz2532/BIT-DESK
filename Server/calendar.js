@@ -4,8 +4,9 @@
 // GET /cal/<mã>.ics (KHÔNG cần đăng nhập — iPhone / Google Calendar không gửi cookie; mã bí mật 32 byte là chìa khóa): CHỈ lịch CỦA CHÍNH người đó (nhiệm vụ mình chủ trì + cuộc họp mình chủ trì / tham dự),
 // không có gói thầu / dữ liệu phòng khác. Tài khoản bị khóa / vô hiệu hóa → 404.
 const crypto = require('crypto'), auth = require('./auth'), org = require('./org'), reminders = require('./reminders'), meetings = require('./meetings'), packages = require('./packages'), assets = require('./assets'), sheet = require('./sheet');
-const { db } = require('./db'), adb = auth.adb;
+const { db } = require('./db'), adb = auth.adb, todos = require('./todos');
 adb.exec('CREATE TABLE IF NOT EXISTS cal_tokens (user_id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)');
+try { adb.exec('ALTER TABLE cal_tokens ADD COLUMN todos INTEGER NOT NULL DEFAULT 1'); } catch { /* đã có cột */ }   // Lần 272: công tắc "gồm cả nhắc việc cá nhân" trong lịch iCal (mặc định bật)
 
 const p2 = n => String(n).padStart(2, '0'), isoD = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, DAYRE = /^\d{4}-\d{2}-\d{2}$/;
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return isoD(d); };
@@ -31,6 +32,7 @@ function events(u, from, to, visibleTasks) {
     }
   }
   for (const w of assets.warrantyBetween(u, from, to)) out.push({ kind: 'asset', id: w.id, title: `Hết bảo hành: ${w.name} (${w.code})`, date: w.warranty_until, link: 'taisan.html#device' });
+  out.push(...todos.calendarEvents(u, from, to));   // Lần 272: nhắc việc cá nhân (riêng tư: chỉ việc của chính người xem)
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')));
 }
 
@@ -55,6 +57,16 @@ function feedFor(uid) {
     if (m.chair_id !== u.id && !mine.has(m.id)) continue;
     ev('meeting-' + m.id, [`DTSTART:${utc(m.day, m.start)}`, `DTEND:${utc(m.day, m.end)}`, `SUMMARY:${ics(m.title || 'Họp')}`, `LOCATION:${ics(meetings.placeOf(m))}`, ...(m.content ? [`DESCRIPTION:${ics(m.content)}`] : []), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Sắp họp', 'TRIGGER:-PT15M', 'END:VALARM']);
   }
+  // Lần 272: nhắc việc cá nhân (công tắc mặc định bật). Việc lặp xuất thành từng lần cụ thể (đúng quy tắc lặp của ứng dụng, không dùng RRULE để khỏi lệch ngày cuối tháng / 29-2)
+  const pref = adb.prepare('SELECT todos FROM cal_tokens WHERE user_id = ?').get(u.id);
+  if (!pref || pref.todos !== 0) {
+    const zulu = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z/, 'Z');
+    for (const x of todos.feedItems(u.id, Date.now() - 30 * 864e5, Date.now() + 365 * 864e5)) {
+      const d0 = isoD(new Date(x.at)), alarms = x.leads.flatMap(l => { const off = x.allDay ? todos.ALL_DAY_HOUR * 60 - l : -l, trig = off >= 0 ? `PT${off}M` : `-PT${-off}M`; return ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${ics(x.title)}`, `TRIGGER:${trig}`, 'END:VALARM']; });
+      ev(`todo-${x.id}-${x.at}`, [...(x.allDay ? [`DTSTART;VALUE=DATE:${d0.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(d0, 1).replace(/-/g, '')}`] : [`DTSTART:${zulu(x.at)}`, `DTEND:${zulu(x.at + 15 * 60000)}`]),
+        `SUMMARY:${ics(x.title)}`, ...(x.note ? [`DESCRIPTION:${ics(x.note)}`] : []), 'TRANSP:TRANSPARENT', 'CATEGORIES:Nhắc việc', ...alarms]);
+    }
+  }
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Project-91//Lich cong tac//VI', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${ics('Project-91 — Lịch của tôi')}`, 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H', ...L, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
 }
 /** Công khai: GET /cal/<mã>.ics */
@@ -64,7 +76,7 @@ function serveIcs(req, res, p) {
   res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'inline; filename="lich-cua-toi.ics"' }); res.end(body);
 }
 
-async function handle(req, res, p, u, { send, visibleTasks }) {
+async function handle(req, res, p, u, { send, visibleTasks, readBody }) {
   if (p !== '/api/calendar' && !p.startsWith('/api/calendar/')) return false;
   const ok = (c, o) => (send(res, c, o), true), q = new URL(req.url, 'http://x').searchParams;
   if (p === '/api/calendar' && req.method === 'GET') {
@@ -72,8 +84,9 @@ async function handle(req, res, p, u, { send, visibleTasks }) {
     if (to < from || new Date(to) - new Date(from) > 400 * 864e5) return ok(400, { error: 'Khoảng ngày không hợp lệ (tối đa 400 ngày).' });
     return ok(200, { from, to, events: events(u, from, to, visibleTasks) });
   }
-  if (p === '/api/calendar/feed' && req.method === 'GET') return ok(200, { path: `/cal/${tokenOf(u.id)}.ics` });
-  if (p === '/api/calendar/feed/reset' && req.method === 'POST') { const t = reset(u.id); auth.audit(u, 'calendar_feed_reset', 'Đặt lại địa chỉ đăng ký lịch', req); return ok(200, { path: `/cal/${t}.ics` }); }
+  if (p === '/api/calendar/feed' && req.method === 'GET') { const t = tokenOf(u.id); return ok(200, { path: `/cal/${t}.ics`, todos: (adb.prepare('SELECT todos FROM cal_tokens WHERE user_id = ?').get(u.id) || {}).todos !== 0 }); }
+  if (p === '/api/calendar/feed/prefs' && req.method === 'POST') { const d = await readBody(req); tokenOf(u.id); adb.prepare('UPDATE cal_tokens SET todos = ? WHERE user_id = ?').run(d && d.todos === false ? 0 : 1, u.id); return ok(200, { todos: !(d && d.todos === false) }); }
+  if (p === '/api/calendar/feed/reset' && req.method === 'POST') { const t = reset(u.id); auth.audit(u, 'calendar_feed_reset', 'Đặt lại địa chỉ đăng ký lịch', req); return ok(200, { path: `/cal/${t}.ics`, todos: (adb.prepare('SELECT todos FROM cal_tokens WHERE user_id = ?').get(u.id) || {}).todos !== 0 }); }
   return ok(404, { error: 'Không có API này' });
 }
 module.exports = { handle, serveIcs, events, feedFor };

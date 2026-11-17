@@ -11,6 +11,7 @@
   --t-0f2a55: #0f2a55;
   --t-0f5952: #0f5952;
   --t-0f766e: #0f766e;
+  --b-0f766e: #0f766e;   /* Lần 274: nền nút "Thêm nhắc việc" ở bảng cộng nổi */
   --t-12305a: #12305a;
   --t-12306b: #12306b;
   --t-14532d: #14532d;
@@ -234,6 +235,7 @@ html[data-theme="dark"] {
   --t-0f2a55: #b9cded;
   --t-0f5952: #b7ede8;
   --t-0f766e: #a5ede7;
+  --b-0f766e: #0f766e;
   --t-12305a: #b7cceb;
   --t-12306b: #acc1eb;
   --t-14532d: #bbeace;

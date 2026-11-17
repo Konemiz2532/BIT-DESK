@@ -1381,9 +1381,10 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
   .m-fab-act i { display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 7px; background: var(--b-ffffff); font-size: 14px; }
   .m-fab-act.task { background: var(--b-15803d); } .m-fab-act.task i { color: var(--t-15803d); }
   .m-fab-act.msg { background: var(--b-b45309); } .m-fab-act.msg i { color: var(--t-b45309); }
+  .m-fab-act.todo { background: var(--b-0f766e, var(--b-15803d)); } .m-fab-act.todo i { color: var(--t-0f766e); }   /* Lần 274: Thêm nhắc việc */
   .m-fab-wrap.open .m-fab-menu { pointer-events: auto; }
   .m-fab-wrap.open .m-fab-act { opacity: 1; transform: none; }
-  .m-fab-wrap.open .m-fab-act.msg { transition-delay: 0s; } .m-fab-wrap.open .m-fab-act.task { transition-delay: .05s; }   /* bung từ dưới lên */
+  .m-fab-wrap.open .m-fab-act.msg { transition-delay: 0s; } .m-fab-wrap.open .m-fab-act.todo { transition-delay: .03s; } .m-fab-wrap.open .m-fab-act.task { transition-delay: .06s; }   /* bung từ dưới lên */
   body:has(.m-fab-wrap) .to-top { bottom: calc(140px + env(safe-area-inset-bottom)); }   /* nút lên đầu trang: trên nút cộng */
   html.m-app body:has(.m-fab-wrap) .to-top { bottom: 158px; }
   /* Đang bung 2 nút: nút lên đầu trang bị đẩy lên trên nút "Thêm nhiệm vụ" (menu: 70px trên đáy nút cộng + 2 viên 52px + khe 12px ≈ 186px) */
@@ -1876,7 +1877,8 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 .uc-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid currentColor; background: none; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; opacity: .55; }
 .uc-chip.on { opacity: 1; background: color-mix(in srgb, currentColor 14%, var(--b-ffffff)); }
 .uc-chip b { font-weight: 700; }
-.uc-chip.task, .uc-ev.task { color: var(--t-b9770e); } .uc-chip.meeting, .uc-ev.meeting { color: var(--t-2563eb); } .uc-chip.package, .uc-ev.package { color: var(--t-15803d); } .uc-chip.asset, .uc-ev.asset { color: var(--t-5b21b6); }
+.uc-chip.task, .uc-ev.task { color: var(--t-b9770e); } .uc-chip.meeting, .uc-ev.meeting { color: var(--t-2563eb); } .uc-chip.package, .uc-ev.package { color: var(--t-15803d); } .uc-chip.asset, .uc-ev.asset { color: var(--t-5b21b6); } .uc-chip.todo, .uc-ev.todo { color: var(--t-0f766e); }
+.uc-chk { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 8px 0 2px; font-size: 14px; cursor: pointer; } .uc-chk input { width: 20px; height: 20px; accent-color: var(--sk-acc, var(--t-1a3a6b)); flex: none; }   /* Lần 272: công tắc nhắc việc trong hộp thoại iCal */
 .ucal-body { background: var(--sk-card, var(--b-ffffff)); border-radius: 20px; box-shadow: var(--sk-shadow, none); padding: 10px; }
 .uc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .uc-dow { padding: 6px 4px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--sk-mut, var(--t-64748b)); }
@@ -1945,6 +1947,7 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
   .m-fab-act i { display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 7px; background: var(--b-ffffff); font-size: 14px; }
   .m-fab-act.task { background: var(--b-15803d); } .m-fab-act.task i { color: var(--t-15803d); }
   .m-fab-act.msg { background: var(--b-b45309); } .m-fab-act.msg i { color: var(--t-b45309); }
+  .m-fab-act.todo { background: var(--b-0f766e, var(--b-15803d)); } .m-fab-act.todo i { color: var(--t-0f766e); }   /* Lần 274: Thêm nhắc việc */
   .m-fab-wrap.open .m-fab-menu { pointer-events: auto; }
   .m-fab-wrap.open .m-fab-act { opacity: 1; transform: none; }
   .m-fab-wrap.open .m-fab-act.msg { transition-delay: 0s; } .m-fab-wrap.open .m-fab-act.task { transition-delay: .05s; }   /* bung từ dưới lên */
