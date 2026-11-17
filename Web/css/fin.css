@@ -610,7 +610,7 @@ main:focus { outline: none; }
 /* Lần 222: ngân sách theo mục chi + khoản chi định kỳ */
 .fx-bud .fx-bud-n { display: block; margin-top: 4px; font-size: 12px; font-weight: 700; }
 .fx-ramt { font-weight: 800; font-size: 13.5px; white-space: nowrap; }
-.fx-recp, .fx-budp { margin-bottom: 20px; }
+.fx-recp, .fx-budp, .fx-goalp, .fx-loanp { margin-bottom: 20px; }
 .fx-bud-list { margin-top: 6px; }
 .fx-bud-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
 .fx-bud-row em { flex: 1; min-width: 0; font-style: normal; font-weight: 600; font-size: 13.5px; }

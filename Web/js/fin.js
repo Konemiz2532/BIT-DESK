@@ -807,7 +807,7 @@
   };
   const goalSection = d => `<div class="fx-h"><span>Mục tiêu tiết kiệm</span><button type="button" class="fx-link" data-act="add-goal">+ Thêm mục tiêu</button></div>
     ${(d.goals || []).length ? `<div class="fx-goals">${d.goals.map(goalCard).join('')}</div>` : '<p class="mut" style="font-size:12.5px;margin:0 0 6px">Tùy chọn: đặt mục tiêu (mua laptop, du lịch…) rồi gửi tiền vào để theo dõi tiến độ. Không có mục tiêu vẫn tiết kiệm được — bấm “Tiết kiệm” ở thẻ số dư.</p>'}`;
-  const goalPanel = d => (d.goals || []).length ? `<section class="fx-panel"><h3>Mục tiêu tiết kiệm <a class="fx-link" href="#savings">Xem chi tiết</a></h3>${d.goals.slice(0, 4).map(g => { const pc = Math.min(100, Math.round(g.saved / g.target * 100));
+  const goalPanel = d => (d.goals || []).length ? `<section class="fx-panel fx-goalp"><h3>Mục tiêu tiết kiệm <a class="fx-link" href="#savings">Xem chi tiết</a></h3>${d.goals.slice(0, 4).map(g => { const pc = Math.min(100, Math.round(g.saved / g.target * 100));
     return `<div class="fx-catrow"><div><b>${esc(g.name)}</b><span>${vnd(g.saved)} / ${vnd(g.target)} · ${pc}%</span></div><div class="fx-bar" style="--c:${g.saved >= g.target ? '#0D9488' : '#6366F1'}"><i style="width:${pc}%"></i></div></div>`; }).join('')}</section>` : '';
   function savingsDialog(a, mode, goalId) {
     mode = mode || 'in'; const goals = D.goals || [], moves = (D.saveMoves || []).filter(x => x.accountId === a.id).slice(0, 5);
@@ -865,7 +865,7 @@
       ${all.length ? `<div class="fx-goals">${all.slice().sort((x, y) => (x.remaining <= 0) - (y.remaining <= 0)).map(loanCard).join('')}</div>` : '<p class="mut" style="font-size:12.5px;margin:0 0 6px">Tùy chọn: ghi lại tiền bạn đi vay hoặc cho người khác vay, theo dõi đã trả bao nhiêu và hạn hẹn. Tiền vay / trả nợ không tính là thu hay chi tiêu.</p>'}`; };
   const loanPanel = d => { const t = loanTotals(d); if (!t.open.length) return '';
     const soon = t.open.filter(l => l.due).sort((x, y) => x.due.localeCompare(y.due)).slice(0, 3);
-    return `<section class="fx-panel"><h3>Khoản vay <a class="fx-link" href="#loans">Xem chi tiết</a></h3><div class="fx-list">
+    return `<section class="fx-panel fx-loanp"><h3>Khoản vay <a class="fx-link" href="#loans">Xem chi tiết</a></h3><div class="fx-list">
       <div><span class="t"><b>Tôi nợ</b></span><span class="fx-ramt neg">${vnd(t.owe)}</span></div><div><span class="t"><b>Nợ tôi</b></span><span class="fx-ramt pos">${vnd(t.owed)}</span></div>
       ${soon.map(l => `<div><span class="t"><b>${esc(l.person)}</b><small>${LDIR[l.dir]} · hẹn ${dmy(l.due)}${l.due < today() ? ' · quá hạn' : ''}</small></span><span class="fx-ramt">${vnd(l.remaining)}</span></div>`).join('')}</div></section>`; };
   /** Dòng "Ghi vào tài khoản?" + chọn tài khoản (dùng chung cho vay mới và trả / thu nợ) */
