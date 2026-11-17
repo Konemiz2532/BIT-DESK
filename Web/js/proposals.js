@@ -190,7 +190,7 @@ class ProposalPage {
       </div>
       <div class="dlg-scroll">
         <div class="td-body"><p class="td-lbl">Tiêu đề</p><p class="td-title">${e(x.title)}${x.urgent ? ' <span class="badge s-bad">Khẩn</span>' : ''}</p>
-          ${x.meeting ? `<a class="prop-meet-link" href="meetings.html?id=${x.meeting.id}"><i class="fa-solid fa-calendar-days"></i> Cuộc họp: ${e(x.meeting.title)} — ${x.meeting.start}–${x.meeting.end} ${x.meeting.day.split('-').reverse().join('/')} · ${e(x.meeting.place)}${x.meeting.status === 'cancelled' ? ' <b>(đã hủy)</b>' : ''}</a>` : ''}</div>
+          ${x.meeting ? `<a class="prop-meet-link" href="calendar.html?id=${x.meeting.id}"><i class="fa-solid fa-calendar-days"></i> Cuộc họp: ${e(x.meeting.title)} — ${x.meeting.start}–${x.meeting.end} ${x.meeting.day.split('-').reverse().join('/')} · ${e(x.meeting.place)}${x.meeting.status === 'cancelled' ? ' <b>(đã hủy)</b>' : ''}</a>` : ''}</div>
         <ol class="prop-flow${closed ? ' stop' : ''}">${flow.map((s, k) => `<li class="${closed ? '' : k < cur ? 'done' : k === cur ? 'now' : ''}">${e({ draft: 'Người trình ký', approval: 'Trưởng phòng duyệt', sent: 'Đã gửi', received: 'Đã tiếp nhận', processing: 'Đang xử lý', processed: 'Đã xử lý', done: 'Hoàn thành' }[s])}</li>`).join('')}
           ${closed ? `<li class="now bad">${e(x.status_name)}</li>` : ''}</ol>
         <div class="td-info">

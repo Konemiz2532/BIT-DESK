@@ -8,7 +8,7 @@ db.exec('CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, featu
 
 const FEATURES = [
   { key: 'proposals', label: 'Phiếu đề nghị', def: true, pages: ['proposals.html'], api: ['/api/proposals'] },
-  { key: 'meetings', label: 'Lịch họp', def: true, pages: ['meetings.html'], api: ['/api/meetings'] },
+  { key: 'meetings', label: 'Lịch họp (đặt họp, phòng họp trên Lịch công tác)', def: true, pages: [], api: ['/api/meetings'] },
   { key: 'todo', label: 'Nhắc việc cá nhân', def: true, pages: ['reminders.html'], api: ['/api/todos'] },
   { key: 'propsign', label: 'Ký số phiếu đề nghị (người trình + trưởng phòng, token VGCA)', def: false, pages: [], api: [] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },

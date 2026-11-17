@@ -1063,12 +1063,12 @@ a.att-file:hover { border-color: var(--l-93c5fd); background: var(--b-eff6ff); }
 .seg button + button { border-left: 1px solid var(--l-cbd5e1); } .seg button.on { background: var(--b-1d4ed8); color: var(--t-ffffff); }
 /* Lịch kiểu HanoiWork (Lần 86): trái = Tạo sự kiện + lịch nhỏ + lọc; phải = thanh tiêu đề + lưới giờ (Ngày / Tuần) / Tháng / Danh sách. Trang kín chiều cao, chỉ lưới cuộn */
 @media (min-width: 861px) { /* máy tính: trang kín màn hình, chỉ lưới giờ / danh sách cuộn (như trang Tin nhắn) */
-  body[data-page="meetings"] { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
-  body[data-page="meetings"] .app-main-wrap { min-height: 0; }
-  body[data-page="meetings"] .app-main-wrap main { overflow: hidden; }
+  body[data-page="calendar"] { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  body[data-page="calendar"] .app-main-wrap { min-height: 0; }
+  body[data-page="calendar"] .app-main-wrap main { overflow: hidden; }
 }
-body[data-page="meetings"] .app-main-wrap main { display: flex; flex-direction: column; min-height: 0; }
-body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+body[data-page="calendar"] .app-main-wrap main { display: flex; flex-direction: column; min-height: 0; }
+body[data-page="calendar"] #page-calendar.active { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .mcal { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); background: var(--b-ffffff); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
 .mcal-side { display: flex; flex-direction: column; gap: 14px; padding: 16px 14px; border-right: 1px solid var(--l-e5e7eb); overflow-y: auto; }
 .mcal-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-radius: 10px; background: var(--b-dbeafe); color: var(--t-1d4ed8); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
@@ -1087,6 +1087,7 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
 .mcal-filters .btn { align-self: flex-start; }
 .mcal-legend { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--t-475569); }
 .mcal-legend span { display: flex; align-items: center; gap: 8px; } .mcal-legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex-shrink: 0; }
+.mcal-ics { width: 100%; min-height: 40px; justify-content: center; gap: 8px; margin-top: 4px; }
 .mcal-note { margin: auto 0 0; font-size: 12px; color: var(--t-64748b); line-height: 1.5; }
 .mcal-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .mcal-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 18px; border-bottom: 1px solid var(--l-e5e7eb); }
@@ -1121,6 +1122,18 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
 .mg-ev span { font-weight: 600; color: color-mix(in srgb, var(--c) 70%, var(--t-0f172a)); white-space: nowrap; } .mg-ev .p { font-weight: 400; color: var(--t-475569); overflow: hidden; text-overflow: ellipsis; }
 .mg-ev.short { flex-direction: row; align-items: center; gap: 6px; padding: 2px 6px; } .mg-ev.short b { white-space: nowrap; } .mg-ev.short .p { display: none; }
 .mg-ev.masked b { font-style: italic; color: var(--t-64748b); }
+/* Lần 278 (gộp lịch, đợt 2): lớp ngoài họp — nút lọc lớp, hàng "Cả ngày", khối nhắc việc trên lưới */
+.cal-layers { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-layers .uc-chip { min-height: 36px; padding: 0 11px; font-size: 12.5px; gap: 6px; transition: opacity .15s, background .15s; }
+.cal-layers .uc-chip:focus-visible { outline: 2px solid var(--l-3b82f6); outline-offset: 2px; }
+.mg-allday { display: grid; grid-template-columns: 64px repeat(var(--cols), minmax(0, 1fr)); border-bottom: 1px solid var(--l-e5e7eb); padding-right: var(--sbw, 0px); overflow: hidden; scrollbar-gutter: stable; background: var(--b-fcfcfd); }
+.mg-adl { align-self: start; padding: 8px 8px 0 0; text-align: right; font-size: 10.5px; color: var(--t-64748b); }
+.mg-adc { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 3px; border-left: 1px solid var(--l-eef1f5); }
+.mg-allday .uc-ev { min-height: 22px; }
+.mg-ev.todo b { white-space: nowrap; } .mg-ev.todo i { flex: none; font-size: 10px; color: var(--c); }
+.mg-ev.late, .mm-ev.late, .mw-item.late { box-shadow: inset 3px 0 0 var(--t-c0392b); }
+.mm-ev.ex i { border-radius: 2px; }
+@media (max-width: 860px) { .mg-allday { grid-template-columns: 48px repeat(var(--cols), minmax(0, 1fr)); } }
 /* Tháng */
 .mmonth { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mm-head { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--l-e5e7eb); } .mm-head div { padding: 8px; text-align: center; font-size: 12px; font-weight: 600; color: var(--t-475569); }

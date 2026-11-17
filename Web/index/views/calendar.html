@@ -7,22 +7,49 @@
 <body data-page="calendar" data-title="LỊCH CÔNG TÁC" data-qlcv-view>
 
   <main>
-      <!-- Lịch công tác hợp nhất (Lần 204): nhiệm vụ (hạn) + cuộc họp + gói thầu + thiết bị hết bảo hành; đăng ký iCal vào Lịch iPhone. Dữ liệu: GET /api/calendar (Server/calendar.js) -->
+
+      <!-- Lịch công tác (Lần 276: gộp Lịch họp + Lịch công tác; nền = Lịch họp kiểu HanoiWork, Lần 86): trái = Tạo sự kiện + lịch tháng nhỏ + bộ lọc; phải = thanh tiêu đề (Tuần 45 · Tháng 11, 2026, ‹ ›, Ngày / Tuần / Tháng / Danh sách, Hôm nay) + lưới giờ -->
       <section id="page-calendar" class="page active">
-        <div class="ucal-bar">
-          <span class="ucal-nav"><button type="button" id="ucPrev" aria-label="Trước"><i class="fa-solid fa-chevron-left"></i></button><button type="button" id="ucToday" class="btn ghost">Hôm nay</button><button type="button" id="ucNext" aria-label="Sau"><i class="fa-solid fa-chevron-right"></i></button></span>
-          <h2 class="ucal-title" id="ucTitle"></h2>
-          <span class="ucal-right">
-            <span class="ucal-views" role="tablist" aria-label="Chế độ xem"><button type="button" data-v="month" class="on">Tháng</button><button type="button" data-v="week">Tuần</button><button type="button" data-v="list">Danh sách</button></span>
-            <button type="button" class="btn ghost" id="ucIcs"><i class="fa-solid fa-calendar-plus"></i> Đăng ký vào Lịch iPhone</button>
-          </span>
+        <div class="mcal">
+          <aside class="mcal-side">
+            <div class="mcal-viewrow"><select id="meetViews" aria-label="Chế độ xem"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="list">Danh sách</option></select><button type="button" class="btn ghost" id="meetToday">Hôm nay</button></div>
+            <div class="mini-cal" id="meetMini"></div>
+            <div class="mcal-filters">
+              <div class="cal-layers" id="calLayers" role="group" aria-label="Lớp hiển thị trên lịch"></div>
+              <input id="meetSearch" type="search" placeholder="Tìm trong lịch: họp, việc, nhắc việc..." aria-label="Tìm trong lịch" />
+              <select id="meetWho" aria-label="Lọc"><option value="">Tất cả cuộc họp</option><option value="mine">Cuộc họp của tôi</option></select>
+              <select id="meetRoom" aria-label="Lọc địa điểm"><option value="">Mọi địa điểm</option></select>
+              <div class="mcal-legend" id="meetLegend"></div>
+              <button id="meetRooms" class="btn ghost small" hidden title="Thêm / sửa phòng họp (chỉ quản trị viên)"><i class="fa-solid fa-door-open"></i> Phòng họp</button>
+            </div>
+            <button type="button" class="btn ghost small mcal-ics" id="meetIcs"><i class="fa-solid fa-calendar-plus"></i> Đăng ký vào Lịch iPhone</button>
+            <p class="mcal-note"><i class="fa-solid fa-circle-info"></i> Đặt phòng không cần duyệt; phòng đã có người đặt trùng giờ thì không đăng ký được.
+              Cần Văn phòng chuẩn bị (hội trường, âm thanh, nước uống...): mở cuộc họp, bấm <b>Đề nghị chuẩn bị họp</b>.</p>
+          </aside>
+          <div class="mcal-main">
+            <div class="mcal-bar">
+              <h2 class="mcal-title" id="meetWeekLabel"></h2>
+              <span class="mcal-nav" id="meetWeekNav"><button type="button" id="meetPrev" aria-label="Trước"><i class="fa-solid fa-chevron-left"></i></button><button type="button" id="meetNext" aria-label="Sau"><i class="fa-solid fa-chevron-right"></i></button></span>
+              <span class="muted-s" id="meetTotal"></span>
+              <span class="mcal-right">
+                <select id="meetRange" aria-label="Khoảng thời gian"><option value="next">Sắp tới</option><option value="past">Đã qua (1 năm)</option><option value="cancelled">Đã hủy (sắp tới)</option></select>
+                <button id="meetAdd" class="mcal-add"><i class="fa-solid fa-circle-plus"></i> Lên lịch</button>
+              </span>
+            </div>
+            <div class="mcal-body" id="meetWeek"></div>
+            <div class="table-wrap" id="meetListWrap" hidden><table id="meetTable">
+              <thead><tr><th>Ngày</th><th>Giờ</th><th>Nội dung</th><th>Địa điểm</th><th>Chủ trì / phụ trách</th><th>Trạng thái</th></tr></thead><tbody></tbody></table></div>
+          </div>
         </div>
-        <div class="ucal-chips" id="ucChips"></div>
-        <div id="ucBody" class="ucal-body"><div class="muted-s" style="padding:30px;text-align:center">Đang tải lịch…</div></div>
-        <dialog id="ucDialog"></dialog>
+        <dialog id="meetDialog"></dialog>
+        <dialog id="meetForm"></dialog>
+        <dialog id="icsDialog"></dialog>
+        <dialog id="calDialog"></dialog>
       </section>
     </main>
 
-  <script src="js/calendar.js"></script>
+  <script src="js/calendar-layers.js"></script>
+  <script src="js/meetings.js"></script>
+  <script src="js/calendar-ics.js"></script>
 </body>
 </html>

@@ -178,7 +178,7 @@ const Account = {
   },
 
   /** Lần 159: lãnh đạo cấp 1 CHỈ XEM nhiệm vụ / họp / đấu thầu → ẩn các mục menu khác (máy chủ chặn thật: PROV_READONLY) và đưa về Tổng quan nếu mở trang khác */
-  PROV_PAGES: ['index.html', 'tasks.html', 'soon.html', 'meetings.html', 'packages.html', 'profile.html', 'settings.html', 'change-password.html', 'login.html'],
+  PROV_PAGES: ['index.html', 'tasks.html', 'soon.html', 'calendar.html', 'packages.html', 'profile.html', 'settings.html', 'change-password.html', 'login.html'],
   applyProv(u) {
     const prov = !!u && Role.isProv(u); document.body.classList.toggle('is-prov', prov);
     if (!prov) return;
@@ -189,7 +189,7 @@ const Account = {
   },
 
   /** Lần 155: chức năng root tắt cho tổ chức của người dùng → ẩn mục menu (data-off, mobile.js đọc) và đưa về Tổng quan nếu đang mở trang đó. Máy chủ vẫn chặn API thật (403) */
-  FEATURE_PAGES: { proposals: ['proposals.html'], meetings: ['meetings.html'], todo: ['reminders.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
+  FEATURE_PAGES: { proposals: ['proposals.html'], todo: ['reminders.html'], pkg: ['packages.html'], cts: ['ca.html', 'certs.html', 'minutes.html', 'units.html'], qlts: ['taisan.html'] },
   applyFeatures(u) {
     const f = u && u.features; if (!f) return;   // root: null = không hạn chế
     const here = location.pathname.split('/').pop();

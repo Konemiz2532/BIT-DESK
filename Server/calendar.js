@@ -13,7 +13,7 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d
 const PKG_DATES = [['close_date', 'Đóng thầu'], ['contract_end', 'Hết hạn hợp đồng'], ['guarantee_end', 'Hết hạn bảo lãnh']];
 
 /** Sự kiện người u xem được trong [from, to] (yyyy-mm-dd) */
-function events(u, from, to, visibleTasks) {
+function events(u, from, to, visibleTasks, noMeet) {
   const out = [], today = isoD(new Date());
   for (const t of visibleTasks(u)) {
     if (t.done || (t.source !== 'web' && t.progress >= 1)) continue;
@@ -22,8 +22,8 @@ function events(u, from, to, visibleTasks) {
     out.push({ kind: 'task', id: t.id, title: t.task, date: d, time: `${p2(t.dl_hour || 17)}:00`, who: t.owner || '', late: d < today, link: `tasks.html?task=${t.id}` });
   }
   const mp = meetings.names();
-  for (const x of db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ? AND status = 'active'${meetings.visibleSql(u)} ORDER BY day, start`).all(from, to)) {
-    const v = meetings.view(u, x, mp); out.push({ kind: 'meeting', id: x.id, title: v.title, date: x.day, time: x.start, end: x.end, who: v.chair_name || '', place: v.place || '', link: `meetings.html?id=${x.id}` });
+  if (!noMeet) for (const x of db.prepare(`SELECT * FROM meetings WHERE day >= ? AND day <= ? AND status = 'active'${meetings.visibleSql(u)} ORDER BY day, start`).all(from, to)) {
+    const v = meetings.view(u, x, mp); out.push({ kind: 'meeting', id: x.id, title: v.title, date: x.day, time: x.start, end: x.end, who: v.chair_name || '', place: v.place || '', link: `calendar.html?id=${x.id}` });
   }
   if (packages.pkgOk(u)) {
     for (const x of packages.visible(u, db)) {
@@ -82,7 +82,7 @@ async function handle(req, res, p, u, { send, visibleTasks, readBody }) {
   if (p === '/api/calendar' && req.method === 'GET') {
     const from = DAYRE.test(q.get('from') || '') ? q.get('from') : isoD(new Date()), to = DAYRE.test(q.get('to') || '') ? q.get('to') : addDays(from, 42);
     if (to < from || new Date(to) - new Date(from) > 400 * 864e5) return ok(400, { error: 'Khoảng ngày không hợp lệ (tối đa 400 ngày).' });
-    return ok(200, { from, to, events: events(u, from, to, visibleTasks) });
+    return ok(200, { from, to, events: events(u, from, to, visibleTasks, q.get('nomeet') === '1') });
   }
   if (p === '/api/calendar/feed' && req.method === 'GET') { const t = tokenOf(u.id); return ok(200, { path: `/cal/${t}.ics`, todos: (adb.prepare('SELECT todos FROM cal_tokens WHERE user_id = ?').get(u.id) || {}).todos !== 0 }); }
   if (p === '/api/calendar/feed/prefs' && req.method === 'POST') { const d = await readBody(req); tokenOf(u.id); adb.prepare('UPDATE cal_tokens SET todos = ? WHERE user_id = ?').run(d && d.todos === false ? 0 : 1, u.id); return ok(200, { todos: !(d && d.todos === false) }); }

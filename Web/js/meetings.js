@@ -1,4 +1,4 @@
-// js/meetings.js — trang Lịch họp: lịch Ngày / Tuần / Tháng (lưới giờ kiểu HanoiWork, Lần 86) + Danh sách, đăng ký cuộc họp (đặt phòng họp, chọn chủ trì, thành phần),
+// js/meetings.js — trang Lịch công tác (nền Lịch họp): lịch Ngày / Tuần / Tháng (lưới giờ kiểu HanoiWork, Lần 86) + Danh sách, đăng ký cuộc họp (đặt phòng họp, chọn chủ trì, thành phần),
 // sửa / dời / hủy, đề nghị chuẩn bị họp (mở phiếu đề nghị đã điền sẵn). Quy tắc (trùng phòng, họp riêng tư, quyền) nằm ở server/meetings.js.
 // Bấm ô trống trên lưới giờ = đăng ký cuộc họp đúng ngày / giờ đó. Điện thoại: chế độ Tuần hiện dạng danh sách theo ngày (7 cột quá hẹp).
 const MEET_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#db2777', '#0891b2']; // màu theo phòng họp (thứ tự trong danh mục)
@@ -9,8 +9,10 @@ const HOUR_PX = 56; // chiều cao 1 giờ trên lưới
 class MeetingPage {
   /** Lần 211 (SPA): rời trang → dừng bộ đếm, bỏ qua sự kiện cũ (không vẽ vào trang khác) */
   dispose() { this.dead = true; clearInterval(this._iv); }
+  /** Tổ chức tắt Lịch họp: chỉ ẩn lớp Họp (đọc lúc dùng vì thông tin tài khoản về sau khi trang dựng) */
+  get meetOn() { const f = window.__user && window.__user.features; return !(f && f.meetings === false); }
   constructor(api) {
-    this.api = api; this.rows = []; this.meta = null; this.bound = false;
+    this.api = api; this.rows = []; this.meta = null; this.bound = false; this.L = new CalLayers(api);
     let v = 'week'; try { v = localStorage.getItem('meetView') || 'week'; } catch { /* bỏ qua */ }
     this.view = ['day', 'week', 'month', 'list'].includes(v) ? v : 'week'; this.date = new Date(); this.date.setHours(0, 0, 0, 0); this.range = 'next';
     this.mini = new Date(this.date.getFullYear(), this.date.getMonth(), 1); // tháng đang xem ở lịch nhỏ
@@ -32,13 +34,16 @@ class MeetingPage {
   }
 
   async load() {
+    if (!window.__user) await new Promise(r => { const f = () => { window.removeEventListener('userchange', f); r(); }; window.addEventListener('userchange', f); setTimeout(f, 4000); });   // chờ biết tổ chức có bật Lịch họp không
     try {
-      this.meta = this.meta || await this.api.req('GET', '/api/meetings/meta');
       const today = new Date(), [from, to] = this.view !== 'list' ? this.span()
         : this.range === 'past' ? [MeetingPage.add(today, -365), MeetingPage.add(today, -1)] : [today, MeetingPage.add(today, 365)];
-      this.rows = await this.api.req('GET', `/api/meetings?from=${MeetingPage.iso(from)}&to=${MeetingPage.iso(to)}`);
+      const f = MeetingPage.iso(from), t = MeetingPage.iso(to), lf = this.view === 'list' ? (this.range === 'next' ? [MeetingPage.iso(today), MeetingPage.iso(MeetingPage.add(today, 90))] : null) : [f, t];   // Danh sách: lớp khác chỉ cho 'Sắp tới' (90 ngày)
+      if (this.meetOn) this.meta = this.meta || await this.api.req('GET', '/api/meetings/meta'); else this.meta = { rooms: [], admin: false };
+      const [rows] = await Promise.all([this.meetOn ? this.api.req('GET', `/api/meetings?from=${f}&to=${t}`) : [], this.L.fetch(...(lf || ['', '']))]);
+      this.rows = rows;
       this.fillRooms(); this.render(); this.bind(); Utils.showError('');
-      const q = new URLSearchParams(location.search); // đến từ thông báo: meetings.html?id=12
+      const q = new URLSearchParams(location.search); // đến từ thông báo: calendar.html?id=12
       if (q.has('id') && !this.opened) { this.opened = true; this.openDetail(+q.get('id')); }
     } catch (err) { console.error(err); Utils.showError('Lỗi tải lịch họp: ' + err.message); }
   }
@@ -53,6 +58,7 @@ class MeetingPage {
   }
   filtered() {
     const $ = id => document.getElementById(id), room = $('meetRoom').value, mine = $('meetWho').value === 'mine', q = Utils.fold($('meetSearch').value);
+    if (!this.meetOn || !this.L.on('meeting')) return [];
     return this.rows.filter(x => (!room || (room === 'online' || room === 'other' ? x.location_kind === room : String(x.room_id) === room && x.location_kind === 'room'))
       && (!mine || x.mine) && (this.view !== 'list' ? x.status === 'active' : this.range === 'cancelled' ? x.status === 'cancelled' : x.status === 'active')
       && (!q || Utils.fold([x.title, x.place, x.chair_name, (x.people_names || []).join(' ')].join(' ')).includes(q)));
@@ -70,20 +76,30 @@ class MeetingPage {
   // ===== Vẽ =====
   render() {
     const $ = id => document.getElementById(id), list = this.filtered(), v = this.view, d = this.date;
+    const ex = this.L.shown(Utils.fold($('meetSearch').value)), cnt = { meeting: this.meetOn ? this.rows.filter(x => x.status === 'active').length : 0 };
+    this.L.events.forEach(x => { cnt[x.kind] = (cnt[x.kind] || 0) + 1; });
+    $('calLayers').innerHTML = this.L.chips(cnt, this.meetOn);
+    ['meetWho', 'meetRoom', 'meetLegend'].forEach(id => { $(id).hidden = !this.meetOn; }); $('meetAdd').hidden = !this.meetOn;
+    this._ex = ex;
     $('meetViews').value = v; $('meetRange').hidden = v !== 'list'; $('meetWeekNav').hidden = v === 'list';
     $('meetWeekLabel').innerHTML = v === 'week' ? `Tuần ${MeetingPage.weekNo(MeetingPage.monday(d))} <small>Tháng ${MeetingPage.monday(d).getMonth() + 1}, ${MeetingPage.monday(d).getFullYear()}</small>`
       : v === 'day' ? `${DOW_LONG[d.getDay()]} <small>${Utils.formatDate(d)}</small>` : v === 'month' ? `Tháng ${d.getMonth() + 1} <small>${d.getFullYear()}</small>` : 'Danh sách cuộc họp';
     $('meetWeek').hidden = v === 'list'; $('meetListWrap').hidden = v !== 'list';
-    if (v === 'list') this.renderList(list);
-    else if (v === 'month') this.renderMonth(list);
-    else if (v === 'week' && Utils.isMobile()) this.renderAgenda(list);
-    else this.renderGrid(list, v === 'day' ? [d] : [0, 1, 2, 3, 4, 5, 6].map(i => MeetingPage.add(MeetingPage.monday(d), i)));
+    if (v === 'list') this.renderList(list, ex);
+    else if (v === 'month') this.renderMonth(list, ex);
+    else if (v === 'week' && Utils.isMobile()) this.renderAgenda(list, ex);
+    else this.renderGrid(list, v === 'day' ? [d] : [0, 1, 2, 3, 4, 5, 6].map(i => MeetingPage.add(MeetingPage.monday(d), i)), ex);
     this.renderMini();
-    $('meetTotal').textContent = `${list.length} cuộc họp`;
+    $('meetTotal').textContent = `${list.length} cuộc họp` + (ex.length ? ` · ${ex.length} việc khác` : '') + (this.L.err ? ' · (không tải được các lớp khác)' : '');
   }
-  /** Lưới giờ (Ngày / Tuần): khung 7h–18h, nới ra nếu có cuộc họp ngoài khung; cuộc họp chồng giờ chia làn */
-  renderGrid(list, days) {
-    const e = Utils.esc, today = MeetingPage.iso(new Date()), ds = days.map(MeetingPage.iso), items = list.filter(x => ds.includes(x.day));
+  /** Lưới giờ (Ngày / Tuần): khung 7h–18h, nới ra nếu có cuộc họp / nhắc việc ngoài khung; mục chồng giờ chia làn.
+   *  Cuộc họp + nhắc việc có giờ nằm trên lưới; nhiệm vụ, gói thầu, bảo hành, nhắc việc cả ngày nằm ở hàng "Cả ngày" phía trên (Lần 278). */
+  renderGrid(list, days, ex = []) {
+    const e = Utils.esc, today = MeetingPage.iso(new Date()), ds = days.map(MeetingPage.iso), P = n => String(n).padStart(2, '0');
+    const endOf = t => { const m = Math.min(MeetingPage.mins(t) + 30, 24 * 60 - 1); return `${P(Math.floor(m / 60))}:${P(m % 60)}`; };   // nhắc việc: khối 30 phút
+    const items = list.filter(x => ds.includes(x.day)).map(x => ({ k: 'm', x, day: x.day, start: x.start, end: x.end }))
+      .concat(ex.filter(x => CalLayers.timed(x) && ds.includes(x.date)).map(x => ({ k: 'e', x, day: x.date, start: x.time, end: endOf(x.time) })));
+    const allday = ex.filter(x => !CalLayers.timed(x) && ds.includes(x.date));
     let h0 = 7, h1 = 18;
     items.forEach(x => { h0 = Math.min(h0, Math.floor(MeetingPage.mins(x.start) / 60)); h1 = Math.max(h1, Math.ceil(MeetingPage.mins(x.end) / 60)); });
     const hours = []; for (let h = h0; h < h1; h++) hours.push(h);
@@ -95,43 +111,62 @@ class MeetingPage {
       return `<div class="mg-col${day === today ? ' today' : ''}${days[i].getDay() % 6 === 0 ? ' weekend' : ''}" data-day="${day}">
         ${hours.map(h => `<div class="mg-slot" data-h="${h}"></div>`).join('')}
         ${day === today && nowM >= h0 * 60 && nowM <= h1 * 60 ? `<div class="mg-now" style="top:${(nowM - h0 * 60) / 60 * HOUR_PX}px"></div>` : ''}
-        ${its.map(x => { const top = (MeetingPage.mins(x.start) - h0 * 60) / 60 * HOUR_PX, ht = Math.max(22, (MeetingPage.mins(x.end) - MeetingPage.mins(x.start)) / 60 * HOUR_PX - 2);
-          return `<button type="button" class="mg-ev${x.full ? '' : ' masked'}${ht < 44 ? ' short' : ''}" data-id="${x.id}" style="--c:${this.color(x)};top:${top}px;height:${ht}px;left:calc(${x._lane / x._n * 100}% + 2px);width:calc(${100 / x._n}% - 4px)"
+        ${its.map(o => { const x = o.x, top = (MeetingPage.mins(o.start) - h0 * 60) / 60 * HOUR_PX, ht = Math.max(22, (MeetingPage.mins(o.end) - MeetingPage.mins(o.start)) / 60 * HOUR_PX - 2),
+            pos = `top:${top}px;height:${ht}px;left:calc(${o._lane / o._n * 100}% + 2px);width:calc(${100 / o._n}% - 4px)`;
+          if (o.k === 'e') return `<button type="button" class="mg-ev short todo${x.late ? ' late' : ''}" data-ex="${x._i}" style="--c:${CalLayers.COLOR.todo};${pos}" title="${e(x.title)} · nhắc lúc ${x.time}"><i class="fa-solid fa-bell" aria-hidden="true"></i><b>${x.time} ${e(x.title)}</b></button>`;
+          return `<button type="button" class="mg-ev${x.full ? '' : ' masked'}${ht < 44 ? ' short' : ''}" data-id="${x.id}" style="--c:${this.color(x)};${pos}"
             title="${e(x.title)} · ${x.start}–${x.end} · ${e(x.place)}"><b>${e(x.title)}</b><span>${x.start} – ${x.end}</span><span class="p">${e(x.place)}</span></button>`; }).join('')}</div>`;
     };
+    const adCell = day => { const l = allday.filter(x => x.date === day).sort(CalLayers.byTime), max = 3;
+      return `<div class="mg-adc" data-day="${day}">${l.slice(0, max).map(x => this.L.pill(x)).join('')}${l.length > max ? `<button type="button" class="uc-more" data-goday="${day}">+${l.length - max} nữa</button>` : ''}</div>`; };
     document.getElementById('meetWeek').innerHTML = `<div class="mgrid" style="--cols:${days.length}">
       <div class="mg-head"><div class="mg-gmt">GMT+07</div>${days.map((d, i) => `<div class="mg-dh${ds[i] === today ? ' today' : ''}"><small>${DOW[d.getDay()] === 'CN' ? 'CN' : 'Th' + (d.getDay() + 1)}</small><b>${d.getDate()}</b></div>`).join('')}</div>
+      ${allday.length ? `<div class="mg-allday"><div class="mg-adl">Cả ngày</div>${ds.map(adCell).join('')}</div>` : ''}
       <div class="mg-scroll"><div class="mg-body"><div class="mg-hours">${hours.map(h => `<div>${String(h).padStart(2, '0')}:00</div>`).join('')}</div>${ds.map(col).join('')}</div></div></div>`;
     const sc = document.querySelector('#meetWeek .mg-scroll'), first = items.length ? Math.min(...items.map(x => MeetingPage.mins(x.start))) : 8 * 60;
-    if (sc) sc.scrollTop = Math.max(0, (first - h0 * 60) / 60 * HOUR_PX - 20); // cuộn tới cuộc họp sớm nhất
+    if (sc) sc.scrollTop = Math.max(0, (first - h0 * 60) / 60 * HOUR_PX - 20); // cuộn tới mục sớm nhất
   }
-  /** Tháng: 6 tuần × 7 ngày, mỗi ô tối đa 3 cuộc họp + "+n" */
-  renderMonth(list) {
+  /** Mục của một ngày (họp + lớp khác) gộp một danh sách, sắp: cả ngày trước, rồi theo giờ */
+  dayItems(list, ex, ds) {
+    const a = list.filter(x => x.day === ds).map(x => ({ k: 'm', x, t: x.start })), b = ex.filter(x => x.date === ds).map(x => ({ k: 'e', x, t: x.time || '' }));
+    return a.concat(b).sort((p, q) => p.t.localeCompare(q.t));
+  }
+  /** Tháng: 6 tuần × 7 ngày, mỗi ô tối đa 3 mục + "+n" */
+  renderMonth(list, ex = []) {
     const e = Utils.esc, [s] = this.span(), today = MeetingPage.iso(new Date()), m = this.date.getMonth();
+    const one = o => o.k === 'm' ? `<button type="button" class="mm-ev${o.x.full ? '' : ' masked'}" data-id="${o.x.id}" style="--c:${this.color(o.x)}" title="${e(o.x.title)} · ${e(o.x.place)}"><i></i>${o.x.start} ${e(o.x.title)}</button>`
+      : `<button type="button" class="mm-ev ex${o.x.late ? ' late' : ''}" data-ex="${o.x._i}" style="--c:${CalLayers.COLOR[o.x.kind]}" title="${e(o.x.title)}"><i></i>${o.x.time ? o.x.time + ' ' : ''}${e(o.x.title)}</button>`;
     document.getElementById('meetWeek').innerHTML = `<div class="mmonth"><div class="mm-head">${['Th2', 'Th3', 'Th4', 'Th5', 'Th6', 'Th7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div><div class="mm-grid">
-      ${Array.from({ length: 42 }, (_, i) => { const d = MeetingPage.add(s, i), ds = MeetingPage.iso(d), its = list.filter(x => x.day === ds).sort((a, b) => a.start.localeCompare(b.start));
+      ${Array.from({ length: 42 }, (_, i) => { const d = MeetingPage.add(s, i), ds = MeetingPage.iso(d), its = this.dayItems(list, ex, ds);
         return `<div class="mm-cell${d.getMonth() !== m ? ' out' : ''}${ds === today ? ' today' : ''}" data-day="${ds}"><span class="mm-d">${d.getDate()}</span>
-          ${its.slice(0, 3).map(x => `<button type="button" class="mm-ev${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}" title="${e(x.title)} · ${e(x.place)}"><i></i>${x.start} ${e(x.title)}</button>`).join('')}
-          ${its.length > 3 ? `<button type="button" class="mm-more" data-goday="${ds}">+${its.length - 3} cuộc họp</button>` : ''}</div>`; }).join('')}</div></div>`;
+          ${its.slice(0, 3).map(one).join('')}
+          ${its.length > 3 ? `<button type="button" class="mm-more" data-goday="${ds}">+${its.length - 3} mục</button>` : ''}</div>`; }).join('')}</div></div>`;
   }
-  /** Điện thoại, chế độ Tuần: các ngày có cuộc họp, xếp dọc */
-  renderAgenda(list) {
+  /** Điện thoại, chế độ Tuần: các ngày có mục, xếp dọc */
+  renderAgenda(list, ex = []) {
     const e = Utils.esc, today = MeetingPage.iso(new Date()), m = MeetingPage.monday(this.date);
     const html = [0, 1, 2, 3, 4, 5, 6].map(i => {
-      const d = MeetingPage.add(m, i), ds = MeetingPage.iso(d), items = list.filter(x => x.day === ds).sort((a, b) => a.start.localeCompare(b.start));
+      const d = MeetingPage.add(m, i), ds = MeetingPage.iso(d), items = this.dayItems(list, ex, ds);
       return items.length ? `<div class="mw-day${ds === today ? ' today' : ''}"><div class="mw-head"><b>${DOW[d.getDay()]}</b> ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}</div>
-        ${items.map(x => `<button type="button" class="mw-item${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}">
-          <span class="t">${x.start}–${x.end}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid fa-location-dot"></i> ${e(x.place)}</span>${x.chair_name ? `<span class="p"><i class="fa-solid fa-user-tie"></i> ${e(x.chair_name)}</span>` : ''}</button>`).join('')}</div>` : '';
+        ${items.map(o => { const x = o.x; return o.k === 'e'
+          ? `<button type="button" class="mw-item ex${x.late ? ' late' : ''}" data-ex="${x._i}" style="--c:${CalLayers.COLOR[x.kind]}"><span class="t">${x.time || 'Cả ngày'}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid ${CalLayers.KINDS[x.kind][1]}"></i> ${CalLayers.KINDS[x.kind][0]}${x.late ? ' · quá hạn' : ''}${x.who ? ' · ' + e(x.who) : ''}</span></button>`
+          : `<button type="button" class="mw-item${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}">
+          <span class="t">${x.start}–${x.end}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid fa-location-dot"></i> ${e(x.place)}</span>${x.chair_name ? `<span class="p"><i class="fa-solid fa-user-tie"></i> ${e(x.chair_name)}</span>` : ''}</button>`; }).join('')}</div>` : '';
     }).join('');
-    document.getElementById('meetWeek').innerHTML = `<div class="meet-week${html ? '' : ' none'}">${html || Utils.empty({ icon: 'calendar-day', title: 'Tuần này chưa có cuộc họp nào', text: 'Bạn có thể bấm Lên lịch để thêm cuộc họp mới, hoặc xem tuần sau.', actions: [{ label: 'Tạo sự kiện', click: '#meetAdd' }, { label: 'Xem tuần sau', click: '#meetNext', ghost: true }] })}</div>`;
+    document.getElementById('meetWeek').innerHTML = `<div class="meet-week${html ? '' : ' none'}">${html || Utils.empty({ icon: 'calendar-day', title: 'Tuần này chưa có lịch nào', text: 'Bấm Lên lịch để thêm cuộc họp mới, hoặc xem tuần sau.', actions: [{ label: 'Lên lịch', click: '#meetAdd' }, { label: 'Xem tuần sau', click: '#meetNext', ghost: true }] })}</div>`;
   }
-  renderList(list) {
+  renderList(list, ex = []) {
     const e = Utils.esc;
-    document.querySelector('#meetTable tbody').innerHTML = list.length ? list.map(x => `<tr data-id="${x.id}">
+    const rows = list.map(x => ({ d: x.day, t: x.start, html: `<tr data-id="${x.id}">
       <td>${DOW[Utils.parseDate(x.day).getDay()]}, ${MeetingPage.dmy(x.day)}</td><td>${x.start}–${x.end}</td>
       <td class="pkg-name meet-title"><b>${e(x.title)}</b>${x.private ? ' <span class="badge s-info"><i class="fa-solid fa-lock"></i> Riêng tư</span>' : ''}${x.cancel_note ? `<span class="pkg-sub">Lý do hủy: ${e(x.cancel_note)}</span>` : ''}</td>
-      <td><span class="meet-dot" style="--c:${this.color(x)}"></span>${e(x.place)}</td><td>${e(x.chair_name || '—')}</td><td>${this.pill(x)}</td></tr>`).join('')
-      : `<tr><td colspan="6" class="empty">Không có cuộc họp nào</td></tr>`;
+      <td><span class="meet-dot" style="--c:${this.color(x)}"></span>${e(x.place)}</td><td>${e(x.chair_name || '—')}</td><td>${this.pill(x)}</td></tr>` }))
+      .concat(this.range === 'next' ? ex.map(x => ({ d: x.date, t: x.time || '', html: `<tr data-ex="${x._i}">
+      <td>${DOW[Utils.parseDate(x.date).getDay()]}, ${MeetingPage.dmy(x.date)}</td><td>${x.time || 'Cả ngày'}</td>
+      <td class="pkg-name meet-title"><b><i class="fa-solid ${CalLayers.KINDS[x.kind][1]}" style="color:${CalLayers.COLOR[x.kind]}" aria-hidden="true"></i> ${e(x.title)}</b></td>
+      <td>—</td><td>${e(x.who || '—')}</td><td><span class="st-pill sm ${x.late ? 'st-cancel' : 'st-open'}">${x.late ? 'Quá hạn' : CalLayers.KINDS[x.kind][0]}</span></td></tr>` })) : [])
+      .sort((a, b) => a.d.localeCompare(b.d) || a.t.localeCompare(b.t));
+    document.querySelector('#meetTable tbody').innerHTML = rows.length ? rows.map(r => r.html).join('') : `<tr><td colspan="6" class="empty">Không có lịch nào</td></tr>`;
   }
   /** Lịch tháng nhỏ bên trái: bấm ngày → nhảy tới ngày đó (giữ chế độ xem; Danh sách → Ngày) */
   renderMini() {
@@ -160,13 +195,15 @@ class MeetingPage {
       this.go(Utils.parseDate(g.dataset.go));
     });
     $('meetWeek').addEventListener('click', ev => {
+      const x = ev.target.closest('[data-ex]'); if (x) return this.L.open(+x.dataset.ex);
       const b = ev.target.closest('[data-id]'); if (b) return this.openDetail(+b.dataset.id);
       const gd = ev.target.closest('[data-goday]'); if (gd) { this.view = 'day'; return this.go(Utils.parseDate(gd.dataset.goday)); }
       const slot = ev.target.closest('.mg-slot'); // ô trống trên lưới giờ → đăng ký đúng ngày / giờ
       if (slot) { const h = +slot.dataset.h, hh = n => String(n).padStart(2, '0') + ':00'; return this.openForm(null, { day: slot.parentElement.dataset.day, start: hh(h), end: hh(Math.min(h + 1, 23)) }); }
       const cell = ev.target.closest('.mm-cell'); if (cell && ev.target.classList.contains('mm-d')) { this.view = 'day'; this.go(Utils.parseDate(cell.dataset.day)); }
     });
-    document.querySelector('#meetTable tbody').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) this.openDetail(+tr.dataset.id); });
+    document.querySelector('#meetTable tbody').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) return this.openDetail(+tr.dataset.id); const ex = ev.target.closest('tr[data-ex]'); if (ex) this.L.open(+ex.dataset.ex); });
+    $('calLayers').addEventListener('click', ev => { const c = ev.target.closest('[data-layer]'); if (c) { this.L.toggle(c.dataset.layer); this.render(); } });
     $('meetAdd').onclick = () => this.openForm(null, this.view === 'day' ? { day: MeetingPage.iso(this.date) } : null);
     $('meetRooms').onclick = () => this.openRooms();
     matchMedia('(max-width: 860px)').addEventListener('change', () => { if (!this.dead) this.render(); });

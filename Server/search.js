@@ -13,7 +13,7 @@ function run(u, q, { visibleTasks }) {
   add('task', 'Nhiệm vụ', 'fa-list-check', visibleTasks(u).filter(t => hit(t.task, t.owner, t.field, t.basis, t.result)).sort((a, b) => b.id - a.id), t => ({ title: t.task, sub: [t.owner, t.deadline && 'hạn ' + t.deadline].filter(Boolean).join(' · '), link: `tasks.html?task=${t.id}` }));
   const mp = meetings.names(), now = new Date(), from = new Date(now.getFullYear() - 1, now.getMonth(), 1).toISOString().slice(0, 10);
   add('meeting', 'Cuộc họp', 'fa-calendar-days', db.prepare(`SELECT * FROM meetings WHERE day >= ?${meetings.visibleSql(u)} ORDER BY day DESC`).all(from).map(m => meetings.view(u, m, mp)).filter(v => v.full && hit(v.title, v.chair_name, v.content, (v.people_names || []).join(' '))),
-    v => ({ title: v.title, sub: `${v.day.split('-').reverse().join('/')} ${v.start} · ${v.place || ''}`, link: `meetings.html?id=${v.id}` }));
+    v => ({ title: v.title, sub: `${v.day.split('-').reverse().join('/')} ${v.start} · ${v.place || ''}`, link: `calendar.html?id=${v.id}` }));
   add('proposal', 'Phiếu đề nghị', 'fa-file-pen', proposals.visibleList(u).filter(p => hit(p.title, p.content)), p => ({ title: p.title || `Phiếu #${p.id}`, sub: `#${p.id}`, link: `proposals.html?id=${p.id}` }));
   // Lần 272: nhắc việc cá nhân — chỉ việc của chính người tìm
   const dmyT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };

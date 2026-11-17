@@ -571,7 +571,7 @@ const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/e
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
-const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'meetings', 'packages', 'fields', 'calendar', 'reminders', 'reports', 'profile', 'settings', 'admin', 'messages']);
+const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'packages', 'fields', 'calendar', 'reminders', 'reports', 'profile', 'settings', 'admin', 'messages']);
 const isView = rel => /^\/[^/]+\.html$/i.test(rel) && VIEW_NAMES.has(rel.slice(1, -5));
 const viewCache = new Map();   // tên|loại → { raw, data, html }
 function viewHtml(name, frag) {
@@ -622,6 +622,8 @@ function serveStatic(req, res, p) {
     if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
     if (!tier.pageAllowed(user, rel)) return redirect(res, '/'); // quản trị viên phiên OTP: trang bị ẩn hoàn toàn (Đấu thầu)
   }
+  // Lần 276: Lịch họp gộp vào Lịch công tác — địa chỉ cũ (thông báo, đánh dấu trang, ?id=) chuyển sang calendar.html, giữ nguyên tham số
+  if (rel === '/meetings.html') return redirect(res, '/calendar.html' + new URL(req.url, 'http://x').search);
   if (isView(rel)) {
     try { return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding, X-Requested-With', 'Cache-Control': 'no-store' }, viewHtml(rel.slice(1, -5), req.headers['x-requested-with'] === 'qlcv'), '.html'); }
     catch { return plain(res, 404, 'Không tìm thấy trang'); }
@@ -704,7 +706,7 @@ http.createServer(async (req, res) => {
     if (auth.isProvLead(user)) {   // Lần 159: lãnh đạo cấp tỉnh CHỈ XEM (nhiệm vụ, họp, đấu thầu) — mặc định từ chối; chỉ cho đổi tổ chức đang xem + chức năng cá nhân (QLCT, thông báo)
       const hit = l => l.some(a => p === a || p.startsWith(a.endsWith('/') ? a : a + '/'));
       if (p === '/api/chat/unread' && req.method === 'GET') return send(res, 200, { total: 0, notice: 0, approval: 0 });   // chuông thông báo của trang vẫn gọi: trả 0 (lãnh đạo cấp tỉnh không dùng Tin nhắn)
-      if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'GET' && hit(['/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
+      if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'GET' && hit(['/api/calendar', '/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
         return send(res, 403, { error: 'Tài khoản lãnh đạo cấp tỉnh chỉ được xem nhiệm vụ, lịch họp và gói thầu.', code: 'PROV_READONLY' });
     }
     if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho tổ chức của người này → 403 (menu chỉ là ẩn cho gọn)
