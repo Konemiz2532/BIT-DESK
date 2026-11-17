@@ -1887,41 +1887,17 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 .hl-err pre { margin: 8px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
 .hl > div { font-size: 13.5px; min-width: 0; } .hl b { font-size: 14px; }
 
-/* ===== Lần 204: Lịch công tác hợp nhất (calendar.html, js/calendar.js) — màu theo loại: nhiệm vụ = vàng nâu, họp = xanh dương, gói thầu = xanh lá, bảo hành = tím ===== */
-.ucal-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 12px; }
-.ucal-nav { display: inline-flex; gap: 6px; align-items: center; }
-.ucal-nav button:not(.btn) { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--sk-solid, var(--b-ffffff)); color: var(--sk-ink, var(--t-1e293b)); box-shadow: var(--sk-shadow, none); cursor: pointer; }
-.ucal-title { margin: 0; font-size: 19px; font-weight: 700; flex: 1; min-width: 160px; }
-.ucal-right { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.ucal-views { display: inline-flex; padding: 3px; border-radius: 14px; background: var(--sk-solid, var(--b-ffffff)); box-shadow: var(--sk-shadow, none); }
-.ucal-views button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 11px; background: none; color: var(--sk-mut, var(--t-64748b)); font: inherit; font-weight: 600; cursor: pointer; }
-.ucal-views button.on { background: var(--sk-acc, var(--t-1a3a6b)); color: var(--b-ffffff); }
-.ucal-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+/* ===== Lần 204 / 280: chip + viên theo loại trên Lịch công tác (js/calendar-layers.js) — màu theo loại: nhiệm vụ = vàng nâu, họp = xanh dương, gói thầu = xanh lá, bảo hành = tím, nhắc việc = xanh ngọc ===== */
 .uc-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid currentColor; background: none; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; opacity: .55; }
 .uc-chip.on { opacity: 1; background: color-mix(in srgb, currentColor 14%, var(--b-ffffff)); }
 .uc-chip b { font-weight: 700; }
 .uc-chip.task, .uc-ev.task { color: var(--t-b9770e); } .uc-chip.meeting, .uc-ev.meeting { color: var(--t-2563eb); } .uc-chip.package, .uc-ev.package { color: var(--t-15803d); } .uc-chip.asset, .uc-ev.asset { color: var(--t-5b21b6); } .uc-chip.todo, .uc-ev.todo { color: var(--t-0f766e); }
 .uc-chk { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 8px 0 2px; font-size: 14px; cursor: pointer; } .uc-chk input { width: 20px; height: 20px; accent-color: var(--sk-acc, var(--t-1a3a6b)); flex: none; }   /* Lần 272: công tắc nhắc việc trong hộp thoại iCal */
-.ucal-body { background: var(--sk-card, var(--b-ffffff)); border-radius: 20px; box-shadow: var(--sk-shadow, none); padding: 10px; }
-.uc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.uc-dow { padding: 6px 4px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--sk-mut, var(--t-64748b)); }
-.uc-cell { min-height: 112px; padding: 4px; border-radius: 12px; background: var(--sk-zebra, var(--b-f4f6fa)); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.uc-grid.week .uc-cell { min-height: 260px; }
-.uc-cell.out { opacity: .5; } .uc-cell.today { box-shadow: inset 0 0 0 2px var(--sk-acc, var(--t-1a3a6b)); }
-.uc-num { font-size: 12px; font-weight: 700; padding: 2px 4px; color: var(--sk-ink, var(--t-1e293b)); } .uc-num small { font-weight: 500; color: var(--sk-mut, var(--t-64748b)); }
 .uc-ev { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: 7px; background: color-mix(in srgb, currentColor 13%, var(--b-ffffff)); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
 .uc-ev i { font-size: 10px; flex: none; } .uc-ev span { color: var(--sk-ink, var(--t-1e293b)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .uc-ev.late { box-shadow: inset 3px 0 0 var(--t-c0392b); }
 .uc-more { border: 0; background: none; color: var(--sk-accd, var(--t-1a3a6b)); font: inherit; font-size: 11.5px; font-weight: 700; text-align: left; padding: 2px 6px; cursor: pointer; min-height: 24px; }
-.uc-day { padding: 8px 6px; display: grid; gap: 5px; } .uc-day h3 { margin: 6px 0 2px; font-size: 14px; } .uc-day h3 em { font-style: normal; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--sk-acct, var(--b-eef1f6)); color: var(--sk-accd, var(--t-1a3a6b)); margin-left: 6px; }
-.uc-day .uc-ev { min-height: 38px; font-size: 13px; } .uc-day .uc-ev i { font-size: 13px; }
-.uc-empty { text-align: center; padding: 40px 12px; color: var(--sk-mut, var(--t-64748b)); } .uc-empty i { font-size: 30px; display: block; margin-bottom: 10px; } .uc-empty b { display: block; color: var(--sk-ink, var(--t-1e293b)); }
 .uc-steps { padding-left: 20px; line-height: 1.6; } .uc-url input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; font-size: 14px; }
-@media (max-width: 860px) {
-  .uc-cell { min-height: 56px; } .uc-grid.month .uc-ev span, .uc-grid.month .uc-more { display: none; } .uc-grid.month .uc-ev { width: 8px; height: 8px; min-height: 8px; padding: 0; border-radius: 50%; background: currentColor; display: inline-block; margin: 0 1px; } .uc-grid.month .uc-ev i { display: none; }
-  .uc-grid.week { grid-template-columns: 1fr; } .uc-grid.week .uc-dow { display: none; } .uc-grid.week .uc-cell { min-height: 0; }
-  .ucal-right .btn { flex: 1; }
-}
 
 .rp-title { margin: 6px 0 12px; font-size: 18px; } .rp-block { margin-top: 18px; } .rp-block h3 { margin: 0 0 8px; font-size: 15px; } .rp-block .table-wrap { overflow-x: auto; }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }

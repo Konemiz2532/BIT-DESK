@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const catalog = $('catTable') ? new CatalogPage(api, Catalogs[document.body.dataset.page]) : null; // trang danh mục
     const pkgs = $('pkgTable') ? new PackagePage(api) : null; // trang Quản lý gói thầu
     const props = $('propTable') ? new ProposalPage(api) : null; // trang Phiếu đề nghị
-    const meets = $('meetWeek') ? new MeetingPage(api) : null; // trang Lịch họp
+    const meets = $('meetWeek') ? new MeetingPage(api) : null; // trang Lịch công tác (nền Lịch họp)
     const rems = $('rmList') ? new ReminderPage(api) : null; // trang Nhắc việc (Lần 271)
     const loadAll = async () => {
       await Promise.all([needTasks && tracker.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load(), rems && rems.load()]);
