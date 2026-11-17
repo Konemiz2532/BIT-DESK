@@ -37,6 +37,17 @@
     return d;
   }
 
+  // Lần 282: xuất Excel lịch sử giao dịch theo bộ lọc đang xem (tháng, tài khoản, loại, mục, từ khóa)
+  async function exportTx(btn) {
+    const f = S.tx, qs = new URLSearchParams({ month: f.month || '', account: f.account || '', kind: f.kind || '', category: f.category || '', q: f.q || '' }); btn.disabled = true;
+    try {
+      const r = await fetch('/api/fin/tx/export?' + qs, { cache: 'no-store', headers: { 'X-Requested-With': 'qlcv' } });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Lỗi máy chủ (${r.status})`); }
+      const m = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || ''), a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob()); a.download = m ? m[1] : 'Giao-dich.xlsx'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('Đã tải file Excel');
+    } catch (e) { toast('Không xuất được: ' + e.message, 4000); } finally { btn.disabled = false; }
+  }
+
   // ===== Trạng thái =====
   const S = { view: 'overview', month: thisMonth(), accId: 0, ovAcc: 0, cache: new Map(), tx: { tab: 'all', month: thisMonth(), account: '', kind: '', category: '', q: '', items: [], total: 0, inv: [], invTotal: 0 }, invOpen: new Set(), setAcc: 0 };
   const sum = async (m = thisMonth()) => { if (!S.cache.has(m)) S.cache.set(m, await req('GET', '/api/fin/summary?month=' + m)); return S.cache.get(m); };
@@ -191,7 +202,8 @@
       <select class="fx-sel" data-f="account" aria-label="Tài khoản"><option value="">Tất cả tài khoản</option>${D.accounts.map(a => `<option value="${a.id}"${String(a.id) === f.account ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
       <select class="fx-sel" data-f="kind" aria-label="Loại giao dịch">${[['', 'Mọi loại'], ['out', 'Chi tiêu'], ['in', 'Thu nhập'], ['move', 'Chuyển tiền'], ['adjust', 'Điều chỉnh']].map(([v, l]) => `<option value="${v}"${v === f.kind ? ' selected' : ''}>${l}</option>`).join('')}</select>
       ${f.category ? `<button type="button" class="fx-pill on" data-act="clear-cat">${esc((catOf(+f.category) || { name: 'Mục' }).name)} <i class="fa-solid fa-xmark"></i></button>` : ''}
-      ${f.q ? `<button type="button" class="fx-pill on" data-act="clear-q">“${esc(f.q)}” <i class="fa-solid fa-xmark"></i></button>` : ''}</div>
+      ${f.q ? `<button type="button" class="fx-pill on" data-act="clear-q">“${esc(f.q)}” <i class="fa-solid fa-xmark"></i></button>` : ''}
+      <button type="button" class="fx-btn sm fx-export" data-act="export-tx" title="Tải các giao dịch đang lọc (${mLabel(f.month)}) về Excel"><i class="fa-solid fa-file-excel"></i> Xuất Excel</button></div>
       <section class="fx-panel" id="fxTxList">${txList(f.items)}${f.items.length < f.total ? `<div style="text-align:center;margin-top:14px"><button type="button" class="fx-btn" data-act="more">Xem thêm (${f.total - f.items.length})</button></div>` : ''}</section>`;
   };
   function txList(items) {
@@ -1064,6 +1076,7 @@
     if (a === 'add-rec') recDialog(null);
     if (a === 'add-cat') itemDialog(true, null);
     if (a === 'add-src') itemDialog(false, null);
+    if (a === 'export-tx') return exportTx(act);
     if (a === 'more') { const r = await req('GET', '/api/fin/tx?' + new URLSearchParams({ month: S.tx.month, account: S.tx.account, kind: S.tx.kind, category: S.tx.category, q: S.tx.q, offset: S.tx.items.length, limit: 100 })); S.tx.items.push(...r.items); $('fxTxList').innerHTML = txList(S.tx.items) + (S.tx.items.length < r.total ? `<div style="text-align:center;margin-top:14px"><button type="button" class="fx-btn" data-act="more">Xem thêm (${r.total - S.tx.items.length})</button></div>` : ''); }
     if (a === 'inv-toggle') { const id = +act.dataset.id, card = act.closest('.fx-inv'), on = !S.invOpen.has(id); on ? S.invOpen.add(id) : S.invOpen.delete(id); card.classList.toggle('open', on); act.setAttribute('aria-expanded', on); card.querySelector('.fx-inv-b').hidden = !on; }
     if (a === 'del-inv') {

@@ -669,3 +669,5 @@ main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) { .fx-scan-bar i { transition: none; } }
 @media (pointer: fine) { .fx-scan-cam { display: none; } .fx-scan-b [data-act="scan-pick"] { background: var(--pri); border-color: var(--pri); color: var(--t-ffffff); } }  /* máy tính: không có máy ảnh rời → chỉ nút Chọn ảnh */
 .fx-dlg-b .fx-flash:not(.fx-amt) { animation: fx-autofill 1s ease-out; }
+.fx-export { margin-left: auto; white-space: nowrap; } .fx-export i { color: var(--pri); }
+@media (max-width: 860px) { .fx-filters .fx-export { flex: 1 1 100%; justify-content: center; min-height: 44px; margin-left: 0; } }

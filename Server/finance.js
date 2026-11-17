@@ -5,7 +5,7 @@
 // Quyền dùng (fin_access.status): pending (chờ root duyệt) | active | rejected (xin lại sau REJECT_WAIT) | off (người dùng tự tắt) | revoked (root thu hồi).
 // Root luôn dùng được (không cần xin). Tắt / bị thu hồi: dữ liệu GIỮ NGUYÊN, người dùng nhận tin kèm đường tới nút "Xóa dữ liệu của tôi"; bật lại thấy dữ liệu cũ.
 const path = require('path');
-const cfg = require('./config-server'), auth = require('./auth'), open = require('./opendb'), { adb } = auth;
+const cfg = require('./config-server'), auth = require('./auth'), open = require('./opendb'), { adb } = auth, { writeXlsx } = require('./xlsx-write');
 
 const FILE = process.env.FIN_DB || path.join(cfg.DATA_DIR, 'finance.db');
 const fdb = open(FILE);
@@ -400,6 +400,24 @@ async function handle(req, res, p, u, { readBody, send }) {
   if (p === '/api/fin/summary' && m === 'GET') {
     const now = new Date(), month = MONTH_RE.test(q.get('month') || '') ? q.get('month') : monthOf(now.getFullYear(), now.getMonth() + 1);
     return ok(200, summary(uid, month));
+  }
+  // Lần 282: xuất Excel lịch sử giao dịch theo ĐÚNG bộ lọc đang xem (không có tháng = toàn bộ thời gian). Chỉ giao dịch của chính người dùng; không ghi nhật ký số tiền.
+  if (p === '/api/fin/tx/export' && m === 'GET') {
+    const w = ['user_id = ?'], a = [uid], month = MONTH_RE.test(q.get('month') || '') ? q.get('month') : '';
+    if (month) { w.push('day >= ? AND day < ?'); a.push(month + '-01', shiftMonth(month, 1) + '-01'); }
+    if (+q.get('account')) { w.push('(account_id = ? OR to_account_id = ?)'); a.push(+q.get('account'), +q.get('account')); }
+    if (['out', 'in', 'move', 'adjust'].includes(q.get('kind'))) { w.push('kind = ?'); a.push(q.get('kind')); }
+    if (+q.get('category')) { w.push('category_id = ?'); a.push(+q.get('category')); }
+    if (q.get('q')) { const k = '%' + clean(q.get('q'), 100).replace(/[%_]/g, '') + '%'; w.push('(note LIKE ? OR place LIKE ?)'); a.push(k, k); }
+    const names = t => Object.fromEntries(fdb.prepare(`SELECT id, name FROM ${t} WHERE user_id = ?`).all(uid).map(r => [r.id, r.name]));
+    const acc = names('fin_accounts'), cat = names('fin_categories'), src = names('fin_sources'), KIND = { out: 'Chi tiêu', in: 'Thu nhập', move: 'Chuyển tiền', adjust: 'Điều chỉnh' };
+    const rows = fdb.prepare(`SELECT * FROM fin_tx WHERE ${w.join(' AND ')} ORDER BY day DESC, id DESC LIMIT 20000`).all(...a).map(t => {
+      const v = txView(t), signed = t.kind === 'out' ? -t.amount : t.amount;   // số có dấu để cộng trong Excel: chi âm, thu dương
+      return [t.day.split('-').reverse().join('/'), v.tm || '', KIND[t.kind] || t.kind, signed, acc[t.account_id] || '', t.to_account_id ? acc[t.to_account_id] || '' : '', t.kind === 'out' ? cat[t.category_id] || 'Chưa phân loại' : t.kind === 'in' ? src[t.source_id] || '' : '', t.place || '', t.note || '', t.kind === 'out' ? t.quantity : ''];
+    });
+    const buf = writeXlsx({ name: 'Giao dịch', head: ['Ngày', 'Giờ', 'Loại', 'Số tiền (đ)', 'Tài khoản', 'Chuyển đến', 'Mục chi / Nguồn thu', 'Nơi mua', 'Ghi chú', 'Số lượng'], widths: [12, 8, 14, 16, 22, 22, 24, 26, 36, 10], rows });
+    res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="Giao-dich-${month || 'tat-ca'}.xlsx"` });
+    res.end(buf); return true;
   }
   if (p === '/api/fin/tx' && m === 'GET') {
     const w = ['user_id = ?'], a = [uid];
