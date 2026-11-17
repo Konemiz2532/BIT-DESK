@@ -188,7 +188,8 @@ function positionFits(name, depId, orgId) {
 // quyền như root nhưng chỉ trong phòng / đơn vị mình kể cả phòng con; không có Hệ thống, Token), lãnh đạo tổ chức (unit_lead), lãnh đạo phòng / đơn vị (dept_lead),
 // lãnh đạo phòng sự nghiệp (sub_lead: phòng của đơn vị trực thuộc), nhân viên. Ngoài root / admin, mọi quyền đều được sửa (không quản trị); khác nhau ở phạm vi xem.
 // Lần 80: quyền admin cũ (toàn quyền) đổi tên thành root; không ai (kể cả root) tạo thêm root — chỉ CSDL mới tự tạo một root (ensureFirstAdmin)
-const ROLES = ['root', 'admin', 'lead', 'staff', 'specialist', 'dept_lead', 'unit_lead', 'sub_lead', 'prov_lead'];   // Lần 266: quyền chuẩn = root | admin | lead | staff (lãnh đạo / nhân viên của MỘT NÚT); mã cũ còn trong ràng buộc CSDL để đọc / quay lại được, nhưng không còn được ghi   // prov_lead (Lần 159): lãnh đạo cấp tỉnh (nút cấp 1) — chỉ xem nhiệm vụ / họp / đấu thầu của các tổ chức thuộc nhánh mình
+const ROLES = ['root', 'admin', 'lead', 'staff'];   // Lần 268: quyền chuẩn DUY NHẤT được ghi; CHECK của cột role cũng chỉ còn 4 mã khi không còn hàng mã cũ (khối roles_check4)
+const ROLES_DB = [...ROLES, 'specialist', 'dept_lead', 'unit_lead', 'sub_lead', 'prov_lead'];   // mã cũ: chỉ để ĐỌC / nâng cấp CSDL cũ, không còn được ghi   // prov_lead (Lần 159): lãnh đạo cấp tỉnh (nút cấp 1)
 const ADMINS = ['root', 'admin']; // có trang Quản trị + bắt buộc xác thực 2 lớp
 const isRoot = u => !!u && u.role === 'root';
 const isAdmin = u => !!u && ADMINS.includes(u.role);
@@ -228,11 +229,11 @@ const normRole = r => ({ unit_lead: 'lead', dept_lead: 'lead', sub_lead: 'lead',
 // quyền không còn dùng → nhân viên. Giữ nguyên id, không mất phiên đăng nhập (tắt khóa ngoại trong lúc dựng)
 {
   const sql = adb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;
-  if (ROLES.some(r => !sql.includes(`'${r}'`))) {
-    const cols = colsOf('users'), inList = ROLES.map(r => `'${r}'`).join(', ');
+  if (ROLES.some(r => !sql.includes(`'${r}'`))) {   // thiếu mã CHUẨN (CSDL cũ) → dựng lại với đủ mã chuẩn + mã cũ; việc siết còn 4 mã làm ở khối roles_check4 bên dưới
+    const cols = colsOf('users'), inList = ROLES_DB.map(r => `'${r}'`).join(', ');
     const newSql = sql.replace(/^CREATE TABLE\s+"?users"?/i, 'CREATE TABLE users_new')
       .replace(/DEFAULT\s+'\w+'\s+CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, `DEFAULT 'specialist' CHECK (role IN (${inList}))`);
-    if (newSql === sql || ROLES.some(r => !newSql.includes(`'${r}'`))) throw new Error('Không nâng cấp được bảng users (cấu trúc lạ)');
+    if (newSql === sql || ROLES_DB.some(r => !newSql.includes(`'${r}'`))) throw new Error('Không nâng cấp được bảng users (cấu trúc lạ)');
     // Bản trước Lần 80 chưa có root: admin cũ (toàn quyền) → root, tên đăng nhập "admin" → "root", chức vụ "Quản trị hệ thống" (một lần, cùng giao dịch dựng bảng)
     const toRoot = !sql.includes("'root'");
     adb.exec('PRAGMA foreign_keys = OFF');
@@ -256,7 +257,7 @@ const normRole = r => ({ unit_lead: 'lead', dept_lead: 'lead', sub_lead: 'lead',
       }
       adb.exec('COMMIT');
     } catch (e) { adb.exec('ROLLBACK'); throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
-    log(`Đã nâng cấp danh sách quyền tài khoản: ${ROLES.join(', ')}`);
+    log(`Đã nâng cấp danh sách quyền tài khoản: ${ROLES_DB.join(', ')}`);
   }
 }
 // Lần 266: chuyển mã quyền cũ → lead / staff (MỘT LẦN, khóa kv 'roles_v2'). Hàng không khớp vị trí (vd dept_lead không có phòng) giữ nguyên + ghi log.
@@ -268,6 +269,28 @@ if (!adb.prepare("SELECT 1 FROM kv WHERE key = 'roles_v2'").get() && colsOf('use
   const left = adb.prepare("SELECT username, role FROM users WHERE role IN ('unit_lead', 'dept_lead', 'sub_lead', 'prov_lead')").all();
   adb.prepare("INSERT INTO kv(key, value) VALUES ('roles_v2', '1')").run();
   log(`Quyền chuẩn root / admin / lead / staff: lãnh đạo tổ chức ${n1}, lãnh đạo phòng ${n2}, lãnh đạo cấp 1 ${n3}, nhân viên ${n4}${left.length ? '; GIỮ NGUYÊN (vị trí không khớp): ' + left.map(x => x.username + ' (' + x.role + ')').join(', ') : ''}`);
+}
+// Lần 268: siết CHECK của cột role còn 4 mã chuẩn (MỘT LẦN, khóa kv 'roles_check4'). Chỉ làm khi roles_v2 đã chạy và KHÔNG còn hàng mang mã cũ (còn thì bỏ qua + ghi log, không mất dữ liệu).
+if (!adb.prepare("SELECT 1 FROM kv WHERE key = 'roles_check4'").get() && adb.prepare("SELECT 1 FROM kv WHERE key = 'roles_v2'").get()) {
+  const q4 = ROLES.map(r => `'${r}'`).join(', '), legacy = adb.prepare(`SELECT username, role FROM users WHERE role NOT IN (${q4})`).all();
+  const sql = adb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql, hasOld = t => ROLES_DB.some(r => !ROLES.includes(r) && t.includes(`'${r}'`));
+  if (legacy.length) log(`Chưa siết ràng buộc quyền: còn tài khoản mã cũ ${legacy.map(x => x.username + ' (' + x.role + ')').join(', ')}`);
+  else {
+    if (hasOld(sql)) {
+      const cols = colsOf('users');
+      const newSql = sql.replace(/^CREATE TABLE\s+"?users"?/i, 'CREATE TABLE users_new').replace(/DEFAULT\s+'\w+'\s+CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, `DEFAULT 'staff' CHECK (role IN (${q4}))`);
+      if (newSql === sql || hasOld(newSql)) throw new Error('Không siết được ràng buộc quyền của bảng users (cấu trúc lạ)');
+      adb.exec('PRAGMA foreign_keys = OFF'); adb.exec('BEGIN');
+      try {
+        adb.exec(newSql);
+        adb.exec(`INSERT INTO users_new (${cols.join(', ')}) SELECT ${cols.join(', ')} FROM users`);
+        adb.exec('DROP TABLE users'); adb.exec('ALTER TABLE users_new RENAME TO users');
+        adb.exec('COMMIT');
+      } catch (e) { adb.exec('ROLLBACK'); throw e; } finally { adb.exec('PRAGMA foreign_keys = ON'); }
+      log(`Đã siết ràng buộc quyền tài khoản: ${ROLES.join(', ')}`);
+    }
+    adb.prepare("INSERT INTO kv(key, value) VALUES ('roles_check4', '1')").run();
+  }
 }
 // Chặn ở mức CSDL: đúng một root; mỗi phòng / đơn vị tối đa một quản trị viên (dựng lại bảng users làm mất chỉ mục → tạo sau khối trên)
 adb.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_root ON users(role) WHERE role = 'root'");
@@ -565,7 +588,7 @@ function sessionUserBase(req, res) {
   const pu = publicUser(row);
   return { ...pu, tier: row.tier, viewDuties: viewDutiesOf(row, pu.duties), unlockMs, sid: row.sid, session };
 }
-const canWrite = u => !!u && ROLES.includes(u.role);   // hiện mọi quyền đều được sửa; chỉ root / admin có trang Quản trị
+const canWrite = u => !!u && ROLES_DB.includes(u.role);   // hiện mọi quyền đều được sửa; chỉ root / admin có trang Quản trị
 const hasDuty = (u, code) => !!u && (isRoot(u) || u.duties.some(d => d.code.toLowerCase() === String(code).toLowerCase())); // quản trị viên phòng: u.duties gồm mọi lĩnh vực của phòng
 /** Phạm vi quản trị: root → null (toàn tổ chức); quản trị viên phòng → [id phòng / đơn vị và các phòng con]; người khác → [] */
 /** Lần 145: quản trị viên CẤP TỔ CHỨC = role admin, không thuộc phòng (department_id NULL), org_id = tổ chức của họ. Phạm vi = toàn bộ cây con của tổ chức + người cấp tổ chức của tổ chức đó */

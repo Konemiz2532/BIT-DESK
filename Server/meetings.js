@@ -216,8 +216,9 @@ async function handle(req, res, p, u, { readBody, send, readRaw }) {
   // ===== Cuộc họp =====
   if (p === '/api/meetings/meta' && m === 'GET') { // phòng họp, danh sách người (chủ trì, thành phần) theo phòng
     const deps = new Map(auth.deptTree(u).map((d, i) => [d.id, { ...d, order: i }])), RANK = { unit_lead: 0, dept_lead: 1, sub_lead: 2, specialist: 3, admin: 4 };
-    const users = adb.prepare(`SELECT id, full_name, username, role, department_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`).all() // quản trị hệ thống không chủ trì / dự họp
-      .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo tổ chức',
+    const users = adb.prepare(`SELECT id, full_name, username, role, department_id, org_id, branch_id FROM users WHERE active = 1 AND role <> 'root' AND fin_only = 0${org.only(u)}`).all() // quản trị hệ thống không chủ trì / dự họp
+      .map(x => ({ id: x.id, name: x.full_name || x.username, role: x.role, department_id: x.department_id || null, nodes: (n => n ? auth.ancestorsOf(n.id).map(y => y.id) : [])(auth.homeNode(x)),   // nodes: nút của người này và các nút tổ tiên → form lọc theo lịch đang chọn
+        dept: x.department_id ? (deps.get(x.department_id) || {}).label || '' : 'Lãnh đạo tổ chức',
         order: x.department_id ? ((deps.get(x.department_id) || {}).order ?? 999) : -1 }))
       .sort((a, b) => a.order - b.order || (RANK[a.role] ?? 5) - (RANK[b.role] ?? 5) || a.name.localeCompare(b.name, 'vi'));
     return ok(200, { rooms: rooms(false, u), users, admin, me: u.id, calendars: calendarChoices(u) });

@@ -639,7 +639,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   }
   /** Thêm tổ chức / tổ chức cùng cấp (root) */
   const orgAddForm = l1Id => openDialog(`<form><h3>Thêm tổ chức / tổ chức cùng cấp</h3><p class="muted-s" style="margin:-6px 0 10px">Dưới: <b>${e(((S.orgTree || []).find(n => n.id === l1Id) || {}).name || '')}</b></p><div class="form-grid">
-      <label class="wide">Tên *<input name="name" maxlength="150" required list="orgNames" placeholder="VD: Sở Y tế"><datalist id="orgNames">${(S.orgMissing || []).map(n => `<option value="${e(n)}">`).join('')}</datalist></label>
+      <label class="wide">Tên *<input name="name" maxlength="150" required list="orgNames" placeholder="VD: Công ty ABC; Sở Y tế"><datalist id="orgNames">${(S.orgMissing || []).map(n => `<option value="${e(n)}">`).join('')}</datalist></label>
       <label class="wide">Tên viết tắt<input name="short_name" maxlength="40" placeholder="VD: SỞ Y TẾ"></label></div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Tổ chức mới bắt đầu rỗng (chưa phòng, tài khoản, dữ liệu), kèm bộ mẫu chức vụ dùng chung và loại phiếu đề nghị. Muốn thêm phòng: bấm <i class="fa-solid fa-folder-plus"></i> ở dòng tổ chức đó; muốn thêm tài khoản: chọn tổ chức ở menu tài khoản → "Đang xem tổ chức".</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Thêm tổ chức</button></div></form>`, async v => {

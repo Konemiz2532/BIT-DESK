@@ -79,10 +79,12 @@ async function crlFor(url, issuer, meta, force) {
   try {
     // ca.gov.vn có nhiều máy chủ trả LẪN bản mới và bản cũ (đo 05/11/2026: cpcag2 lúc bản 04/11, lúc bản 18/09) → tải tối đa 3 lượt, lấy bản lập mới nhất;
     // KHÔNG BAO GIỜ thay bản đã lưu bằng bản cũ hơn (bản cũ thiếu các token vừa bị thu hồi — cũng là cách kẻ gian "lùi bản" để giấu thu hồi)
+    // Từ 08/11/2026 host ca.gov.vn trả 404 cho cpcag2.crl; pub.ca.gov.vn vẫn phục vụ (17/11/2026) → thử xen kẽ cả hai host (chữ ký CRL được kiểm nên mirror nào cũng an toàn)
+    const urls = /^https?:\/\/ca\.gov\.vn\//.test(url) ? [url, url.replace('//ca.gov.vn/', '//pub.ca.gov.vn/')] : [url];
     let best = null, lastErr = null;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 3 * urls.length; i++) {
       try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(120e3) });
+        const r = await fetch(urls[i % urls.length], { signal: AbortSignal.timeout(120e3) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const buf = Buffer.from(await r.arrayBuffer()), crl = parseCrl(buf, issuer); // kiểm chữ ký TRƯỚC khi dùng / lưu
         if (!best || crl.thisUpdate > best.crl.thisUpdate) best = { buf, crl };

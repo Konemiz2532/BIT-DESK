@@ -234,12 +234,16 @@ class MeetingPage {
   /** pre = { day, start, end }: điền sẵn khi bấm ô trống trên lưới giờ / Tạo sự kiện ở chế độ Ngày */
   openForm(x, pre) {
     const d = document.getElementById('meetForm'), e = Utils.esc, M = this.meta, users = M.users, roomCap = id => (M.rooms.find(r => r.id === id) || {}).capacity || 0;
-    const sel = new Set(x ? x.people_ids : []), groups = [...new Set(users.map(u => u.dept))];
+    const sel = new Set(x ? x.people_ids : []), cals = M.calendars || [];
     const loc = x ? (x.location_kind === 'room' ? String(x.room_id) : x.location_kind) : String((M.rooms[0] || {}).id || 'online');
     // Lần 89: ô Chủ trì chỉ liệt kê lãnh đạo tổ chức / lãnh đạo phòng, đơn vị (sửa cuộc họp cũ: giữ người chủ trì hiện tại)
-    const chairs = users.filter(u => MeetingPage.isChair(u) || (x && x.chair_id === u.id));
-    const chairOpts = '<option value="">— Chọn người chủ trì —</option>' + [...new Set(chairs.map(u => u.dept))].map(g => `<optgroup label="${e(g)}">${chairs.filter(u => u.dept === g)
-      .map(u => `<option value="${u.id}"${x && x.chair_id === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</optgroup>`).join('');
+    // Lần 268: cả chủ trì lẫn thành phần chỉ gồm người thuộc nhánh của LỊCH đang chọn (tạo mới); sửa cuộc họp cũ thì không lọc
+    const inCal = (u, cal) => !!x || !cal || (u.nodes || []).includes(cal);
+    const chairHtml = (cal, cur) => '<option value="">— Chọn người chủ trì —</option>' + (cs => [...new Set(cs.map(u => u.dept))].map(g => `<optgroup label="${e(g)}">${cs.filter(u => u.dept === g)
+      .map(u => `<option value="${u.id}"${cur === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</optgroup>`).join(''))(users.filter(u => inCal(u, cal) && (MeetingPage.isChair(u) || (x && x.chair_id === u.id))));
+    const pickHtml = (cal, on) => (us => [...new Set(us.map(u => u.dept))].map(g => `<div class="mp-group"><div class="mp-gh">${e(g)} <a href="#" data-all>chọn cả</a></div>
+      ${us.filter(u => u.dept === g).map(u => `<label class="mp-u" data-n="${e(Utils.fold(u.name))}"><input type="checkbox" value="${u.id}"${on.has(u.id) ? ' checked' : ''}> ${e(u.name)}</label>`).join('')}</div>`).join(''))(users.filter(u => inCal(u, cal)));
+    const cal0 = (cals.find(c => c.default) || cals[0] || {}).id || 0;
     d.className = 'task-form meet-form';
     d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
       <form><h3><i class="fa-solid fa-calendar-plus"></i> ${x ? 'Sửa / dời lịch họp' : 'Đăng ký lịch họp'}</h3><div class="form-grid">
@@ -252,11 +256,10 @@ class MeetingPage {
           <option value="online"${loc === 'online' ? ' selected' : ''}>Trực tuyến</option><option value="other"${loc === 'other' ? ' selected' : ''}>Địa điểm khác…</option></select></label>
         <label class="meet-other">Ghi địa điểm *<input name="location_text" maxlength="200" value="${e(x ? x.location_text || '' : '')}" placeholder="VD: UBND huyện Gia Viễn"></label>
         ${!x && (M.calendars || []).length > 1 ? `<label class="wide">Đăng lên lịch của<select name="calendar_node_id">${M.calendars.map(c => `<option value="${c.id}"${c.default ? ' selected' : ''}>${e(c.name)} (Cấp ${c.level})${c.default ? '' : ' — được cấp quyền'}</option>`).join('')}</select></label>` : ''}
-        <label>Chủ trì *<select name="chair_id" required>${chairOpts}</select></label>
+        <label>Chủ trì *<select name="chair_id" required>${chairHtml(cal0, x && x.chair_id)}</select></label>
         <div class="wide meet-pick"><div class="meet-pick-head"><span>Thành phần tham dự <b class="meet-count"></b></span><input type="search" placeholder="Tìm người..." aria-label="Tìm người"></div>
-          <div class="meet-pick-list">${groups.map(g => `<div class="mp-group"><div class="mp-gh">${e(g)} <a href="#" data-all>chọn cả</a></div>
-            ${users.filter(u => u.dept === g).map(u => `<label class="mp-u" data-n="${e(Utils.fold(u.name))}"><input type="checkbox" value="${u.id}"${sel.has(u.id) ? ' checked' : ''}> ${e(u.name)}</label>`).join('')}</div>`).join('')}</div></div>
-        <label class="wide">Khách mời ngoài cơ quan<textarea name="guests" rows="2" maxlength="2000" placeholder="VD: Đại diện Sở Tài chính; Lãnh đạo UBND huyện...">${e(x ? x.guests || '' : '')}</textarea></label>
+          <div class="meet-pick-list">${pickHtml(cal0, sel)}</div></div>
+        <label class="wide">Khách mời ngoài cơ quan<textarea name="guests" rows="2" maxlength="2000" placeholder="VD: Đại diện đơn vị phối hợp; Lãnh đạo cơ quan bạn...">${e(x ? x.guests || '' : '')}</textarea></label>
         <label>Số người dự kiến<input type="number" name="people" min="0" max="5000" value="${x ? x.people : 0}"></label>
         <p class="meet-cap"></p>
         <label class="wide">Nội dung / ghi chú<textarea name="content" rows="3" maxlength="5000">${e(x ? x.content || '' : '')}</textarea></label>
@@ -278,6 +281,9 @@ class MeetingPage {
       d.querySelector('.meet-other').hidden = f.elements.loc.value !== 'other';
       f.elements.title.required = !f.elements.private.checked;
     };
+    if (f.elements.calendar_node_id) f.elements.calendar_node_id.addEventListener('change', () => { // đổi lịch → chủ trì / thành phần theo nhánh của lịch mới (giữ người đang chọn nếu còn trong danh sách)
+      const cal = +f.elements.calendar_node_id.value, keep = new Set(picked()), ch = +f.elements.chair_id.value;
+      f.elements.chair_id.innerHTML = chairHtml(cal, ch); list.innerHTML = pickHtml(cal, keep); sync(); });
     list.addEventListener('change', sync); ['chair_id', 'guests', 'loc', 'private'].forEach(n => f.elements[n].addEventListener('input', sync));
     f.elements.people.addEventListener('input', () => { manual = true; sync(); });
     list.addEventListener('click', ev => { const a = ev.target.closest('[data-all]'); if (!a) return; ev.preventDefault();

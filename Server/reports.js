@@ -21,14 +21,15 @@ function period(q) {
 
 /** Số liệu báo cáo cho người u */
 function build(u, q, { visibleTasks, taskStatus, deptOf }) {
-  const per = period(q), today = isoD(new Date()), by = (m, k) => { const r = m.get(k) || m.set(k, { total: 0, done: 0, open: 0, late: 0 }).get(k); return r; };
-  const T = { due: 0, done: 0, open: 0, late: 0, backlog: 0 }, byDept = new Map(), byPrio = new Map(), byField = new Map(), backlog = [];
+  const per = period(q), today = isoD(new Date()), by = (m, k) => { const r = m.get(k) || m.set(k, { total: 0, done: 0, doneLate: 0, open: 0, late: 0 }).get(k); return r; };
+  const T = { due: 0, done: 0, doneLate: 0, open: 0, late: 0, backlog: 0 }, byDept = new Map(), byPrio = new Map(), byField = new Map(), backlog = [];
   for (const t of visibleTasks(u)) {
     const dl = reminders.parseDay(t.deadline); if (!dl) continue; const d = isoD(dl), st = taskStatus(t), finished = st === 'Hoàn thành';
     if (d < per.from && !finished && d < today) { T.backlog++; if (backlog.length < 60) backlog.push({ id: t.id, task: t.task, owner: t.owner || '', dept: deptOf(t), deadline: d, days: Math.round((new Date(today) - new Date(d)) / 864e5) }); }
     if (d < per.from || d > per.to) continue;
-    T.due++; const k = finished ? 'done' : st === 'Trễ' ? 'late' : 'open'; T[k]++;
-    for (const [m, key] of [[byDept, deptOf(t) || '(Chưa rõ phòng)'], [byPrio, t.priority || '(Chưa đặt)'], [byField, t.field || '(Chưa có danh mục)']].filter(([m]) => m !== byField || t.source !== 'web')) { const r = by(m, key); r.total++; r[k]++; }
+    const dl2 = finished && t.done_kind === 'late';   // Lần 253: nhiệm vụ web có done_kind = 'late' → hoàn thành quá hạn (vẫn tính trong 'Hoàn thành', tách thêm một cột)
+    T.due++; const k = finished ? 'done' : st === 'Trễ' ? 'late' : 'open'; T[k]++; if (dl2) T.doneLate++;
+    for (const [m, key] of [[byDept, deptOf(t) || '(Chưa rõ phòng)'], [byPrio, t.priority || '(Chưa đặt)'], [byField, t.field || '(Chưa có danh mục)']].filter(([m]) => m !== byField || t.source !== 'web')) { const r = by(m, key); r.total++; r[k]++; if (dl2) r.doneLate++; }
   }
   const rows = m => [...m].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'vi'));
   const meet = db.prepare(`SELECT status, COUNT(*) AS c FROM meetings WHERE day >= ? AND day <= ?${require('./meetings').visibleSql(u)} GROUP BY status`).all(per.from, per.to), mt = { total: 0, active: 0, cancelled: 0 };
@@ -37,16 +38,16 @@ function build(u, q, { visibleTasks, taskStatus, deptOf }) {
   return { period: per, tasks: T, byDept: rows(byDept), byPriority: rows(byPrio), byField: rows(byField), backlog, meetings: mt, generatedAt: Date.now(), orgName: u.orgName || '' };
 }
 
-const HEAD = ['Nhóm', 'Có hạn trong kỳ', 'Hoàn thành', 'Đang thực hiện (còn hạn)', 'Trễ hạn'];
-const line = r => [r.name, r.total, r.done, r.open, r.late];
+const HEAD = ['Nhóm', 'Có hạn trong kỳ', 'Hoàn thành', 'Trong đó hoàn thành quá hạn', 'Đang thực hiện (còn hạn)', 'Trễ hạn'];
+const line = r => [r.name, r.total, r.done, r.doneLate || 0, r.open, r.late];
 /** Excel: MỘT trang tính gồm các khối nối tiếp (xlsx-write.js chỉ ghi 1 trang) */
 function toXlsx(R) {
   const rows = [[`BÁO CÁO CÔNG VIỆC — ${R.period.label}`, '', '', '', ''], ['Thống kê số lượng, không đánh giá cá nhân', '', '', '', ''], ['', '', '', '', ''],
-    ['TỔNG HỢP', 'Số lượng', '', '', ''], ['Nhiệm vụ có hạn trong kỳ', R.tasks.due, '', '', ''], ['  Hoàn thành', R.tasks.done, '', '', ''], ['  Đang thực hiện (còn hạn)', R.tasks.open, '', '', ''], ['  Trễ hạn', R.tasks.late, '', '', ''],
+    ['TỔNG HỢP', 'Số lượng', '', '', ''], ['Nhiệm vụ có hạn trong kỳ', R.tasks.due, '', '', ''], ['  Hoàn thành', R.tasks.done, '', '', ''], ['    Trong đó hoàn thành quá hạn', R.tasks.doneLate || 0, '', '', ''], ['  Đang thực hiện (còn hạn)', R.tasks.open, '', '', ''], ['  Trễ hạn', R.tasks.late, '', '', ''],
     ['Tồn quá hạn từ trước kỳ (chưa xong)', R.tasks.backlog, '', '', ''], ['Cuộc họp trong kỳ', R.meetings.total, '', '', ''], ['  Đã hủy', R.meetings.cancelled, '', '', ''], ['', '', '', '', '']];
-  for (const [t, list] of [['THEO PHÒNG / ĐƠN VỊ', R.byDept], ['THEO ƯU TIÊN', R.byPriority], ['THEO DANH MỤC', R.byField]]) { rows.push([t, ...HEAD.slice(1)], ...list.map(line), ['', '', '', '', '']); }
+  for (const [t, list] of [['THEO PHÒNG / ĐƠN VỊ', R.byDept], ['THEO ƯU TIÊN', R.byPriority], ['THEO DANH MỤC', R.byField]]) { rows.push([t, ...HEAD.slice(1)], ...list.map(line), ['', '', '', '', '', '']); }
   rows.push(['NHIỆM VỤ TỒN QUÁ HẠN (tối đa 60)', 'Hạn', 'Quá hạn (ngày)', 'Phòng', 'Người phụ trách'], ...R.backlog.map(b => [b.task, dmy(b.deadline), b.days, b.dept, b.owner]));
-  return writeXlsx({ name: 'Báo cáo', head: [`Báo cáo ${R.period.label}`, '', '', '', ''], widths: [52, 18, 18, 30, 30], rows });
+  return writeXlsx({ name: 'Báo cáo', head: [`Báo cáo ${R.period.label}`, '', '', '', ''], widths: [52, 18, 18, 24, 30, 30], rows });
 }
 /** Word (.docx) tối giản: tiêu đề + các bảng */
 function toDocx(R) {
@@ -54,8 +55,8 @@ function toDocx(R) {
   const cell = (t, w, b) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${P(t, { b, sz: 22, after: 0 })}</w:tc>`;
   const table = (head, data, widths) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(x => `<w:${x} w:val="single" w:sz="4" w:color="000000"/>`).join('')}</w:tblBorders></w:tblPr>`
     + `<w:tr>${head.map((h, i) => cell(h, widths[i], true)).join('')}</w:tr>${data.map(r => `<w:tr>${r.map((v, i) => cell(String(v), widths[i])).join('')}</w:tr>`).join('')}</w:tbl>${P('', { after: 160 })}`;
-  const W5 = [3400, 1500, 1500, 1700, 1300], body = [P('BÁO CÁO CÔNG VIỆC', { c: 1, b: 1, sz: 32 }), P(R.period.label + (R.orgName ? ' — ' + R.orgName : ''), { c: 1 }), P('Thống kê số lượng, không đánh giá cá nhân.', { c: 1, sz: 22, after: 200 }),
-    P('1. Tổng hợp', { b: 1 }), table(['Chỉ tiêu', 'Số lượng'], [['Nhiệm vụ có hạn trong kỳ', R.tasks.due], ['Hoàn thành', R.tasks.done], ['Đang thực hiện (còn hạn)', R.tasks.open], ['Trễ hạn', R.tasks.late], ['Tồn quá hạn từ trước kỳ (chưa xong)', R.tasks.backlog], ['Cuộc họp trong kỳ (đã hủy)', `${R.meetings.total} (${R.meetings.cancelled})`]], [6000, 3400]),
+  const W5 = [2800, 1200, 1300, 1500, 1500, 1100], body = [P('BÁO CÁO CÔNG VIỆC', { c: 1, b: 1, sz: 32 }), P(R.period.label + (R.orgName ? ' — ' + R.orgName : ''), { c: 1 }), P('Thống kê số lượng, không đánh giá cá nhân.', { c: 1, sz: 22, after: 200 }),
+    P('1. Tổng hợp', { b: 1 }), table(['Chỉ tiêu', 'Số lượng'], [['Nhiệm vụ có hạn trong kỳ', R.tasks.due], ['Hoàn thành', R.tasks.done], ['  Trong đó hoàn thành quá hạn', R.tasks.doneLate || 0], ['Đang thực hiện (còn hạn)', R.tasks.open], ['Trễ hạn', R.tasks.late], ['Tồn quá hạn từ trước kỳ (chưa xong)', R.tasks.backlog], ['Cuộc họp trong kỳ (đã hủy)', `${R.meetings.total} (${R.meetings.cancelled})`]], [6000, 3400]),
     P('2. Theo phòng / đơn vị', { b: 1 }), table(HEAD, R.byDept.map(line), W5), P('3. Theo mức ưu tiên', { b: 1 }), table(HEAD, R.byPriority.map(line), W5), P('4. Theo danh mục', { b: 1 }), table(HEAD, R.byField.map(line), W5),
     P('5. Nhiệm vụ tồn quá hạn', { b: 1 }), R.backlog.length ? table(['Nhiệm vụ', 'Hạn', 'Quá hạn (ngày)', 'Phòng'], R.backlog.map(b => [b.task, dmy(b.deadline), b.days, b.dept]), [4600, 1400, 1400, 2000]) : P('Không có.', { sz: 22 })].join('');
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1417"/></w:sectPr></w:body></w:document>`;
