@@ -1073,6 +1073,7 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
 .mcal-side { display: flex; flex-direction: column; gap: 14px; padding: 16px 14px; border-right: 1px solid var(--l-e5e7eb); overflow-y: auto; }
 .mcal-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-radius: 10px; background: var(--b-dbeafe); color: var(--t-1d4ed8); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
 .mcal-add i { font-size: 18px; } .mcal-add:hover { background: var(--b-bfdbfe); }
+.mcal-viewrow { display: flex; align-items: center; gap: 8px; } .mcal-viewrow select { flex: 1; min-width: 0; } .mcal-right .mcal-add { align-self: auto; }   /* Lần 269: chọn Ngày / Tuần / Tháng + Hôm nay ở đầu thanh bên; nút Lên lịch ở thanh trên bên phải */
 .mc-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; } .mc-head b { flex: 1; font-size: 15px; color: var(--t-0f172a); }
 .mc-head button { width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--t-334155); cursor: pointer; } .mc-head button:hover { background: var(--b-f1f5f9); }
 .mc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
@@ -1093,7 +1094,7 @@ body[data-page="meetings"] #page-meetings.active { flex: 1; display: flex; flex-
 .mcal-nav { display: inline-flex; gap: 2px; } .mcal-nav[hidden], #meetRange[hidden] { display: none; }
 .mcal-nav button { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--t-0f172a); font-size: 15px; cursor: pointer; } .mcal-nav button:hover { background: var(--b-f1f5f9); }
 .mcal-right { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
-.mcal-right select { padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 600; background: var(--b-ffffff); }
+.mcal-right select, .mcal-viewrow select { padding: 8px 10px; border: 1px solid var(--l-dfe4ea); border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 600; background: var(--b-ffffff); }
 .mcal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mcal-main > .table-wrap { flex: 1; overflow: auto; margin: 0; border-radius: 0; }
 /* Lưới giờ */

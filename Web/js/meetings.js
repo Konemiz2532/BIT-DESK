@@ -123,7 +123,7 @@ class MeetingPage {
         ${items.map(x => `<button type="button" class="mw-item${x.full ? '' : ' masked'}" data-id="${x.id}" style="--c:${this.color(x)}">
           <span class="t">${x.start}–${x.end}</span><b>${e(x.title)}</b><span class="p"><i class="fa-solid fa-location-dot"></i> ${e(x.place)}</span>${x.chair_name ? `<span class="p"><i class="fa-solid fa-user-tie"></i> ${e(x.chair_name)}</span>` : ''}</button>`).join('')}</div>` : '';
     }).join('');
-    document.getElementById('meetWeek').innerHTML = `<div class="meet-week${html ? '' : ' none'}">${html || Utils.empty({ icon: 'calendar-day', title: 'Tuần này chưa có cuộc họp nào', text: 'Bạn có thể tạo sự kiện mới, hoặc xem tuần sau.', actions: [{ label: 'Tạo sự kiện', click: '#meetAdd' }, { label: 'Xem tuần sau', click: '#meetNext', ghost: true }] })}</div>`;
+    document.getElementById('meetWeek').innerHTML = `<div class="meet-week${html ? '' : ' none'}">${html || Utils.empty({ icon: 'calendar-day', title: 'Tuần này chưa có cuộc họp nào', text: 'Bạn có thể bấm Lên lịch để thêm cuộc họp mới, hoặc xem tuần sau.', actions: [{ label: 'Tạo sự kiện', click: '#meetAdd' }, { label: 'Xem tuần sau', click: '#meetNext', ghost: true }] })}</div>`;
   }
   renderList(list) {
     const e = Utils.esc;
@@ -231,7 +231,7 @@ class MeetingPage {
   }
 
   // ===== Đăng ký / sửa =====
-  /** pre = { day, start, end }: điền sẵn khi bấm ô trống trên lưới giờ / Tạo sự kiện ở chế độ Ngày */
+  /** pre = { day, start, end }: điền sẵn khi bấm ô trống trên lưới giờ / Lên lịch ở chế độ Ngày */
   openForm(x, pre) {
     const d = document.getElementById('meetForm'), e = Utils.esc, M = this.meta, users = M.users, roomCap = id => (M.rooms.find(r => r.id === id) || {}).capacity || 0;
     const sel = new Set(x ? x.people_ids : []), cals = M.calendars || [];

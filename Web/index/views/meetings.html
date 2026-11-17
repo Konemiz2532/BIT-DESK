@@ -12,7 +12,7 @@
       <section id="page-meetings" class="page active">
         <div class="mcal">
           <aside class="mcal-side">
-            <button id="meetAdd" class="mcal-add"><i class="fa-solid fa-circle-plus"></i> Tạo sự kiện</button>
+            <div class="mcal-viewrow"><select id="meetViews" aria-label="Chế độ xem"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="list">Danh sách</option></select><button type="button" class="btn ghost" id="meetToday">Hôm nay</button></div>
             <div class="mini-cal" id="meetMini"></div>
             <div class="mcal-filters">
               <input id="meetSearch" type="search" placeholder="Tìm cuộc họp, chủ trì, thành phần..." aria-label="Tìm cuộc họp" />
@@ -31,8 +31,7 @@
               <span class="muted-s" id="meetTotal"></span>
               <span class="mcal-right">
                 <select id="meetRange" aria-label="Khoảng thời gian"><option value="next">Sắp tới</option><option value="past">Đã qua (1 năm)</option><option value="cancelled">Đã hủy (sắp tới)</option></select>
-                <select id="meetViews" aria-label="Chế độ xem"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="list">Danh sách</option></select>
-                <button type="button" class="btn ghost" id="meetToday">Hôm nay</button>
+                <button id="meetAdd" class="mcal-add"><i class="fa-solid fa-circle-plus"></i> Lên lịch</button>
               </span>
             </div>
             <div class="mcal-body" id="meetWeek"></div>
