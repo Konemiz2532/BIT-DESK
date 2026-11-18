@@ -273,3 +273,8 @@ html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{c
 
 /* "Ngày cập nhật": chỗ giữ sẵn đủ rộng cho ngày thật (trước là "--/--/----" ngắn hơn → ô tìm kiếm nhích khi dữ liệu về) */
 #updatedAt { display: inline-block; min-width: 10ch; font-variant-numeric: tabular-nums; }
+
+/* Lần 288: QLHTTT — dùng khối màu body.ats, đổi màu chủ đạo sang TÍM (--sk-acc, --pri…) */
+body.ats.hts{--sk-page:#ECE9F5;--sk-zebra:#F6F4FB;--sk-line:#DDD8EC;--sk-acc:#6D4FC7;--sk-accd:#5A3FB0;--sk-acct:#EAE3FA;--sk-blob1:#C9B8F2;--sk-blob2:#BFD0F6;--sk-shadow:0 6px 24px #2a1f5214;--pri:#6D4FC7;--pri-d:#5A3FB0;--pri-l:#EAE3FA;--pri-ink:#3F2A8A}
+html[data-theme="dark"] body.ats.hts{--sk-page:#13111c;--sk-card:#221f30cc;--sk-solid:#26233a;--sk-zebra:#2d2a42;--sk-line:#3b3657;--sk-acc:#A78BFA;--sk-accd:#BCA6FB;--sk-acct:#34285e;--sk-blob1:#4a3a8a;--sk-blob2:#2c3f7a;--pri:#A78BFA;--pri-d:#BCA6FB;--pri-l:#34285e;--pri-ink:#DCD0FD}
+html[data-theme="dark"] body.ats.hts :is(.fx-btn.pri,.fx-tabs button.on,.fx-me .av,.as-chip.on){color:#170f33}

@@ -1,0 +1,61 @@
+/* css/hts.css — QLHTTT (Lần 288): phần RIÊNG của qlhttt.html, đặt trên khung .fx-* (fin.css + skin.css) và các thành phần as-* của ats.css. Lớp có tiền tố hts-.
+   Màu: chỉ dùng biến (--sk-*, --as-*, --pri) của khối body.ats.hts trong skin.css (sáng + tối). Không dùng điều khiển mặc định của trình duyệt. */
+.hts-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.hts-stat { display: flex; flex-direction: column; gap: 4px; padding: 18px; text-decoration: none; color: var(--sk-ink); position: relative; transition: transform .15s, box-shadow .15s; }
+.hts-stat:hover { transform: translateY(-2px); } .hts-stat b { font-size: 30px; line-height: 1.1; } .hts-stat small { font-size: 13px; color: var(--sk-mut); }
+.hts-sic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--sk-acct); color: var(--sk-accd); font-size: 16px; margin-bottom: 6px; }
+.hts-stat.ok .hts-sic { background: var(--as-okt); color: var(--as-ok); } .hts-stat.warn .hts-sic { background: var(--as-warnt); color: var(--as-warn); } .hts-stat.bad .hts-sic { background: var(--as-badt); color: var(--as-bad); }
+.hts-li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 4px; border-top: 1px solid var(--sk-line); color: var(--sk-ink); text-decoration: none; }
+.hts-li:first-of-type { border-top: 0; } .hts-li .n { min-width: 0; } .hts-li .n small { display: block; color: var(--sk-mut); font-size: 12.5px; } .hts-li em { font-style: normal; font-weight: 700; }
+.hts-li.link:hover { background: var(--sk-zebra); border-radius: 10px; }
+.hts-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.hts-bar .hts-q { flex: 1 1 260px; margin: 0; } .hts-bar select.fx-in { min-width: 170px; }
+.hts-count { margin: 0 0 10px; font-size: 13px; color: var(--sk-mut); }
+.hts-sub { display: block; font-weight: 400; font-size: 12.5px; color: var(--sk-mut); margin-top: 2px; }
+.as-table tr[data-sys], .as-table tr[data-inc] { cursor: pointer; } .as-table tr[data-sys]:hover td, .as-table tr[data-inc]:hover td { background: var(--sk-zebra); }
+.as-table tr[data-sys]:focus-visible, .as-table tr[data-inc]:focus-visible { outline: 2px solid var(--pri); outline-offset: -2px; }
+.hts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.hts-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; } .hts-title h2 { margin: 0; font-size: 24px; }
+.hts-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.hts-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 24px; margin: 0; } .hts-dl > div { min-width: 0; }
+.hts-dl dt { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sk-mut); margin-bottom: 3px; } .hts-dl dd { margin: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.hts-dl a, .hts-ihead a { color: var(--sk-accd); font-weight: 600; }
+.fx-card + .fx-card { margin-top: 16px; }
+.hts-ul { list-style: none; margin: 0; padding: 0; } .hts-ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--sk-line); } .hts-ul li:first-child { border-top: 0; } .hts-ul small { color: var(--sk-mut); }
+.hts-ul a { color: var(--sk-ink); text-decoration: none; font-weight: 600; } .hts-ul a:hover { color: var(--sk-accd); }
+.hts-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.hts-ch { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--sk-acct); color: var(--sk-accd); font-size: 13px; font-weight: 600; text-decoration: none; } a.hts-ch { padding-right: 12px; }
+.hts-ch .fx-ibtn { width: 28px; height: 28px; }
+.hts-up { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 8px; }
+.hts-form .hts-set { grid-column: 1 / -1; margin: 6px 0 0; padding: 12px 14px 14px; border: 1px solid var(--sk-line); border-radius: 14px; min-width: 0; } .hts-set legend { padding: 0 8px; font-weight: 700; font-size: 13.5px; }
+.hts-prow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .9fr) 40px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.hts-prow.v { grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, .8fr) 40px; }
+.hts-prow .hts-dt { margin: 0; } .hts-prow .fx-ibtn { width: 40px; height: 40px; }
+.hts-pick { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; margin-top: 6px; padding: 6px; border: 1px solid var(--sk-line); border-radius: 12px; background: var(--sk-solid); }
+.hts-pick button { display: block; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--sk-ink); font: inherit; text-align: left; cursor: pointer; } .hts-pick button:hover, .hts-pick button:focus-visible { background: var(--sk-acct); outline: none; }
+.hts-ihead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.hts-h3 { margin: 20px 0 8px; font-size: 15px; } .hts-text h4 { margin: 12px 0 2px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--sk-mut); } .hts-text p { margin: 0; line-height: 1.5; white-space: pre-wrap; }
+.hts-log { list-style: none; margin: 0 0 12px; padding: 0 0 0 14px; border-left: 2px solid var(--sk-line); } .hts-log li { position: relative; padding: 6px 0 6px 10px; line-height: 1.45; } .hts-log li::before { content: ""; position: absolute; left: -20px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--sk-acc); }
+.hts-log time { display: block; font-size: 12px; color: var(--sk-mut); }
+.hts-logf { display: flex; gap: 8px; margin-bottom: 8px; } .hts-logf .fx-in { flex: 1; min-width: 0; }
+@media (max-width: 860px) {
+  .hts-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .hts-stat { padding: 14px; } .hts-stat b { font-size: 24px; }
+  .hts-bar select.fx-in { flex: 1 1 100%; } .hts-bar .fx-btn { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .hts-prow, .hts-prow.v { grid-template-columns: minmax(0, 1fr) 40px; } .hts-prow > :not(.fx-ibtn):not(.fx-btn-x) { grid-column: 1; } .hts-prow .fx-ibtn { grid-column: 2; grid-row: 1; }
+  .hts-title h2 { font-size: 20px; } .hts-acts .fx-btn { flex: 1 1 auto; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .hts-stat { transition: none; } }
+
+/* ----- Đợt 2 (Lần 290): vòng đời, kết nối + sơ đồ, nhập Excel ----- */
+.hts-secth { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; } .hts-secth .as-h2 { margin: 0; }
+.hts-ev li { display: block; } .hts-ev li i { width: 16px; margin-right: 2px; color: var(--sk-accd); } .hts-ev .fx-ibtn { vertical-align: middle; margin-left: 4px; }
+.hts-dgw { margin: 6px 0 14px; padding: 10px; border: 1px solid var(--sk-line); border-radius: 14px; background: var(--sk-zebra); overflow-x: auto; }
+.hts-dg { display: block; width: 100%; min-width: 520px; max-height: 480px; color: var(--sk-mut); }
+.hts-dg path { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.hts-dg rect { fill: var(--sk-solid); stroke: var(--sk-line); stroke-width: 1.5; } .hts-dg .c rect { fill: var(--sk-acct); stroke: var(--sk-acc); stroke-width: 2; }
+.hts-dg .x rect { stroke-dasharray: 5 4; } .hts-dg text { fill: var(--sk-ink); font-size: 13px; font-weight: 600; font-family: inherit; }
+.hts-steps { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; } .hts-steps a { color: var(--sk-accd); font-weight: 600; }
+
+/* ----- Đợt 3 (Lần 291): ATTT theo cấp độ ----- */
+.hts-cyc { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; } .hts-cyc .as-f { flex: 1 1 110px; min-width: 100px; margin: 0; } .hts-cyc .fx-btn { min-height: 44px; }
+.as-h2 i.fa-shield-halved { color: var(--sk-accd); margin-right: 6px; }

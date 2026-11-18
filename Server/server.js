@@ -4,7 +4,7 @@ const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, FIELDS, tx, setMeta } = require('./db');
 const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
-const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx'), todos = require('./todos');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
+const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx'), todos = require('./todos'), legal = require('./legal'), hts = require('./hts');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
 
 const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (tổ chức) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -562,7 +562,7 @@ const TIER_CTX = {
 };
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
-const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS' }; // trang không nằm trong Web/index/
+const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS', '/qlhttt.html': 'QLHTTT' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
@@ -602,7 +602,7 @@ function serveStatic(req, res, p) {
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
-  if (/^\/(index|QLCT|QLTS)\//i.test(rel) || rel === '/shell.html') return plain(res, 404, 'Không tìm thấy trang');
+  if (/^\/(index|QLCT|QLTS|QLHTTT)\//i.test(rel) || rel === '/shell.html') return plain(res, 404, 'Không tìm thấy trang');
   const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
@@ -617,6 +617,7 @@ function serveStatic(req, res, p) {
     if (cfg.QLTS && QLTS_MOVED[rel]) return redirect(res, QLTS_MOVED[rel]);   // Lần 196: trang chứng thư cũ → Quản lý tài sản
     if (rel === '/taisan.html' && !assets.anyAccess(user)) return redirect(res, '/');   // chưa bật QLTS / chưa được phân nhóm nào
     if (!cfg.QLTS && rel === '/taisan.html') return redirect(res, '/');
+    if (rel === '/qlhttt.html' && !hts.pageOk(user)) return redirect(res, '/');   // Lần 288: QLHTTT — tổ chức chưa bật / chưa có phạm vi
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
     if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
     if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
@@ -729,6 +730,7 @@ http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, active: id });
     }
     if (p === '/api/org/tree' && req.method === 'GET') return send(res, 200, auth.orgTreeFor(user));   // Lần 136: cây tổ chức người dùng được nhìn thấy (đường tới nút của mình + cây con nếu là quản trị viên / lãnh đạo); root: cả cây
+    if (await legal.handle(req, res, p, user, { send, readBody })) return;   // Lần 287: cơ quan pháp nhân + giao quản lý HTTT toàn nhánh (root)
     if (await admin.handle(req, res, p, user, { readBody, readRaw, send, db, syncTasks, sheetWrite, attachments, reminders })) return;   // /api/admin/*: trang Quản trị
     if (await vgca.handle(req, res, p, user, { readBody, send })) return;   // /api/token-test/*: thử token VGCA (quản trị viên)
     if (await attachments.handle(req, res, p, user, { send })) return;   // /api/files/:id: tải / xóa file đính kèm
@@ -738,6 +740,7 @@ http.createServer(async (req, res) => {
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await finance.handle(req, res, p, user, { readBody, send })) return;
     if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;
+    if (await hts.handle(req, res, p, user, { readBody, readRaw, send })) return;   // Lần 288: Quản lý hệ thống thông tin
     if (await calendar.handle(req, res, p, user, { send, visibleTasks, readBody })) return;
     if (await todos.handle(req, res, p, user, { send, readBody })) return;   // Lần 270: nhắc việc cá nhân (riêng tư tuyệt đối, chỉ chủ)
     if (await gsearch.handle(req, res, p, user, { send, visibleTasks })) return;

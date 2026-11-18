@@ -32,6 +32,7 @@ function events(u, from, to, visibleTasks, noMeet) {
     }
   }
   for (const w of assets.warrantyBetween(u, from, to)) out.push({ kind: 'asset', id: w.id, title: `Hết bảo hành: ${w.name} (${w.code})`, date: w.warranty_until, link: 'taisan.html#device' });
+  try { out.push(...require('./hts').calendarEvents(u, from, to)); } catch (e) { console.error('hts.calendarEvents', e.message); }   // Lần 290: bảo trì định kỳ + hạn hợp đồng nhà cung cấp (QLHTTT, chỉ hệ thống người xem thấy ĐẦY ĐỦ)
   out.push(...todos.calendarEvents(u, from, to));   // Lần 272: nhắc việc cá nhân (riêng tư: chỉ việc của chính người xem)
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')));
 }

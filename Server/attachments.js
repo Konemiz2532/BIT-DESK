@@ -36,7 +36,7 @@ const TYPES = {
   gif: ['image/gif', b => b.subarray(0, 4).toString('latin1') === 'GIF8'],
   webp: ['image/webp', b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP']
 };
-const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''], chat: [''] };
+const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''], chat: [''], hts: [''] };
 const rules = {}; // kind → { canView(u, id), canEdit(u, id), label(id) }
 /** Đăng ký loại đối tượng có file đính kèm */
 const register = (kind, r) => { rules[kind] = r; };

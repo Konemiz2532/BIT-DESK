@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QUẢN LÝ HỆ THỐNG THÔNG TIN</title>
+  <!-- Quản lý hệ thống thông tin (QLHTTT, Lần 288): chức năng lớn thứ 4. File nằm ở Web/QLHTTT/, địa chỉ /qlhttt.html (server.js PAGE_DIR). Dùng lại khung .fx-* của QLCT + thành phần ats-ui.js của QLTS; khối màu tím body.hts (skin.css). Dữ liệu qua /api/hts/* (Server/hts.js). -->
+  <link rel="icon" type="image/svg+xml" href="asset/favicon-bit.svg" />
+  <link rel="icon" type="image/png" sizes="64x64" href="asset/favicon-bit.png" />
+  <meta name="theme-color" content="#7C5CD6" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="css/theme.css" />
+  <link rel="stylesheet" href="css/fin.css" />
+  <link rel="stylesheet" href="css/layout.css" />   <!-- chỉ để dùng lại danh sách Tin nhắn / Thông báo / hộp chat của QLCV; khung QLTS đặt lại ở ats.css -->
+  <link rel="stylesheet" href="css/skin.css" />
+  <link rel="stylesheet" href="css/fx-top.css" />
+  <link rel="stylesheet" href="css/ats.css" />
+  <link rel="stylesheet" href="css/hts.css" />
+  <link rel="stylesheet" href="css/switcher.css" data-sw="1" />   <!-- nạp sẵn: nút chuyển chức năng do switcher.js dựng sau khi biết tài khoản — nạp muộn thì danh sách hiện thô, khung vỡ ~0,5 giây -->
+</head>
+<body class="fin ats hts">
+  <div class="fx-app">
+    <aside class="fx-side">
+      <a class="fx-brand as-brand" href="#overview"><img class="fx-logo" src="asset/logo-bit.svg" alt="" width="34" height="34"><b>QUẢN LÝ HTTT</b></a>
+      <nav class="fx-nav" id="fxNav" aria-label="Menu Quản lý hệ thống thông tin"></nav>
+      <div class="fx-side-foot">
+        <div class="fx-me"><span class="av" id="fxAv">?</span><div><b id="fxName">…</b><small id="fxSub"></small></div></div>
+      </div>
+    </aside>
+    <main class="fx-main">
+      <header class="fx-top">
+        <div><h1 id="fxTitle">Tổng quan</h1><small id="fxDate"></small></div>
+        <div class="fx-top-r">
+          <label class="fx-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="fxFind" placeholder="Tìm hệ thống…" aria-label="Tìm hệ thống" autocomplete="off"></label>
+          <!-- Tin nhắn / Thông báo: CÙNG mã với QLCV (minichat.js, chat.js, account.js Inbox) — danh sách xổ xuống + hộp chat nhỏ ngay tại trang -->
+          <button type="button" id="btnChat" class="hdr-icon as-ic" title="Tin nhắn" aria-label="Tin nhắn"><i class="fa-solid fa-comment"></i><span class="hdr-badge" hidden></span></button>
+          <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
+          <button type="button" id="btnNotice" class="hdr-icon as-ic" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
+          <div id="noticeMenu" class="notice-menu" hidden></div>
+          <span id="asThemeHost"></span>
+          <!-- Ảnh đại diện + menu tài khoản: CÙNG mã với QLCV (account.js Account.init) -->
+          <button id="btnAccount" class="account-btn" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
+          <div id="accountMenu" class="account-menu" hidden><div class="muted">Đang tải thông tin tài khoản…</div></div>
+        </div>
+      </header>
+      <div class="fx-body" id="fxView"><div class="fx-loading">Đang tải…</div></div>
+      <footer class="fx-footer"><i class="fa-solid fa-tag"></i> Phiên bản <strong class="app-version"></strong> &nbsp;•&nbsp; <span id="footerYear"></span></footer>
+    </main>
+  </div>
+  <nav class="fx-bnav" id="fxBnav" aria-label="Điều hướng"></nav>
+  <dialog class="fx-dlg" id="fxDlg"></dialog>
+  <div class="fx-toast" id="fxToast" role="status"></div>
+  <script src="js/config-web.js"></script>
+  <script src="js/switcher.js"></script>
+  <script src="js/fin-footer.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/tasktracker.js"></script>
+  <script src="js/minutes.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/minichat.js"></script>
+  <script src="js/bit.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/ats-ui.js"></script>
+  <script src="js/dlg-outside.js"></script>
+  <script src="js/hts.js"></script>
+</body>
+</html>

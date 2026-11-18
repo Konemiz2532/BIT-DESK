@@ -603,7 +603,7 @@
     scrim.className = 'fx-ddscrim' + (mobile ? ' m' : ''); m.className = 'fx-ddm' + (mobile ? ' sheet' : ''); m.setAttribute('role', 'listbox');
     m.innerHTML = (mobile ? `<div class="fx-grip"></div><div class="fx-ddt">${esc(sel.getAttribute('aria-label') || '')}</div>` : '')
       + [...sel.options].map((o, i) => `<button type="button" role="option" data-i="${i}" class="${i === sel.selectedIndex ? 'on' : ''}"><span>${esc(o.textContent)}</span><i class="fa-solid fa-check"></i></button>`).join('');
-    document.body.append(scrim, m); b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
+    (sel.closest('dialog[open]') || document.body).append(scrim, m); b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
     if (!mobile) {
       const r = b.getBoundingClientRect(); m.style.minWidth = Math.max(r.width, 180) + 'px';
       const h = m.offsetHeight, w = m.offsetWidth, below = innerHeight - r.bottom, up = below < h + 16 && r.top > below;

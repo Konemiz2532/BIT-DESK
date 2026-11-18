@@ -18,6 +18,7 @@ function run(u, q, { visibleTasks }) {
   // Lần 272: nhắc việc cá nhân — chỉ việc của chính người tìm
   const dmyT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   add('todo', 'Nhắc việc', 'fa-bell', todos.searchOf(u, hit), r => ({ title: r.title, sub: `${r.status === 'done' ? 'Đã xong' : r.due_at != null ? dmyT(r.due_at) : 'Không hạn'}${r.note ? ' · ' + String(r.note).slice(0, 60) : ''}`, link: `reminders.html?id=${r.id}` }));
+  add('hts', 'Hệ thống thông tin', 'fa-server', require('./hts').searchOf(u, hit), r => ({ title: r.title, sub: r.sub, link: r.link }));   // Lần 288: QLHTTT (chỉ hệ thống người này thấy)
   if (packages.pkgOk(u)) add('package', 'Gói thầu', 'fa-gavel', packages.visible(u, db).filter(x => hit(x.name, x.code)), x => ({ title: x.name, sub: x.code || '', link: 'packages.html' }));
   const a = assets.ON ? assets.access(u) : null;
   if (a && (a.device || a.other)) {

@@ -20,6 +20,7 @@ html[data-theme="dark"] { --sw-pbg: #1d1715; --sw-pline: #3d2f27; --sw-sel: #2c2
 .sw-a, .sw-b-pop, .sw-big { --sw-sel: color-mix(in srgb, var(--c) 12%, var(--sw-pbg)); --sw-pline: color-mix(in srgb, var(--c) 28%, var(--sw-pbg)); }
 html[data-theme="dark"] .sw-a[data-cur="qlts"], html[data-theme="dark"] .sw-b-pop[data-cur="qlts"], html[data-theme="dark"] .sw-big[data-cur="qlts"], .sw-dk[data-cur="qlts"] { --sw-pbg: #1d1715; --sw-pline: #3d2f27; --sw-sel: #2a1d18; }
 html[data-theme="dark"] .sw-a[data-cur="qlcv"], html[data-theme="dark"] .sw-b-pop[data-cur="qlcv"], html[data-theme="dark"] .sw-big[data-cur="qlcv"], .sw-dk[data-cur="qlcv"] { --sw-pbg: #17223d; --sw-pline: #2f4272; --sw-sel: #22335c; }
+html[data-theme="dark"] .sw-a[data-cur="qlhttt"], html[data-theme="dark"] .sw-b-pop[data-cur="qlhttt"], html[data-theme="dark"] .sw-big[data-cur="qlhttt"], .sw-dk[data-cur="qlhttt"] { --sw-pbg: #1a1630; --sw-pline: #3b3657; --sw-sel: #2a2150; }
 html[data-theme="dark"] .sw-a[data-cur="qlct"], html[data-theme="dark"] .sw-b-pop[data-cur="qlct"], html[data-theme="dark"] .sw-big[data-cur="qlct"], .sw-dk[data-cur="qlct"] { --sw-pbg: #10222a; --sw-pline: #1f4047; --sw-sel: #16393b; }
 
 .sw-f-qlts { --c: var(--sw-ic-qlts); --t: var(--sw-ti-qlts); }

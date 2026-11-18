@@ -629,14 +629,30 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
         <button type="button" class="icon-act" data-pact="down" title="Xuống dưới (trong cùng cấp)"${last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down"></i></button>`);
       if (n.level === 1 && isRoot()) acts.push('<button type="button" class="icon-act" data-pact="addorg" title="Thêm tổ chức / tổ chức cùng cấp dưới cơ quan này"><i class="fa-solid fa-folder-plus"></i></button>');
       else if (n.canAdd.length) acts.push(`<button type="button" class="icon-act" data-pact="add" title="${n.level === 2 ? 'Thêm phòng / đơn vị trực thuộc tổ chức này' : 'Thêm phòng cho đơn vị này'}"><i class="fa-solid fa-folder-plus"></i></button>`);
+      if (isRoot()) acts.push('<button type="button" class="icon-act" data-pact="legal" title="Pháp nhân &amp; giao quản lý HTTT" aria-label="Pháp nhân và giao quản lý hệ thống thông tin"><i class="fa-solid fa-scale-balanced"></i></button>');
       if (n.canEdit) acts.push('<button type="button" class="icon-act" data-pact="edit" title="Sửa"><i class="fa-solid fa-pen"></i></button>');
       if (n.level <= 2 && isRoot() && n.canEdit) acts.push(`<button type="button" class="icon-act danger" data-pact="delorg" title="${n.level === 1 ? 'Xóa cơ quan cấp 1 (chỉ khi chưa có tổ chức nào bên dưới)' : 'Xóa tổ chức (chỉ khi chưa có phòng, tài khoản, dữ liệu)'}"><i class="fa-solid fa-trash"></i></button>`);
       if (n.canEdit && n.level >= 3 && x) acts.push(`<button type="button" class="icon-act danger" data-pact="del" title="${canDel ? 'Xóa' : 'Còn lĩnh vực / tài khoản / phòng con'}"${canDel ? '' : ' disabled'}><i class="fa-solid fa-trash"></i></button>`);
-      return `<tr data-id="${n.id}" data-lv="${n.level}" class="org-lv${n.level}${last && n.level > 2 ? ' org-last' : ''}"><td><span class="org-name">${tog}<i class="fa-solid ${LV_ICON(n)}"></i> <b>${e(n.name)}</b>${x && x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span></td>
+      return `<tr data-id="${n.id}" data-lv="${n.level}" class="org-lv${n.level}${last && n.level > 2 ? ' org-last' : ''}"><td><span class="org-name">${tog}<i class="fa-solid ${LV_ICON(n)}"></i> <b>${e(n.name)}</b>${x && x.children ? ` <small class="muted-s">(${x.children} phòng)</small>` : ''}</span>${n.legal || (n.htsScopes || []).length ? `<div class="lg-tags">${n.legal ? '<span class="badge lg-badge" title="Cơ quan có pháp nhân: tự quản lý hệ thống thông tin của mình"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Pháp nhân</span>' : ''}${(n.htsScopes || []).map(i => { const t = (S.orgTree || []).find(z => z.id === i) || {}; return `<span class="badge lg-hts" title="Được giao xem + quản lý mọi HTTT của nhánh ${e(t.name || '')}"><i class="fa-solid fa-server" aria-hidden="true"></i> QL HTTT: ${e(t.short_name || t.name || '#' + i)}</span>`; }).join('')}</div>` : ''}</td>
       <td>${LV_BADGE(n)}</td><td>${short}</td><td>${src}</td><td class="c">${nd}</td><td class="c">${nu}</td>
       <td class="actions">${acts.join('') || '<span class="muted-s" title="Ngoài quyền sửa của bạn: cấp trên hoặc quản trị hệ thống sửa">—</span>'}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="empty">Chưa có dữ liệu</td></tr>';
   }
+  /** Lần 287 (QLHTTT đợt 0): root đặt cơ quan PHÁP NHÂN + giao cho đơn vị này quản lý HTTT TOÀN NHÁNH (nút cấp 1 + cây con) */
+  const legalForm = n => {
+    const l1 = (S.orgTree || []).filter(t => t.level === 1), on = new Set(n.htsScopes || []);
+    openDialog(`<form class="lg-form"><h3><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Pháp nhân &amp; quản lý HTTT</h3><p class="muted-s" style="margin:-6px 0 12px"><b>${e(n.name)}</b> · Cấp ${n.level}</p>
+      <div class="lg-row"><div><b>Cơ quan có pháp nhân</b><small>Tự quản lý hệ thống thông tin (HTTT) của mình. Cơ quan pháp nhân cấp trên xem được HTTT của cấp dưới.</small></div>
+        <label class="switch" title="Cơ quan có pháp nhân"><input type="checkbox" name="legal"${n.legal ? ' checked' : ''}><span></span></label></div>
+      <fieldset class="lg-scopes"><legend>Giao quản lý HTTT toàn nhánh</legend>
+        <p class="hint"><i class="fa-solid fa-circle-info"></i> Mọi tài khoản thuộc <b>${e(n.name)}</b> (và các phòng con) sẽ <b>xem + quản lý</b> mọi HTTT của nhánh được chọn: nút cấp 1 và toàn bộ cơ quan, đơn vị bên dưới.</p>
+        <div class="lg-pills">${l1.map(t => `<label class="lg-pill"><input type="checkbox" name="scope" value="${t.id}"${on.has(t.id) ? ' checked' : ''}><span><i class="fa-solid fa-flag" aria-hidden="true"></i> ${e(t.name)}</span></label>`).join('') || '<span class="muted-s">Chưa có nút cấp 1</span>'}</div></fieldset>
+      <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Lưu</button></div></form>`, async (v, f) => {
+      const scopes = [...f.querySelectorAll('[name="scope"]:checked')].map(x => +x.value), add = scopes.filter(s => !on.has(s));
+      if (add.length && !await Dlg.confirm(`Giao cho "${n.name}" xem + quản lý MỌI hệ thống thông tin của:\n${add.map(s => '• ' + ((l1.find(t => t.id === s) || {}).name || s)).join('\n')}\n\nMọi tài khoản thuộc đơn vị này đều dùng được quyền này.`, { ok: 'Giao quyền' })) return;
+      await api.req('PUT', '/api/admin/legal/' + n.id, { legal: f.querySelector('[name="legal"]').checked, scopes }); dlg.close(); await loadUsers(); Utils.toast('Đã lưu');
+    });
+  };
   /** Thêm tổ chức / tổ chức cùng cấp (root) */
   const orgAddForm = l1Id => openDialog(`<form><h3>Thêm tổ chức / tổ chức cùng cấp</h3><p class="muted-s" style="margin:-6px 0 10px">Dưới: <b>${e(((S.orgTree || []).find(n => n.id === l1Id) || {}).name || '')}</b></p><div class="form-grid">
       <label class="wide">Tên *<input name="name" maxlength="150" required list="orgNames" placeholder="VD: Công ty ABC; Sở Y tế"><datalist id="orgNames">${(S.orgMissing || []).map(n => `<option value="${e(n)}">`).join('')}</datalist></label>
@@ -706,6 +722,7 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     const b = ev.target.closest('[data-pact]'); if (!b || b.disabled) return;
     const nid = +b.closest('tr').dataset.id, n = (S.orgTree || []).find(r => r.id === nid), x = (S.orgDepts || S.departments).find(r => r.id === nid);
     if (b.dataset.pact === 'addorg') return orgAddForm(n.id);
+    if (b.dataset.pact === 'legal') return legalForm(n);
     if (b.dataset.pact === 'delorg') {
       if (!await Dlg.confirm(n.level === 1 ? `Xóa cơ quan cấp 1 "${n.name}"?\nChỉ xóa được khi chưa có tổ chức nào bên dưới.` : `Xóa tổ chức "${n.name}"?\nChỉ xóa được khi tổ chức chưa có phòng, tài khoản hay dữ liệu nào.`)) return;
       try { await api.req('DELETE', '/api/admin/departments/' + n.id); await loadUsers(); } catch (err) { fail(err); } return;

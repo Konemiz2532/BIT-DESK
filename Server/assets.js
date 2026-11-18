@@ -691,4 +691,13 @@ function stockReminders(now = new Date()) {
   return sent;
 }
 
-module.exports = { ON, startAlerts, stockReminders, warrantyBetween, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };
+/** Lần 288 (QLHTTT): tìm / kiểm tra tài sản (thiết bị, tài sản khác) mà người dùng XEM ĐƯỢC để gắn vào hệ thống thông tin */
+function pickRows(u, where, args, lim) {
+  const a = access(u), out = [];
+  for (const g of ['device', 'other'].filter(k => a[k])) for (const r of db.prepare(`SELECT a.id, a.code, a.name, a.group_key, a.org_id, a.dept_id FROM assets a WHERE a.group_key = ?${scopeSql(a, g)}${where} ORDER BY a.name LIMIT 300`).all(g, ...args)) if (org.ok(u, r)) out.push({ id: r.id, code: r.code, name: r.name, group_key: r.group_key });
+  return out.slice(0, lim);
+}
+const pick = (u, q) => ON ? pickRows(u, q ? ' AND (a.name LIKE ? OR a.code LIKE ?)' : '', q ? ['%' + q.replace(/[%_]/g, '') + '%', '%' + q.replace(/[%_]/g, '') + '%'] : [], 30) : [];
+const pickIds = (u, ids) => ON && ids.length ? pickRows(u, ` AND a.id IN (${ids.map(() => '?').join(',')})`, ids, 60).map(r => r.id) : [];
+
+module.exports = { pick, pickIds, ON, startAlerts, stockReminders, warrantyBetween, handle, access, anyAccess: u => ON && any(access(u)), secretOk, canAssign, nextCodes, GROUPS, LABEL };

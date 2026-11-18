@@ -112,7 +112,7 @@ window.UI = (() => {
     scrim.className = 'fx-ddscrim' + (mobile ? ' m' : ''); m.className = 'fx-ddm' + (mobile ? ' sheet' : ''); m.setAttribute('role', 'listbox');
     m.innerHTML = (mobile ? `<div class="fx-grip"></div><div class="fx-ddt">${esc(sel.getAttribute('aria-label') || '')}</div>` : '')
       + [...sel.options].map((o, i) => `<button type="button" role="option" data-i="${i}" class="${i === sel.selectedIndex ? 'on' : ''}"><span>${esc(o.textContent)}</span><i class="fa-solid fa-check"></i></button>`).join('');
-    document.body.append(scrim, m); b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
+    (sel.closest('dialog[open]') || document.body).append(scrim, m); b.classList.add('open'); b.setAttribute('aria-expanded', 'true');
     if (!mobile) {
       const r = b.getBoundingClientRect(); m.style.minWidth = Math.max(r.width, 180) + 'px';
       const h = m.offsetHeight, w = m.offsetWidth, below = innerHeight - r.bottom, up = below < h + 16 && r.top > below;
@@ -180,7 +180,7 @@ window.UI = (() => {
         + Array.from({ length: days }, (_, i) => { const iso = isoOf(y, mo + 1, i + 1); return `<button type="button" data-d="${iso}" class="${iso === cur ? 'sel' : ''}${iso === td ? ' today' : ''}">${i + 1}</button>`; }).join('')
         + `</div><div class="as-cal-f"><button type="button" data-today>Hôm nay</button><button type="button" data-clear>Xóa ngày</button></div>`;
     };
-    draw(); document.body.append(scrim, pop);
+    draw(); (inp.closest('dialog[open]') || document.body).append(scrim, pop);
     const r = inp.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth, up = innerHeight - r.bottom < h + 12 && r.top > h + 12;
     pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px'; pop.style.top = (up ? r.top - h - 6 : r.bottom + 6) + 'px';
     const close = () => { calClose = null; pop.remove(); scrim.remove(); document.removeEventListener('keydown', key, true); removeEventListener('resize', close); };

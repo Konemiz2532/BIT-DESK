@@ -50,7 +50,7 @@
     });
   }
   const guardErr = e => `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`;
-  const empty = (icon, t, sub) => `<div class="fx-empty as-empty"><i class="fa-solid ${icon}"></i><b>${esc(t)}</b>${sub ? `<p>${esc(sub)}</p>` : ''}</div>`;
+  const empty = (icon, t, sub) => `<div class="fx-empty as-empty"><i class="fa-solid ${String(icon).split(' ').map(c => (c.startsWith('fa-') ? c : 'fa-' + c)).join(' ')}" aria-hidden="true"></i><b>${esc(t)}</b>${sub ? `<p>${esc(sub)}</p>` : ''}</div>`;
 
   // ============ Tổng quan ============
   async function vOverview() {

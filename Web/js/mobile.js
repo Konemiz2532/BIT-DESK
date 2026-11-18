@@ -105,22 +105,8 @@ const Mobile = {
     sh.addEventListener('touchmove', ev => { if (y0 != null && ev.touches[0].clientY - y0 > 60) { y0 = null; close(); } }, { passive: true });
   },
 
-  /** Chạm ra ngoài hộp thoại (vùng nền tối) = đóng, như bấm X — CHỈ điện thoại (máy tính dễ bấm trượt mất dữ liệu đang nhập); NGOẠI LỆ: hộp XEM chi tiết (.td-dlg: nhiệm vụ, họp...) không có gì để mất → máy tính cũng đóng được (Lần 284).
-   *  Phải chạm xuống VÀ nhấc tay đều ngoài hộp (kéo bôi chữ trong hộp rồi thả ra ngoài không đóng). Có nút X (.dialog-x) thì bấm nút đó
-   *  để chạy đúng đường đóng của hộp; không thì dialog.close() (các hộp đều xử lý kết quả "hủy" ở sự kiện close) */
-  backdrop() {
-    const outside = (d, ev) => { const r = d.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; };
-    let downOn = null;
-    document.addEventListener('pointerdown', ev => {
-      downOn = ev.target.matches && ev.target.matches('dialog[open]') && (this.mq.matches || ev.target.classList.contains('td-dlg')) && outside(ev.target, ev) ? ev.target : null;
-    }, true);
-    document.addEventListener('click', ev => {
-      const d = downOn; downOn = null;
-      if (!d || ev.target !== d || !outside(d, ev)) return;
-      const x = d.querySelector('.dialog-x');
-      if (x && x.closest('dialog') === d) x.click(); else d.close();
-    }, true);
-  },
+  /** Lần 292: bấm ra ngoài hộp thoại = đóng — chuyển sang js/dlg-outside.js (dùng chung MỌI trang, cả máy tính lẫn điện thoại). */
+  backdrop() { /* xem dlg-outside.js */ },
 
   /** Bảng → thẻ: gắn data-label (tên cột) cho từng ô để CSS điện thoại hiện "Tên cột: giá trị". Theo dõi bảng vẽ lại (MutationObserver) */
   cards() {

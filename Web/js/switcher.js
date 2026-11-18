@@ -1,4 +1,4 @@
-// Lần 285: trên MÁY TÍNH (>= 861px) bấm lưới 9 chấm hoặc khối logo thanh bên mở MENU LỚN kiểu Facebook (hàm toggleBig / buildBig); điện thoại giữ menu nhỏ cũ.
+// Lần 285: trên MÁY TÍNH (>= 861px) bấm lưới 9 chấm (nút trên thanh trên) mở MENU LỚN kiểu Facebook (hàm toggleBig / buildBig); khối logo thanh bên (A) và điện thoại giữ menu nhỏ cũ (Lần 289).
 // js/switcher.js — nút chuyển chức năng dùng chung 3 giao diện QLCV / QLTS / QLCT (Lần 228, theo mẫu thiết kế "Nút chuyển chức năng").
 // Cách dùng: sau khi biết người dùng (kết quả /api/auth/me), gọi  Switcher.mount('qlcv' | 'qlts' | 'qlct', user).
 // Hiện 2 lối vào cùng lúc: A = menu thả ở đầu thanh bên (máy tính), B = lưới 9 chấm ở thanh trên (mọi màn hình). Chỉ liệt kê chức năng người dùng được dùng;
@@ -17,9 +17,10 @@
   const FEATURES = [
     { id: 'qlcv', name: 'Quản lý công việc', sub: 'Nhiệm vụ, họp, đấu thầu', desc: 'Nhiệm vụ, phiếu đề nghị, lịch công tác, nhắc việc, đấu thầu và báo cáo.', href: 'index.html', key: '1', ok: u => !u.finOnly },
     { id: 'qlts', name: 'Quản lý tài sản', sub: 'Chữ ký số, thiết bị, tài sản', desc: 'Chữ ký số, thiết bị, tài sản khác, kiểm kê, khấu hao và in nhãn QR.', href: 'taisan.html', key: '2', ok: u => !!u.qlts && u.qltsOn !== false && !u.finOnly },
+    { id: 'qlhttt', name: 'Quản lý hệ thống thông tin', sub: 'Hệ thống, sự cố, an toàn thông tin', desc: 'Danh mục hệ thống thông tin, chủ quản, sự cố và nhật ký xử lý.', href: 'qlhttt.html', key: '4', ok: u => !!u.hts && !u.finOnly },
     { id: 'qlct', name: 'Quản lý chi tiêu', sub: 'Thu chi, ngân sách, tiết kiệm', desc: 'Thu chi cá nhân, ngân sách, tiết kiệm, khoản vay. Chỉ mình bạn xem được.', href: 'chitieu.html', key: '3', ok: u => !!u.fin },
   ];
-  const SOON = [{ id: 'qlhttt', name: 'Quản lý hệ thống thông tin', desc: 'Hệ thống, kết nối, sự cố và an toàn thông tin.' }];   // chức năng sắp có: hiện mờ trong menu lớn (thêm chức năng mới: thêm vào FEATURES, bỏ khỏi SOON)
+  const SOON_ALL = [{ id: 'qlhttt', name: 'Quản lý hệ thống thông tin', desc: 'Hệ thống, kết nối, sự cố và an toàn thông tin.' }];   // chức năng sắp có: hiện mờ trong menu lớn (thêm chức năng mới: thêm vào FEATURES, bỏ khỏi SOON)
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   let user = {}, list = [], cur = null, A = null, B = null, pop = null, hooked = false;
 
@@ -43,10 +44,10 @@
     A = document.createElement('div'); A.className = 'sw-a sw-f-' + cur; A.dataset.cur = cur;   // màu theo chế độ sáng / tối như QLCT và QLTS
     A.innerHTML = `<button type="button" class="sw-a-btn ${esc(brand.className)}" aria-haspopup="menu" aria-expanded="false" aria-label="Chuyển chức năng">${inner}${SV.chev}</button>
       <div class="sw-a-pop" role="menu">${list.map(f => `<a class="sw-a-it sw-f-${f.id}${f.id === cur ? ' cur' : ''}" role="menuitem" href="${f.href}" data-f="${f.id}"${f.id === cur ? ' aria-current="page"' : ''}><span class="sw-tile">${SV[f.id]}</span><span class="sw-tx"><b>${esc(f.name)}</b><small>${esc(f.sub)}</small></span>${f.id === cur ? SV.ck : `<kbd>Alt ${f.key}</kbd>`}</a>`).join('')}
-        <div class="sw-a-soon">Sắp có: Quản lý hệ thống thông tin</div></div>`;
+        ${list.some(x => x.id === 'qlhttt') ? '' : '<div class="sw-a-soon">Sắp có: Quản lý hệ thống thông tin</div>'}</div>`;
     brand.after(A); brand.classList.add('sw-brand-off');   // khối logo + tên CHÍNH LÀ nút chuyển chức năng: bản sao của nó nằm trong nút, bản gốc ẩn đi (điện thoại hiện lại)
-    const btn = A.firstElementChild;
-    btn.onclick = ev => { ev.stopPropagation(); if (toggleBig(btn)) return; const on = !A.classList.contains('open'); close(); A.classList.toggle('open', on); btn.setAttribute('aria-expanded', on); if (on) A.querySelector('.cur, .sw-a-it').focus(); };
+    const btn = A.firstElementChild;   // Lần 289: khối logo thanh bên = MENU NHỎ thả xuống như cũ; chỉ nút 9 chấm mở menu lớn
+    btn.onclick = ev => { ev.stopPropagation(); const on = !A.classList.contains('open'); close(); A.classList.toggle('open', on); btn.setAttribute('aria-expanded', on); if (on) A.querySelector('.cur, .sw-a-it').focus(); };
     A.querySelector('.sw-a-pop').addEventListener('click', ev => { const a = ev.target.closest('.sw-a-it'); if (!a) return; ev.preventDefault(); go(list.find(f => f.id === a.dataset.f)); });
     A.addEventListener('keydown', ev => {   // ↑ ↓ di chuyển giữa các mục, Esc đóng
       if (!A.classList.contains('open') || !['ArrowDown', 'ArrowUp'].includes(ev.key)) return; ev.preventDefault();
@@ -80,7 +81,7 @@
   }
 
   // ===== Menu LỚN kiểu Facebook (Lần 285, mở rộng Lần 286) — CHỈ máy tính (≥ 861px); điện thoại giữ nguyên menu nhỏ (A ẩn, B là lưới 9 chấm nhỏ) =====
-  // Bấm lưới 9 chấm (B) hoặc khối logo ở thanh bên (A) → MỘT KHUNG LỚN gần hết chiều cao màn hình, hai cột như Facebook:
+  // Bấm lưới 9 chấm (B) → MỘT KHUNG LỚN gần hết chiều cao màn hình, hai cột như Facebook:
   //   trái = tiêu đề "Menu", ô tìm trong menu, danh sách chức năng có mô tả + mục "Sắp có"; phải = "Tạo nhanh" (thêm nhiệm vụ / nhắc việc / họp / phiếu / khoản chi...).
   // Tạo nhanh mở trang tương ứng với hộp thêm đã mở sẵn (?add=…); chỉ hiện việc người dùng làm được (quyền + chức năng bật cho tổ chức).
   const mq = window.matchMedia('(min-width: 861px)');
@@ -96,6 +97,10 @@
       { k: 'meet', ic: 'fa-calendar-days', t: 'Lên lịch họp', href: 'calendar.html?add=meeting', ok: (u, f) => f.meetings !== false },
       { k: 'prop', ic: 'fa-file-pen', t: 'Tạo phiếu đề nghị', href: 'proposals.html?add=1', ok: (u, f) => f.proposals !== false },
     ] },
+    { id: 'qlhttt', name: 'Hệ thống thông tin', ok: u => !!u.hts && !u.finOnly, items: [
+      { k: 'sys', ic: 'fa-server', t: 'Thêm hệ thống', href: 'qlhttt.html#new' },
+      { k: 'inc', ic: 'fa-triangle-exclamation', t: 'Báo sự cố', href: 'qlhttt.html#incident-new' },
+    ] },
     { id: 'qlct', name: 'Chi tiêu', ok: u => !!u.fin, items: [
       { k: 'out', ic: 'fa-arrow-down', t: 'Thêm khoản chi', href: 'chitieu.html?add=out' },
       { k: 'in', ic: 'fa-arrow-up', t: 'Thêm khoản thu', href: 'chitieu.html?add=in' },
@@ -110,16 +115,16 @@
   function buildBig() {
     if (big) big.remove();
     big = document.createElement('div'); big.className = 'sw-big sw-f-' + cur; big.dataset.cur = cur; big.setAttribute('role', 'dialog'); big.setAttribute('aria-label', 'Menu chức năng');
-    const q = quickHtml();
+    const q = quickHtml(), soon = SOON_ALL.filter(f => !list.some(x => x.id === f.id));
     big.innerHTML = `<h2 class="sw-big-h">Menu</h2><div class="sw-big-cols${q ? '' : ' one'}"><div class="sw-big-l">
       <label class="sw-big-s">${SV.search}<input type="search" placeholder="Tìm kiếm trong menu" aria-label="Tìm kiếm trong menu" autocomplete="off" spellcheck="false"></label>
-      <div class="sw-big-box" role="menu"><p class="sw-big-k">Chức năng</p>${list.map(bigRow).join('')}<p class="sw-big-k sw-big-ks">Sắp có</p>${SOON.map(soonRow).join('')}<p class="sw-big-none" hidden>Không có mục nào khớp.</p></div></div>${q}</div>`;
+      <div class="sw-big-box" role="menu"><p class="sw-big-k">Chức năng</p>${list.map(bigRow).join('')}${soon.length ? '<p class="sw-big-k sw-big-ks">Sắp có</p>' + soon.map(soonRow).join('') : ''}<p class="sw-big-none" hidden>Không có mục nào khớp.</p></div></div>${q}</div>`;
     document.body.append(big);
     const inp = big.querySelector('input'), links = () => [...big.querySelectorAll('a.sw-big-it:not([hidden]), a.sw-quick:not([hidden])')];
     inp.addEventListener('input', () => {
       const v = fold(inp.value.trim()); let n = 0, s = 0;
       big.querySelectorAll('.sw-big-it').forEach(r => { const ok = !v || r.dataset.q.includes(v); r.hidden = !ok; if (ok) { n++; if (r.classList.contains('soon')) s++; } });
-      big.querySelector('.sw-big-ks').hidden = !s; big.querySelector('.sw-big-none').hidden = n > 0;
+      const ks = big.querySelector('.sw-big-ks'); if (ks) ks.hidden = !s; big.querySelector('.sw-big-none').hidden = n > 0;
     });
     big.addEventListener('click', ev => {
       const a = ev.target.closest('a.sw-big-it'); if (a) { ev.preventDefault(); return go(list.find(f => f.id === a.dataset.f)); }
