@@ -1,0 +1,27 @@
+/* css/bottomtab.css — Lần 304: thanh dưới điện thoại khuyết lõm + bong bóng (js/bottomtab.js). Mọi quy tắc nằm trong html.bt-on (chỉ khi thanh đang hiện trên điện thoại).
+   Màu: nền = --sk-solid, chữ mờ = --sk-mut, chữ mục đang mở = --sk-ink, bong bóng = màu chủ đạo của chức năng (--pri; QLCV: --sk-acc / xanh) nên tự đổi sáng / tối. */
+.bt-layer { display: none; }
+@media (max-width: 860px) {
+  html.bt-on .bt-layer { display: block; position: fixed; left: 0; right: 0; bottom: 0; pointer-events: none; --x: -200px; --bt-acc: var(--pri, var(--sk-acc, var(--b-2563eb))); }
+  .bt-bg, .bt-sh { position: absolute; inset: 0; border-radius: 22px 22px 0 0; }
+  .bt-sh { box-shadow: 0 -8px 22px -12px rgba(15, 23, 42, .4); }
+  .bt-bg { background: var(--sk-solid, var(--b-ffffff)); box-shadow: inset 0 1px 0 0 var(--sk-line, var(--l-e5e7eb));
+    -webkit-mask: radial-gradient(circle 38px at var(--x) -4px, transparent 96%, #000 100%); mask: radial-gradient(circle 38px at var(--x) -4px, transparent 96%, #000 100%); }
+  .bt-bub { position: absolute; left: var(--x); top: -31px; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%; background: var(--bt-acc); box-shadow: 0 12px 22px -10px color-mix(in srgb, var(--bt-acc) 80%, transparent); transition: opacity .25s; }
+  /* tấm nền trong vùng khuyết: chỉ phần nửa dưới nằm trong thanh, tô màu nền trang để chỗ khuyết lộ nền chứ không lộ nội dung phía sau */
+  .bt-plate { position: absolute; left: var(--x); top: -4px; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: var(--sk-page, var(--b-f4f6fa)); clip-path: inset(42px 0 0 0); transition: opacity .25s; }   /* chỉ NỬA DƯỚI (trong thanh): mép phẳng ngang đúng mép trên thanh; phần trên thanh để nguyên nội dung */
+  .bt-layer.bt-none .bt-plate { opacity: 0; }
+  .bt-layer.bt-none .bt-bub { opacity: 0; } .bt-layer.bt-none .bt-bg { -webkit-mask: none; mask: none; }
+
+  /* thanh thật: trong suốt, các mục xếp như cũ; chỉ mục đang mở hiện chữ, biểu tượng nâng lên bong bóng */
+  html.bt-on .m-tabbar, html.bt-on .fx-bnav { background: transparent !important; box-shadow: none !important; border: 0 !important; }
+  html.bt-on .m-tabbar > a, html.bt-on .m-tabbar > button, html.bt-on .fx-bnav > a, html.bt-on .fx-bnav > button { position: relative; color: transparent !important; background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; transition: color .3s; }
+  html.bt-on .m-tabbar > a i, html.bt-on .m-tabbar > button i, html.bt-on .fx-bnav > a i, html.bt-on .fx-bnav > button i { color: var(--sk-mut, var(--t-64748b)) !important; transition: transform .55s cubic-bezier(.34, 1.45, .64, 1), color .3s; animation: none !important; }
+  html.bt-on .m-tabbar > a.on, html.bt-on .m-tabbar > button.on, html.bt-on .fx-bnav > a.on, html.bt-on .fx-bnav > button.on { color: var(--sk-ink, var(--t-1e293b)) !important; font-weight: 700; }
+  html.bt-on .m-tabbar > a.on i, html.bt-on .m-tabbar > button.on i, html.bt-on .fx-bnav > a.on i, html.bt-on .fx-bnav > button.on i { color: var(--t-ffffff, #fff) !important; transform: translateY(calc(-1 * var(--bt-lift, 34px))); }
+  html.bt-on .m-tab-ind, html.bt-on .m-tab.on::before { display: none !important; }   /* vạch trượt cũ của QLCV: bong bóng thay thế */
+  /* nút cộng nổi nằm cao hơn một chút để bong bóng của mục cuối không đè lên */
+  html.bt-on .hts-fab { bottom: calc(112px + env(safe-area-inset-bottom)) !important; }
+  html.bt-on .m-fab-wrap.m-only { bottom: calc(104px + env(safe-area-inset-bottom)) !important; }
+}
+@media (prefers-reduced-motion: reduce) { .bt-bub, html.bt-on .m-tabbar > a i, html.bt-on .m-tabbar > button i, html.bt-on .fx-bnav > a i, html.bt-on .fx-bnav > button i { transition: none !important; } }

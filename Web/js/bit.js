@@ -54,5 +54,9 @@ const Bit = (() => {
     host.addEventListener('click', () => act('greet'));
     return { act, rest, react: text => act(poseFor(text)), destroy: () => { clearTimeout(timer); clearTimeout(first); } };
   }
-  return { mount, poseFor };
+  /** Hình một dáng BIT (SVG) để dùng làm biểu tượng nhỏ, ví dụ nút Sáng/Tối trên điện thoại */
+  const icon = pose => POSE[pose] || POSE.rest;
+  /** Biểu tượng "Trạng thái tải" của BIT: vòng tròn kem, viền cam, sao bốn cánh cam (cùng hình với nút làm mới, app.js). Màu đặt ở css/theme-icon.css */
+  const statusIcon = () => '<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#F0EEE6" stroke="#D97757" stroke-width="2.5"/><path d="M28 14 L31 22 L39 25 L31 28 L28 36 L25 28 L17 25 L25 22 Z" fill="#D97757"/></svg>';
+  return { mount, poseFor, icon, statusIcon };
 })();

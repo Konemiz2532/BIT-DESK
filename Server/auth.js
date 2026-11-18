@@ -450,7 +450,7 @@ const deptParentId = id => { const r = id && adb.prepare('SELECT p.id FROM depar
 const isDept = id => !!id && !!adb.prepare('SELECT 1 FROM departments WHERE id = ? AND level >= 3').get(+id);
 
 // ----- Cây 4 cấp (Lần 136): nút, tổ tiên, tổ chức của một nút, quyền nhìn / sửa -----
-const nodeRows = () => adb.prepare('SELECT id, name, short_name, kind, parent_id, level, sort_order FROM departments ORDER BY level, sort_order, id').all();
+const nodeRows = () => adb.prepare('SELECT id, name, short_name, kind, parent_id, level, sort_order, asset_code FROM departments ORDER BY level, sort_order, id').all();   // Lần 293: kèm asset_code (hộp Sửa tổ chức hiện mã đã có thay vì ô trống)
 /** Đường từ gốc tới nút id: [nút tỉnh, nút tổ chức, ..., nút id] */
 function ancestorsOf(id) {
   const by = new Map(nodeRows().map(r => [r.id, r])), out = [];

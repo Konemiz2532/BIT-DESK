@@ -1,0 +1,28 @@
+/* css/chat-peek.css — Lần 309: giữ lâu cuộc trò chuyện → xem nhanh + menu; hàng đã ghim (mẫu Lucian UX #358). Màu: nền = --sk-solid, chữ = --sk-ink / --sk-mut, tin của mình = --sk-acc (đều đổi sáng / tối). */
+.chat-item { -webkit-touch-callout: none; transition: transform .45s cubic-bezier(.2, .8, .2, 1), background-color .3s; }
+@media (max-width: 860px) { .chat-item { -webkit-user-select: none; user-select: none; } }
+.chat-item.press { transform: scale(.95); background: var(--sk-zebra, var(--b-f1f5f9)); }
+.ci-pin { margin-left: 5px; font-size: 11px; color: var(--sk-mut, var(--t-64748b)); transform: rotate(35deg); flex: none; }
+.cp { position: fixed; inset: 0; z-index: 130; display: none; }
+.cp:not([hidden]) { display: block; }
+.cp-bd { position: absolute; inset: 0; background: color-mix(in srgb, var(--sk-solid, var(--b-ffffff)) 35%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); opacity: 0; transition: opacity .3s; }
+.cp.on .cp-bd { opacity: 1; }
+.cp-box { position: absolute; left: 16px; right: 16px; max-width: 420px; margin-inline: auto; top: calc(env(safe-area-inset-top) + 64px); display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+.cp.on .cp-box { pointer-events: auto; }
+.cp-cd { transform-origin: 0 0; max-height: 46vh; overflow: hidden; padding: 14px; border-radius: 22px; background: var(--sk-solid, var(--b-ffffff)); color: var(--sk-ink, var(--t-1e293b)); box-shadow: 0 24px 50px -16px rgba(0, 0, 0, .45); cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .3s; outline: none; }
+.cp.on .cp-cd { opacity: 1; visibility: visible; transition: opacity .2s; }
+.cp-ch { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--sk-line, var(--l-e5e7eb)); }
+.cp-ch b { font-size: 14.5px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-th { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+.cp-m { max-width: 82%; align-self: flex-start; padding: 8px 11px; border-radius: 15px; border-bottom-left-radius: 5px; background: var(--sk-zebra, var(--b-f1f5f9)); font-size: 13px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.cp-m.me { align-self: flex-end; background: var(--sk-acc, var(--b-2563eb)); color: var(--t-ffffff, #fff); border-radius: 15px; border-bottom-right-radius: 5px; }
+.cp-ev { align-self: center; font-size: 11.5px; color: var(--sk-mut, var(--t-64748b)); text-align: center; }
+.cp-mn { align-self: flex-start; width: 232px; max-width: 100%; border-radius: 16px; background: color-mix(in srgb, var(--sk-solid, var(--b-ffffff)) 92%, transparent); box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .4); overflow: hidden; }
+.cp-ac { width: 100%; min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; border: 0; border-top: 1px solid var(--sk-line, var(--l-e5e7eb)); background: none; color: var(--sk-ink, var(--t-1e293b)); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; opacity: 0; transform: translateY(-8px) scale(.96); transition: opacity .2s, transform .35s cubic-bezier(.34, 1.45, .64, 1), background-color .15s; }
+.cp-ac:first-child { border-top: 0; }
+.cp-ac i { width: 18px; text-align: center; color: var(--sk-mut, var(--t-64748b)); }
+.cp-ac.hl, .cp-ac:active { background: var(--sk-zebra, var(--b-f1f5f9)); }
+.cp-ac:focus-visible { outline: 2px solid var(--sk-acc, var(--b-2563eb)); outline-offset: -2px; }
+.cp.on .cp-ac { opacity: 1; transform: none; } .cp.on .cp-ac:nth-child(2) { transition-delay: .04s; } .cp.on .cp-ac:nth-child(3) { transition-delay: .08s; }
+html.cp-open { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .cp-bd, .cp-cd, .cp-ac, .chat-item { transition: none !important; } }

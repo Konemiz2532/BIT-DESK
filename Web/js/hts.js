@@ -14,6 +14,7 @@
   const guardErr = x => `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${e(x.message)}</div>`;
   const dt = ms => ms ? when(ms) : '—', dur = m => m == null ? '' : m < 60 ? `${m} phút` : m < 1440 ? `${Math.round(m / 6) / 10} giờ` : `${Math.round(m / 144) / 10} ngày`;
   let ME = null, M = null;
+  let HAVE = new Set();
   const SYS = { q: '', status: '', kind: '' }, INC = { status: 'open', level: '' };
 
   // ============ Khung ============
@@ -21,18 +22,44 @@
     const a = (v, icon, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${icon}"></i> ${t}</a>`;
     $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Hệ thống</div>' + a('systems', 'fa-server', 'Danh mục hệ thống') + a('links', 'fa-diagram-project', 'Kết nối') + a('incidents', 'fa-triangle-exclamation', 'Sự cố') + '<div class="as-sep">An toàn thông tin</div>' + a('attt', 'fa-shield-halved', 'Cấp độ ATTT') + a('vulns', 'fa-bug', 'Lỗ hổng')
       + (M.canGrant || M.canCreate ? '<div class="as-sep">Quản lý</div>' + (M.canCreate ? a('import', 'fa-file-import', 'Nhập từ Excel') : '') + (M.canGrant ? a('access', 'fa-user-shield', 'Phân quyền') : '') : '');
-    $('fxBnav').innerHTML = [['overview', 'fa-table-cells-large', 'Tổng quan'], ['systems', 'fa-server', 'Hệ thống'], ['incidents', 'fa-triangle-exclamation', 'Sự cố']].map(([v, i, t]) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t}</a>`).join('');
+    // Thanh dưới điện thoại: 4 mục chính + "Thêm" mở các mục còn lại (thanh bên bị ẩn trên điện thoại)
+    const MAIN = ['overview', 'systems', 'incidents', 'vulns'];
+    const b = (v, i, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t}</a>`;
+    $('fxBnav').innerHTML = b('overview', 'fa-table-cells-large', 'Tổng quan') + b('systems', 'fa-server', 'Hệ thống') + b('incidents', 'fa-triangle-exclamation', 'Sự cố') + b('vulns', 'fa-bug', 'Lỗ hổng')
+      + '<button type="button" class="fx-more-b" id="htsMoreB" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i>Thêm</button>';
+    const rest = [...$('fxNav').querySelectorAll('a')].filter(a => !MAIN.includes(a.dataset.v));
+    const sheet = document.createElement('div'); sheet.id = 'htsMore'; sheet.className = 'hts-more'; sheet.setAttribute('role', 'menu');
+    sheet.innerHTML = `<div class="hts-more-scrim"></div><div class="hts-more-list">${rest.map(a => `<a href="${a.getAttribute('href')}" data-v="${a.dataset.v}" role="menuitem">${a.innerHTML}</a>`).join('')}</div>`;
+    document.body.append(sheet);
+    const setMore = on => { sheet.classList.toggle('open', on); $('htsMoreB').setAttribute('aria-expanded', on); };
+    $('htsMoreB').onclick = () => setMore(!sheet.classList.contains('open'));
+    sheet.querySelector('.hts-more-scrim').onclick = () => setMore(false);
+    sheet.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setMore(false)));
+    addEventListener('hashchange', () => setMore(false));
   }
   const initials = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase().slice(0, 2) || '?';
   function header() {
     const n = ME.fullName || ME.username; $('fxAv').textContent = initials(n); if (window.Switcher) Switcher.mount('qlhttt', ME); $('fxName').textContent = n; $('fxSub').textContent = M.legalName || '';
     $('fxDate').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
     const tb = document.createElement('button'); tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon as-ic';
-    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span>';
+    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span><span class="bit-ic" aria-hidden="true">' + (typeof Bit !== 'undefined' ? Bit.statusIcon() : '') + '</span>';
     const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
-    tb.onclick = () => Theme.set(Theme.isDark() ? 'light' : 'dark'); window.addEventListener('themechange', paint); paint(); $('asThemeHost').replaceWith(tb);
-    Account.init(new Api());
+    tb.onclick = () => Theme.set(Theme.isDark() ? 'light' : 'dark', tb); window.addEventListener('themechange', paint); paint(); $('asThemeHost').replaceWith(tb);
+    Account.init(new Api()); buildFab();
     $('fxFind').addEventListener('keydown', ev => { if (ev.key !== 'Enter') return; SYS.q = ev.target.value.trim(); if (location.hash.slice(1) === 'systems') render(); else location.hash = 'systems'; });
+  }
+
+  // ============ Nút cộng nổi góc dưới bên phải (như QLCV): Thêm hệ thống · Thêm sự cố ============
+  function buildFab() {
+    if ($('htsFab')) return;
+    const w = document.createElement('div'); w.id = 'htsFab'; w.className = 'hts-fab';
+    w.innerHTML = `<div class="hts-fab-scrim"></div><div class="hts-fab-menu" role="menu">${M.canCreate ? '<button type="button" class="hts-fab-act" data-fab="sys" role="menuitem"><i class="fa-solid fa-server"></i><span>Thêm hệ thống</span></button>' : ''}<button type="button" class="hts-fab-act inc" data-fab="inc" role="menuitem"><i class="fa-solid fa-triangle-exclamation"></i><span>Thêm sự cố</span></button></div><button type="button" class="hts-fab-btn" aria-label="Thêm nhanh" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-plus"></i></button>`;
+    document.body.append(w);
+    const set = on => { w.classList.toggle('open', on); w.querySelector('.hts-fab-btn').setAttribute('aria-expanded', on); };
+    w.querySelector('.hts-fab-btn').onclick = () => set(!w.classList.contains('open'));
+    w.querySelector('.hts-fab-scrim').onclick = () => set(false);
+    w.querySelectorAll('[data-fab]').forEach(b => { b.onclick = () => { set(false); if (b.dataset.fab === 'sys') sysForm(null); else incNew((view.dataset.v || '').startsWith('system') ? +(location.hash.split('/')[1] || 0) : 0); }; });
+    addEventListener('hashchange', () => set(false)); document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && w.classList.contains('open')) set(false); });
   }
 
   // ============ Tổng quan ============
@@ -156,20 +183,35 @@
     const d = await req('GET', '/api/hts/links'), nm = x => x.id ? `<a href="#system/${x.id}"><b>${e(x.name)}</b></a>` : `<b>${e(x.name)}</b>${x.external ? ' <small class="mut">(ngoài)</small>' : ''}`;
     return `<div class="hts-bar"><button type="button" class="fx-btn pri" data-link-new-all><i class="fa-solid fa-plus"></i> Thêm kết nối</button></div><p class="hts-count">${num(d.items.length)} kết nối</p>${d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Từ</th><th>Chiều</th><th>Đến</th><th>Hình thức</th><th>Dữ liệu</th><th>Trạng thái</th></tr></thead><tbody>${d.items.map(l => `<tr data-linkrow="${l.id}"><td data-label="Từ">${nm(l.from)}</td><td data-label="Chiều"><i class="fa-solid ${DIR_ICON[l.direction]}"></i> ${e(l.direction)}</td><td data-label="Đến">${nm(l.to)}</td><td data-label="Hình thức">${e(l.kind)}</td><td data-label="Dữ liệu">${e(l.data)}</td><td data-label="Trạng thái">${chip(l.status, TONE_K[l.status])}</td></tr>`).join('')}</tbody></table></div>` : empty('diagram-project', 'Chưa có kết nối nào', 'Mở một hệ thống và bấm "Thêm kết nối", hoặc bấm nút phía trên.')}`;
   }
-  async function vImport() {
-    return `<section class="fx-card"><h2 class="as-h2">Nhập danh mục hệ thống từ Excel</h2><ol class="hts-steps"><li>Tải <a href="/api/hts/import/template" download>file mẫu</a> và điền mỗi hệ thống một dòng (chỉ cột <b>Tên</b> là bắt buộc). Loại, Trạng thái, Nơi đặt, Đối tượng phải đúng tên trong danh mục.</li><li>Chọn file đã điền để <b>xem trước</b>. Chưa ghi gì cho tới khi bạn xác nhận.</li><li>Bấm <b>Ghi</b>: hệ thống mới thuộc <b>${e(M.homeName)}</b> (chủ quản: ${e(M.legalName)}). Dòng trùng tên ở cùng đơn vị bị bỏ qua.</li></ol>
-      <p class="as-hint"><i class="fa-solid fa-shield-halved"></i> Không ghi mật khẩu hay tài khoản quản trị vào file.</p><label class="fx-btn pri hts-up"><i class="fa-solid fa-file-excel"></i> Chọn file Excel<input type="file" id="impFile" accept=".xlsx" hidden></label><div id="impOut"></div></section>`;
+  function vImport() {
+    return `<div class="as-imps"><div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-server"></i> Danh mục hệ thống — nhập từ Excel</h3><p class="mut as-p">Tải file mẫu, điền mỗi hệ thống một dòng (chỉ cột <b>Tên</b> là bắt buộc), rồi thả file vào đây. Có xem trước từng dòng; chưa ghi gì cho tới khi bạn xác nhận.</p>
+        <div class="as-toolbar"><a class="fx-btn" href="/api/hts/import/template" download><i class="fa-solid fa-download"></i> Tải file Excel mẫu</a></div>
+        <div class="as-drop" data-xl><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div></div>
+      <div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-circle-info"></i> Lưu ý khi điền</h3><div class="as-how">
+        <div><i class="fa-solid fa-building"></i><span>Hệ thống mới thuộc <b>${e(M.homeName)}</b> (chủ quản: <b>${e(M.legalName)}</b>).</span></div>
+        <div><i class="fa-solid fa-list-check"></i><span>Cột Loại, Trạng thái, Nơi đặt, Đối tượng phải đúng tên trong danh mục có sẵn.</span></div>
+        <div><i class="fa-solid fa-clone"></i><span>Dòng trùng tên ở cùng đơn vị sẽ <em>bị bỏ qua</em>, không ghi đè.</span></div>
+        <div><i class="fa-solid fa-shield-halved ok"></i><span>Không ghi mật khẩu hay tài khoản quản trị vào file — chỉ ghi nơi cất giữ ở cột Ghi chú.</span></div></div></div></div>`;
   }
-  let impBuf = null;
-  async function impPreview(file) {
-    const out = $('impOut'); out.innerHTML = empty('spinner fa-spin', 'Đang đọc file…');
+  /** Nhập Excel: xem trước trong hộp thoại (như QLTS) → Ghi */
+  async function impPreview(f) {
+    if (!/\.xlsx$/i.test(f.name)) return toast('Chỉ nhận file .xlsx', 'err');
+    const b = openDlg('Nhập hệ thống từ Excel', `<div class="as-imp"><div id="xlMain"><div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang đọc file...</div></div><div class="fx-err" id="xlErr" role="alert"></div>
+      <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" id="xlGo" disabled><i class="fa-solid fa-floppy-disk"></i> Ghi vào danh mục</button></div></div>`, { wide: true });
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    const main = b.querySelector('#xlMain'), go = b.querySelector('#xlGo'), err = b.querySelector('#xlErr'), buf = await f.arrayBuffer(), post = q => fetch('/api/hts/import' + q, { method: 'POST', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/octet-stream' }, body: buf }).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Lỗi ' + r.status); return d; });
+    const tbl = (cols, rows) => `<div class="as-tw as-scroll"><table class="as-table"><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
     try {
-      impBuf = await file.arrayBuffer(); const r = await fetch('/api/hts/import', { method: 'POST', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/octet-stream' }, body: impBuf }), d = await r.json(); if (!r.ok) throw new Error(d.error || 'Lỗi ' + r.status);
-      out.innerHTML = `<h3 class="hts-h3">Xem trước: ${num(d.ready.length)} dòng sẽ ghi · ${num(d.skipped.length)} dòng bỏ qua (trên ${num(d.total)} dòng)</h3>
-        ${d.ready.length ? `<div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Hệ thống</th><th>Loại</th><th>Trạng thái</th></tr></thead><tbody>${d.ready.slice(0, 100).map(x => `<tr><td>${x.line}</td><td><b>${e(x.name)}</b></td><td>${e(x.kind)}</td><td>${st(x.status)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-        ${d.skipped.length ? `<h4 class="hts-h3">Dòng bỏ qua</h4><ul class="hts-ul">${d.skipped.map(x => `<li><b>Dòng ${x.line}</b> ${x.name ? e(x.name) + ' — ' : ''}<small>${e(x.reason)}</small></li>`).join('')}</ul>` : ''}
-        ${d.ready.length ? '<div class="fx-form-acts"><button type="button" class="fx-btn big pri" data-imp-apply><i class="fa-solid fa-floppy-disk"></i> Ghi ' + d.ready.length + ' hệ thống</button></div>' : ''}`;
-    } catch (x) { out.innerHTML = guardErr(x); }
+      const d = await post('');
+      main.innerHTML = `<div class="as-file"><span class="fi"><i class="fa-solid fa-file-excel"></i></span><div><b>${e(f.name)}</b><small>Đã đọc xong</small></div></div>
+        <div class="as-istats"><div class="fx-card as-kpi"><small>Dòng trong file</small><b>${num(d.total)}</b></div><div class="fx-card as-kpi s"><small>Sẽ ghi</small><b>${num(d.ready.length)}</b></div><div class="fx-card as-kpi ${d.skipped.length ? 'd' : ''}"><small>Bỏ qua</small><b>${num(d.skipped.length)}</b></div></div>
+        ${d.skipped.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${d.skipped.length} dòng bị bỏ qua</button><div class="as-collb">${tbl(['Dòng', 'Hệ thống', 'Lý do'], d.skipped.map(x => `<tr><td>${x.line}</td><td>${e(x.name)}</td><td>${e(x.reason)}</td></tr>`).join(''))}</div></div>` : ''}
+        ${d.ready.length ? `<div class="as-coll${d.skipped.length ? '' : ' on'}"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${d.ready.length} dòng sẽ được ghi</button><div class="as-collb">${tbl(['Dòng', 'Hệ thống', 'Loại', 'Trạng thái'], d.ready.slice(0, 100).map(x => `<tr><td>${x.line}</td><td><b>${e(x.name)}</b></td><td>${e(x.kind)}</td><td>${st(x.status)}</td></tr>`).join(''))}</div></div>` : ''}
+        ${d.skipped.length && d.ready.length ? '<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Các dòng bị bỏ qua sẽ không được ghi; các dòng hợp lệ vẫn được ghi.</p>' : ''}`;
+      main.querySelectorAll('.as-collh').forEach(h => { h.onclick = () => h.parentNode.classList.toggle('on'); });
+      go.disabled = !d.ready.length; go.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh mục${d.ready.length ? ` (${num(d.ready.length)})` : ''}`;
+    } catch (x) { main.innerHTML = `<div class="as-file bad"><span class="fi"><i class="fa-solid fa-triangle-exclamation"></i></span><div><b>${e(f.name)}</b><small>${e(x.message)}</small></div></div>`; }
+    go.onclick = async () => { go.disabled = true; err.textContent = ''; try { const r = await post('?apply=1'); dlg.close(); toast(`Đã ghi ${num(r.ready.length)} hệ thống`); location.hash = 'systems'; if (location.hash === '#systems') render(true); } catch (x) { err.textContent = x.message; go.disabled = false; } };
   }
 
   // ============ Đợt 3 (Lần 291): An toàn thông tin theo cấp độ + lỗ hổng ============
@@ -245,14 +287,41 @@
   }
   const VU = { status: 'open', level: '' }, VMAP = new Map();
 
+  // ============ Ô chọn người có GÕ TÌM (Lần 293): gõ tên hoặc tên đăng nhập, không phải cuộn cả nghìn dòng ============
+  const foldU = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
+  const uLabel = u => u ? `${u.name} (${u.username})` : '';
+  /** HTML ô chọn người: ô gõ + ô ẩn name=<name> giữ id người đã chọn (rỗng = chưa chọn) */
+  const userPick = (name, id, ph = 'Gõ tên hoặc tên đăng nhập…') => `<span class="hts-up" data-up><input class="fx-in" data-upq type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="${e(ph)}" value="${e(uLabel(M.users.find(x => x.id === +id)))}"><input type="hidden" name="${e(name)}" value="${id ? +id : ''}"><span class="hts-uplist" role="listbox" hidden></span></span>`;
+  (function bindUserPick() {
+    const close = root => { root.querySelectorAll('.hts-uplist').forEach(l => { l.hidden = true; }); root.querySelectorAll('[data-upq]').forEach(i => i.setAttribute('aria-expanded', 'false')); };
+    const draw = box => {
+      const inp = box.querySelector('[data-upq]'), list = box.querySelector('.hts-uplist'), k = foldU(inp.value.trim()), used = new Set([...(box.closest('form') || document).querySelectorAll('input[type=hidden]')].filter(h => h !== box.querySelector('input[type=hidden]') && /^p_user$/.test(h.name)).map(h => +h.value));
+      const hit = (k ? M.users.filter(u => foldU(u.name + ' ' + u.username).includes(k)) : M.users).filter(u => !used.has(u.id)).slice(0, 8);
+      list.innerHTML = hit.length ? hit.map((u, i) => `<button type="button" role="option" data-uid="${u.id}"${i === 0 ? ' class="on"' : ''}><b>${e(u.name)}</b><small>${e(u.username)}</small></button>`).join('') : '<small class="mut">Không có ai khớp.</small>';
+      list.hidden = false; inp.setAttribute('aria-expanded', 'true');
+    };
+    const pick = (box, u) => { const inp = box.querySelector('[data-upq]'); box.querySelector('input[type=hidden]').value = u.id; inp.value = uLabel(u); box.querySelector('.hts-uplist').hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+    document.addEventListener('input', ev => { const inp = ev.target.closest && ev.target.closest('[data-upq]'); if (!inp) return; const box = inp.closest('[data-up]'); box.querySelector('input[type=hidden]').value = ''; draw(box); });
+    document.addEventListener('focusin', ev => { const inp = ev.target.closest && ev.target.closest('[data-upq]'); if (inp && !inp.value) draw(inp.closest('[data-up]')); });
+    document.addEventListener('pointerdown', ev => { const b = ev.target.closest && ev.target.closest('.hts-uplist button[data-uid]'); if (b) { ev.preventDefault(); const box = b.closest('[data-up]'); pick(box, M.users.find(u => u.id === +b.dataset.uid)); return; }
+      document.querySelectorAll('.hts-uplist:not([hidden])').forEach(l => { if (!l.closest('[data-up]').contains(ev.target)) { l.hidden = true; l.parentNode.querySelector('[data-upq]').setAttribute('aria-expanded', 'false'); } }); }, true);
+    document.addEventListener('focusout', ev => { const inp = ev.target.closest && ev.target.closest('[data-upq]'); if (!inp) return; setTimeout(() => { const box = inp.closest('[data-up]'); if (!box) return; const h = box.querySelector('input[type=hidden]'); if (!h.value) inp.value = ''; else inp.value = uLabel(M.users.find(u => u.id === +h.value)); box.querySelector('.hts-uplist').hidden = true; }, 160); });
+    document.addEventListener('keydown', ev => {
+      const inp = ev.target.closest && ev.target.closest('[data-upq]'); if (!inp) return; const box = inp.closest('[data-up]'), list = box.querySelector('.hts-uplist'), items = [...list.querySelectorAll('button[data-uid]')], i = items.findIndex(b => b.classList.contains('on'));
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (list.hidden) draw(box); const n = items.length ? (i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length : -1; items.forEach((b, j) => b.classList.toggle('on', j === n)); if (items[n]) items[n].scrollIntoView({ block: 'nearest' }); }
+      else if (ev.key === 'Enter' && !list.hidden && items.length) { ev.preventDefault(); ev.stopPropagation(); pick(box, M.users.find(u => u.id === +items[Math.max(i, 0)].dataset.uid)); }
+      else if (ev.key === 'Escape' && !list.hidden) { ev.stopPropagation(); list.hidden = true; }
+    }, true);
+  })();
+
   // ============ Hộp thêm / sửa hệ thống ============
   function sysForm(row) {
     const v = row || {}, ownerList = [...M.owners]; if (row && !ownerList.some(o => o.id === v.owner_node_id)) ownerList.push({ id: v.owner_node_id, name: v.owner, level: 0 });
     const nodeOpts = (cur, list) => list.map(n => `<option value="${n.id}"${n.id === cur ? ' selected' : ''}>${e(n.name)}</option>`).join('');
-    const pRow = p => `<div class="hts-prow"><select class="fx-in" name="p_user" aria-label="Cán bộ"><option value="">— Ngoài hệ thống —</option>${M.users.map(u => `<option value="${u.id}"${p && p.user_id === u.id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</select>
+    const pRow = p => `<div class="hts-prow">${userPick('p_user', p && p.user_id, 'Người trong hệ thống: gõ tên…')}
       <input class="fx-in" name="p_name" placeholder="Tên (nếu ngoài hệ thống)" value="${e(p && !p.user_id ? p.name : '')}" maxlength="120"><select class="fx-in" name="p_role" aria-label="Vai trò">${opts(M.peopleRoles, p && p.role)}</select><input class="fx-in" name="p_phone" placeholder="Điện thoại" value="${e(p ? p.phone : '')}" maxlength="30"><button type="button" class="fx-ibtn" data-rm aria-label="Bỏ dòng"><i class="fa-solid fa-xmark"></i></button></div>`;
     const vRow = x => `<div class="hts-prow v"><input class="fx-in" name="v_name" placeholder="Tên đơn vị *" value="${e(x ? x.name : '')}" maxlength="200"><select class="fx-in" name="v_role" aria-label="Vai trò">${opts(M.vendorRoles, x && x.role)}</select><input class="fx-in" name="v_no" placeholder="Số hợp đồng" value="${e(x ? x.contract_no : '')}" maxlength="80">
-      <label class="as-dt hts-dt"><input class="fx-in" name="v_end" data-iso="${e(x ? x.contract_end : '')}" placeholder="Hạn HĐ" autocomplete="off"></label><input class="fx-in" name="v_contact" placeholder="Đầu mối" value="${e(x ? x.contact : '')}" maxlength="120"><input class="fx-in" name="v_phone" placeholder="Điện thoại" value="${e(x ? x.phone : '')}" maxlength="30"><button type="button" class="fx-btn-x fx-ibtn" data-rm aria-label="Bỏ dòng"><i class="fa-solid fa-xmark"></i></button></div>`;
+      <span class="as-dt hts-dt"><input class="fx-in" name="v_end" data-date inputmode="numeric" placeholder="Hạn HĐ" maxlength="10" autocomplete="off" value="${e(vn(x ? x.contract_end : ''))}"><button type="button" class="as-dt-b" aria-label="Chọn ngày hết hạn hợp đồng" tabindex="-1"><i class="fa-regular fa-calendar"></i></button></span><input class="fx-in" name="v_contact" placeholder="Đầu mối" value="${e(x ? x.contact : '')}" maxlength="120"><input class="fx-in" name="v_phone" placeholder="Điện thoại" value="${e(x ? x.phone : '')}" maxlength="30"><button type="button" class="fx-btn-x fx-ibtn" data-rm aria-label="Bỏ dòng"><i class="fa-solid fa-xmark"></i></button></div>`;
     const b = openDlg(row ? 'Sửa hệ thống' : 'Thêm hệ thống', `<form class="as-fg hts-form" novalidate>
       <label class="as-f wide"><span class="fx-lbl">Tên hệ thống *</span><input class="fx-in" name="name" required maxlength="200" value="${e(v.name || '')}" placeholder="VD: Cổng thông tin điện tử Sở"></label>
       <label class="as-f"><span class="fx-lbl">Tên viết tắt</span><input class="fx-in" name="short_name" maxlength="60" value="${e(v.short_name || '')}"></label>
@@ -274,7 +343,7 @@
       <div class="fx-err wide" id="sysErr" role="alert"></div>
       <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
     const assets = new Map((v.assets || []).map(a => [a.id, a])), box = b.querySelector('#aBox'), paintA = () => { box.innerHTML = [...assets.values()].map(a => `<span class="hts-ch">${e(a.code)} · ${e(a.name)} <button type="button" class="fx-ibtn" data-arm="${a.id}" aria-label="Bỏ"><i class="fa-solid fa-xmark"></i></button></span>`).join('') || '<small class="mut">Chưa liên kết.</small>'; }; paintA();
-    const dtInit = () => { b.querySelectorAll('input[data-iso]:not([data-ready])').forEach(i => { i.dataset.ready = 1; i.name === 'v_end' && (i.dataset.name = 'v_end'); }); dateInit(b); };
+    const dtInit = () => dateInit(b);   // ô ngày mới thêm (hạn hợp đồng của dòng nhà cung cấp) cũng được dựng lịch
     dtInit(); b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
     b.addEventListener('click', ev => {
       const t = ev.target.closest('button'); if (!t) return;
@@ -290,7 +359,7 @@
       ev.preventDefault(); const f = ev.target, go = f.querySelector('.pri'), err = b.querySelector('#sysErr'); err.textContent = '';
       const data = Object.fromEntries([...new FormData(f)].filter(([k]) => !/^(p|v)_/.test(k))); readDates(f, data);
       data.people = [...f.querySelectorAll('.hts-prow:not(.v)')].map(r => ({ user_id: +r.querySelector('[name=p_user]').value || null, name: r.querySelector('[name=p_name]').value, role: r.querySelector('[name=p_role]').value, phone: r.querySelector('[name=p_phone]').value }));
-      data.vendors = [...f.querySelectorAll('.hts-prow.v')].map(r => { const o = {}; readDates(r, o); return { name: r.querySelector('[name=v_name]').value, role: r.querySelector('[name=v_role]').value, contract_no: r.querySelector('[name=v_no]').value, contract_end: (r.querySelector('[name=v_end]').dataset.iso || ''), contact: r.querySelector('[name=v_contact]').value, phone: r.querySelector('[name=v_phone]').value }; });
+      data.vendors = [...f.querySelectorAll('.hts-prow.v')].map(r => { const o = readDates(r, {}); return { name: r.querySelector('[name=v_name]').value, role: r.querySelector('[name=v_role]').value, contract_no: r.querySelector('[name=v_no]').value, contract_end: o.v_end || '', contact: r.querySelector('[name=v_contact]').value, phone: r.querySelector('[name=v_phone]').value }; });
       data.assets = [...assets.keys()];
       try { go.disabled = true; const r = row ? await req('PATCH', '/api/hts/systems/' + row.id, data) : await req('POST', '/api/hts/systems', data); dlg.close(); toast(row ? 'Đã lưu hệ thống' : 'Đã thêm hệ thống'); location.hash = 'system/' + r.id; if (row) render(true); }
       catch (x) { err.textContent = x.message; go.disabled = false; }
@@ -329,7 +398,7 @@
     const body = `<div class="hts-ihead">${lv(r.level)}${ist(r.status)}<span class="as-code">${e(r.code)}</span><a href="#system/${r.system_id}">${e(r.system_name)}</a></div>
       <dl class="hts-dl"><div><dt>Phát sinh</dt><dd>${dt(r.started_at)}</dd></div><div><dt>Phát hiện / báo</dt><dd>${dt(r.detected_at)} · ${e(r.reporter)}</dd></div>${r.resolved_at ? `<div><dt>Khắc phục xong</dt><dd>${dt(r.resolved_at)} <small>(${dur(r.minutes)})</small></dd></div>` : ''}<div><dt>Loại</dt><dd>${e(r.kind)}</dd></div>${r.assignee ? `<div><dt>Người xử lý</dt><dd>${e(r.assignee)}</dd></div>` : ''}${r.task_id ? `<div><dt>Nhiệm vụ</dt><dd><a href="tasks.html?task=${r.task_id}">Nhiệm vụ #${r.task_id}</a></dd></div>` : ''}</dl>
       ${r.canWork ? `<form class="as-fg hts-form" id="incForm" novalidate><label class="as-f"><span class="fx-lbl">Trạng thái</span><select class="fx-in" name="status">${opts(M.inStatuses, r.status)}</select></label><label class="as-f"><span class="fx-lbl">Mức độ</span><select class="fx-in" name="level">${opts(M.inLevels, r.level)}</select></label>
-        <label class="as-f wide"><span class="fx-lbl">Người xử lý</span><select class="fx-in" name="assignee_id"><option value="">— Chưa giao —</option>${M.users.map(u => `<option value="${u.id}"${u.id === r.assignee_id ? ' selected' : ''}>${e(u.name)}</option>`).join('')}</select></label>
+        <label class="as-f wide"><span class="fx-lbl">Người xử lý</span>${userPick('assignee_id', r.assignee_id, 'Chưa giao — gõ tên để chọn…')}</label>
         <label class="as-f wide"><span class="fx-lbl">Ảnh hưởng</span><textarea class="fx-in as-ta" name="impact" rows="2" maxlength="1000">${e(r.impact)}</textarea></label><label class="as-f wide"><span class="fx-lbl">Nguyên nhân</span><textarea class="fx-in as-ta" name="cause" rows="2" maxlength="1000">${e(r.cause)}</textarea></label>
         <label class="as-f wide"><span class="fx-lbl">Phương án / cách xử lý</span><textarea class="fx-in as-ta" name="solution" rows="2" maxlength="1000">${e(r.solution)}</textarea></label><div class="fx-form-acts wide">${r.task_id ? '' : '<button type="button" class="fx-btn" data-totask><i class="fa-solid fa-list-check"></i> Chuyển thành nhiệm vụ</button>'}<button class="fx-btn pri">Lưu</button></div></form>`
         : `<div class="hts-text"><h4>Ảnh hưởng</h4><p>${e(r.impact) || '—'}</p><h4>Nguyên nhân</h4><p>${e(r.cause) || '—'}</p><h4>Phương án xử lý</h4><p>${e(r.solution) || '—'}</p></div>`}
@@ -359,11 +428,21 @@
   }
 
   // ============ Phân quyền Phụ trách HTTT ============
+  const avatar = n => `<span class="hts-av" aria-hidden="true">${e(initials(n))}</span>`;
   async function vAccess() {
-    const gs = await req('GET', '/api/hts/grants'), have = new Set(gs.map(g => g.user_id));
-    return `<section class="fx-card"><h2 class="as-h2">Phụ trách HTTT</h2><p class="mut">Người được phân sẽ thêm / sửa hệ thống, xử lý sự cố của cơ quan mình (và đơn vị trực thuộc). Quản trị viên mặc định đã có quyền này.</p>
-      <div class="hts-bar"><select class="fx-in" id="grUser" aria-label="Chọn người">${M.users.filter(u => !have.has(u.id)).map(u => `<option value="${u.id}">${e(u.name)}</option>`).join('') || '<option value="">(Không còn ai để phân)</option>'}</select><button type="button" class="fx-btn pri" data-grant><i class="fa-solid fa-user-plus"></i> Phân quyền</button></div>
-      ${gs.length ? `<ul class="hts-ul">${gs.map(g => `<li><b>${e(g.name)}</b> <small>từ ${vn(new Date(g.granted_at).toISOString().slice(0, 10))}</small> <button type="button" class="fx-btn sm danger" data-revoke="${g.user_id}">Thu hồi</button></li>`).join('')}</ul>` : '<p class="mut">Chưa phân cho ai.</p>'}</section>`;
+    const d = await req('GET', '/api/hts/access'), gs = d.grants, have = new Set(gs.map(g => g.user_id)); HAVE = have;
+    const stat = (icon, n, t, cls) => `<div class="fx-card hts-stat ${cls || ''}"><span class="hts-sic"><i class="fa-solid ${icon}"></i></span><b>${n}</b><small>${t}</small></div>`;
+    const row = g => `<li class="hts-who">${avatar(g.name)}<span class="n"><b>${e(g.name)}</b><small>${e(g.username)}${g.unit ? ' · ' + e(g.unit) : ''}</small><small>Phân ${g.by ? 'bởi ' + e(g.by) + ' · ' : ''}${vn(new Date(g.granted_at).toISOString().slice(0, 10))}</small></span><button type="button" class="fx-btn sm danger" data-revoke="${g.user_id}"><i class="fa-solid fa-user-minus"></i> Thu hồi</button></li>`;
+    const lvl = (icon, t, who, can, cls) => `<div class="hts-lv ${cls || ''}"><span class="hts-sic"><i class="fa-solid ${icon}"></i></span><div><b>${t}</b><small class="hts-who-l">${who}</small><p>${can}</p></div></div>`;
+    return `<div class="hts-stats hts-stats3">${stat('fa-user-shield', num(gs.length), 'Người được phân Phụ trách HTTT', gs.length ? 'ok' : '')}${stat('fa-user-tie', num(d.admins.length), 'Quản trị viên (mặc định có quyền)')}${stat('fa-building-shield', e(M.legalName || M.homeName || '—'), 'Phạm vi áp dụng', 'txt')}</div>
+      <div class="hts-cols"><section class="fx-card"><h2 class="as-h2">Phụ trách HTTT</h2><p class="mut as-p">Người được phân sẽ thêm / sửa hệ thống, xử lý sự cố của cơ quan mình (và đơn vị trực thuộc). Gõ tên hoặc tên đăng nhập để tìm người.</p>
+          <div class="hts-bar hts-grant">${userPick('grUser', 0, 'Gõ tên hoặc tên đăng nhập…')}<button type="button" class="fx-btn pri" data-grant><i class="fa-solid fa-user-plus"></i> Phân quyền</button></div>
+          <h3 class="hts-h3">Danh sách được phân (${num(gs.length)})</h3>${gs.length ? `<ul class="hts-ul hts-wl">${gs.map(row).join('')}</ul>` : empty('user-shield', 'Chưa phân cho ai', 'Quản trị viên mặc định đã có quyền; phân thêm để người khác cùng quản lý hệ thống.')}</section>
+        <div class="hts-side"><section class="fx-card"><h2 class="as-h2">Ai làm được gì</h2>
+          ${lvl('fa-user-shield', 'Phụ trách HTTT / Quản trị viên', 'Được phân quyền', 'Thêm, sửa, xóa hệ thống; xử lý sự cố; ghi hồ sơ ATTT, lỗ hổng; nhập Excel.', 'ok')}
+          ${lvl('fa-user-gear', 'Cán bộ phụ trách hệ thống', 'Được gán trong từng hệ thống', 'Xem đầy đủ thông tin hệ thống đó (nhà cung cấp, kết nối, ATTT, tệp đính kèm).', 'info')}
+          ${lvl('fa-user', 'Người khác trong cơ quan', 'Còn lại', 'Xem thông tin cơ bản của hệ thống và báo sự cố.', '')}</section>
+        <section class="fx-card"><h2 class="as-h2">Quản trị viên mặc định có quyền</h2>${d.admins.length ? `<div class="hts-chips">${d.admins.map(a => `<span class="hts-ch hts-chp" title="${e(a.unit)}">${avatar(a.name)}${e(a.name)}</span>`).join('')}</div>` : '<p class="mut">—</p>'}<small class="mut">Quyền theo vai trò quản trị, không cần phân.</small></section></div></div>`;
   }
 
   // ============ Điều khiển ============
@@ -384,7 +463,6 @@
     if (t.closest('[data-link-new-all]')) return linkForm(0);
     const le = t.closest('[data-link-edit]'); if (le) { const d = await req('GET', '/api/hts/links'); const l = d.items.find(x => x.id === +le.dataset.linkEdit); return l && linkForm(l.from_system_id, l); }
     const ld = t.closest('[data-link-del]'); if (ld) { if (await ask('Xóa kết nối này?', { danger: true, ok: 'Xóa' })) { try { await req('DELETE', '/api/hts/links/' + ld.dataset.linkDel); toast('Đã xóa kết nối'); render(true); } catch (x) { toast(x.message, 'err'); } } return; }
-    if (t.closest('[data-imp-apply]')) { const b = t.closest('button'); b.disabled = true; try { const r = await fetch('/api/hts/import?apply=1', { method: 'POST', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/octet-stream' }, body: impBuf }), d = await r.json(); if (!r.ok) throw new Error(d.error || 'Lỗi ' + r.status); toast(`Đã ghi ${d.ready.length} hệ thống`); location.hash = 'systems'; } catch (x) { toast(x.message, 'err'); b.disabled = false; } return; }
     if (t.closest('[data-attt-edit]')) return atttForm(await req('GET', '/api/hts/systems/' + sid));
     if (t.closest('[data-audit-new]')) return auditForm(sid);
     const adl = t.closest('[data-audit-del]'); if (adl) { if (await ask('Xóa lần kiểm tra này khỏi lịch sử?', { danger: true, ok: 'Xóa' })) { try { await req('DELETE', '/api/hts/audits/' + adl.dataset.auditDel); render(true); } catch (x) { toast(x.message, 'err'); } } return; }
@@ -392,7 +470,7 @@
     if (t.closest('[data-vuln-new-all]')) return vulnForm(0);
     const tv = t.closest('tr[data-vuln]'); if (tv) return vulnForm(0, VMAP.get(+tv.dataset.vuln));
     const fd = t.closest('[data-fdel]'); if (fd) { if (await ask('Xóa tệp này?', { danger: true, ok: 'Xóa' })) { try { await req('DELETE', '/api/files/' + fd.dataset.fdel); render(true); } catch (x) { toast(x.message, 'err'); } } return; }
-    if (t.closest('[data-grant]')) { const u = +$('grUser').value; if (!u) return; try { await req('PUT', '/api/hts/grants', { user_id: u, on: true }); toast('Đã phân quyền'); render(true); } catch (x) { toast(x.message, 'err'); } return; }
+    if (t.closest('[data-grant]')) { const u = +(view.querySelector('[name=grUser]') || {}).value; if (!u) return toast('Hãy gõ tên rồi chọn một người trong danh sách.', 'err'); if (HAVE.has(u)) return toast('Người này đã được phân quyền.', 'err'); try { await req('PUT', '/api/hts/grants', { user_id: u, on: true }); toast('Đã phân quyền'); render(true); } catch (x) { toast(x.message, 'err'); } return; }
     const rv = t.closest('[data-revoke]'); if (rv) { try { await req('PUT', '/api/hts/grants', { user_id: +rv.dataset.revoke, on: false }); toast('Đã thu hồi'); render(true); } catch (x) { toast(x.message, 'err'); } }
   });
   view.addEventListener('submit', async ev => { if (ev.target.id !== 'cycForm') return; ev.preventDefault(); const f = ev.target, c = {}; for (let n = 1; n <= 5; n++) c[n] = +f.elements['c' + n].value; try { await req('PUT', '/api/hts/config', { audit_months: c }); M.cycles = c; toast('Đã lưu chu kỳ'); render(true); } catch (x) { toast(x.message, 'err'); } });
@@ -401,7 +479,6 @@
   view.addEventListener('change', async ev => {
     const t = ev.target;
     if (t.id === 'sysSt') { SYS.status = t.value; drawSystems(); } else if (t.id === 'sysKd') { SYS.kind = t.value; drawSystems(); } else if (t.id === 'incSt') { INC.status = t.value; render(true); } else if (t.id === 'incLv') { INC.level = t.value; render(true); } else if (t.id === 'vuSt') { VU.status = t.value; render(true); } else if (t.id === 'vuLv') { VU.level = t.value; render(true); }
-    else if (t.id === 'impFile' && t.files[0]) impPreview(t.files[0]);
     else if (t.id === 'htsFile' && t.files[0]) {
       const f = t.files[0], sid = location.hash.split('/')[1];
       try { const r = await fetch(`/api/hts/systems/${sid}/files?slot=&name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/octet-stream' }, body: f }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Lỗi ' + r.status); toast('Đã tải tệp lên'); render(true); } catch (x) { toast(x.message, 'err'); }
@@ -417,7 +494,7 @@
     if (v === 'incident-new') { history.replaceState(null, '', '#incidents'); v = 'incidents'; setTimeout(() => incNew(0), 0); }
     const tab = v === 'system' ? 'systems' : v;
     $('fxTitle').textContent = TITLES[v]; document.title = TITLES[v] + ' · Quản lý hệ thống thông tin';
-    document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab)); moveInd();
+    document.querySelectorAll('#fxNav a, #fxBnav a, #htsMore a').forEach(a => a.classList.toggle('on', a.dataset.v === tab)); const mb = $('htsMoreB'); if (mb) mb.classList.toggle('on', !['overview', 'systems', 'incidents', 'vulns'].includes(tab)); moveInd();
     const my = ++busy, y = view.scrollTop, key = v + (sub || '');
     if (!keep && view.dataset.v !== key) view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';
     try {
@@ -425,6 +502,7 @@
       if (my !== busy) return; view.innerHTML = html; view.dataset.v = key; enhance(view); dateInit(view);
       view.classList.remove('fx-enter'); if (!UI.REDUCE && !keep) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = keep ? y : 0;
       if (v === 'systems') drawSystems();
+      if (v === 'import') view.querySelectorAll('[data-xl]').forEach(z => UI.dropZone(z, impPreview, '.xlsx'));
     } catch (x) { if (my === busy) view.innerHTML = guardErr(x); }
   }
   function moveInd() {

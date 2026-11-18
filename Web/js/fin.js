@@ -1168,4 +1168,4 @@
 })();
 
 /** Giao diện (Lần 116): đổi Sáng / Tối / Theo máy ở Cài đặt (theme.js) */
-document.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (!b) return; Theme.set(b.dataset.themeSet); b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x === b)); });
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (!b) return; Theme.set(b.dataset.themeSet, b); b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x === b)); });

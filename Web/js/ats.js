@@ -39,9 +39,9 @@
     $('fxSub').textContent = A.assetCode ? `Mã tài sản: ${A.assetCode}` : ''; $('fxDate').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
     // Sáng / Tối: cùng nút huy hiệu BIT như QLCV (app.js); Tin nhắn + Thông báo: dùng lại Inbox (account.js) và MiniChat (minichat.js)
     const tb = document.createElement('button'); tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon as-ic';
-    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span>';
+    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span><span class="bit-ic" aria-hidden="true">' + (typeof Bit !== 'undefined' ? Bit.statusIcon() : '') + '</span>';
     const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
-    tb.onclick = () => Theme.set(Theme.isDark() ? 'light' : 'dark'); window.addEventListener('themechange', paint); paint(); $('asThemeHost').replaceWith(tb);
+    tb.onclick = () => Theme.set(Theme.isDark() ? 'light' : 'dark', tb); window.addEventListener('themechange', paint); paint(); $('asThemeHost').replaceWith(tb);
     Account.init(new Api());   // ảnh đại diện + menu tài khoản + Thông báo + Tin nhắn + phiên đăng nhập: đúng mã của QLCV
     $('fxFind').addEventListener('keydown', ev => {
       if (ev.key !== 'Enter') return; const q = ev.target.value.trim(), g = ['device', 'other', 'cks'].find(x => A.groups[x]);

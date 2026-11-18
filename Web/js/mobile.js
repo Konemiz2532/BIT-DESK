@@ -8,12 +8,13 @@ const Mobile = {
   /** Mục cố định của thanh dưới: 4 chức năng ai cũng có, dùng nhiều nhất (Tổng quan, Nhiệm vụ, Tới hạn, Quản lý văn bản — trang ngoài), mục 5 là "Thêm" */
   fixed() {
     const vb = this.qlvb();
-    return ['index.html', 'tasks.html', 'soon.html', ...(vb ? [vb.getAttribute('href')] : [])];
+    return ['index.html', 'tasks.html', 'soon.html', 'calendar.html'];   // Lần 307: Lịch công tác thay QLVB ở thanh dưới (QLVB chuyển vào mục Thêm)
   },
   qlvb() { return document.querySelector('.app-sidebar nav a[href*="qlvb"]'); },
   LABEL: { 'index.html': 'Tổng quan', 'tasks.html': 'Nhiệm vụ', 'proposals.html': 'Phiếu', 'certs.html': 'Chứng thư',
     'soon.html': 'Tới hạn', 'ca.html': 'Thống kê CTS', 'minutes.html': 'Biên bản', 'packages.html': 'Gói thầu', 'fields.html': 'Danh mục nhiệm vụ',
     'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reminders.html': 'Nhắc việc', 'reports.html': 'Báo cáo' },
+  LABEL_SHORT: { 'calendar.html': 'Lịch' },                          // nhãn ngắn riêng cho thanh dưới (ô hẹp)
   LABEL_QLVB: 'Văn bản',                                            // nhãn ngắn của Quản lý văn bản trên thanh dưới
   /** Mục menu trái (đã ẩn / hiện theo quyền bằng CSS data-duty) */
   link(href) { return document.querySelector(`.app-sidebar nav a[href="${href}"]`); },
@@ -47,7 +48,7 @@ const Mobile = {
     const fixed = this.fixed(), more = this.moreItems(fixed), inMore = ['profile.html', 'settings.html'].includes(this.page) || more.some(x => x.href === this.page);
     const item = (href, label, icon, on, ext) => `<a href="${Utils.esc(href)}" class="m-tab${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''}${ext ? ' target="_blank" rel="noopener"' : ''}><i class="${icon}"></i><span>${label}</span></a>`;
     bar.innerHTML = fixed.map(h => { const a = this.link(h), ext = !!a && a.target === '_blank';
-      return item(h, this.LABEL[h] || this.LABEL_QLVB, this.iconOf(a), h === this.page, ext); }).join('')
+      return item(h, this.LABEL_SHORT[h] || this.LABEL[h] || this.LABEL_QLVB, this.iconOf(a), h === this.page, ext); }).join('')
       + `<button type="button" class="m-tab${inMore ? ' on' : ''}" data-more><i class="fa-solid fa-bars"></i><span>Thêm</span></button>`;
     bar.querySelector('[data-more]').onclick = () => this.sheet(more);
     // Lần 214: vạch báo mục đang mở TRƯỢT sang mục mới khi đổi trang (SPA) — giữ nguyên một phần tử qua các lần dựng lại thanh dưới để có chuyển động

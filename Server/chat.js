@@ -14,6 +14,9 @@ const MAX_BODY = 4000, PAGE = 50, EMOJI = ['👍', '❤️', '😆', '😮', '�
     if (!cols.includes(c)) db.exec(`ALTER TABLE chat_messages ADD COLUMN ${c} ${def}`);
   db.exec('CREATE INDEX IF NOT EXISTS idx_chat_messages_upd ON chat_messages(chat_id, updated_at)');
 }
+// Lần 309: ghim cuộc trò chuyện (riêng từng người): chat_members.pinned_at = lúc ghim (NULL = không ghim)
+{ const mc = db.prepare('PRAGMA table_info(chat_members)').all().map(c => c.name); if (!mc.includes('pinned_at')) db.exec('ALTER TABLE chat_members ADD COLUMN pinned_at INTEGER'); }
+const MAX_CONV_PINS = 10;
 const snippet = r => !r ? '' : r.recalled_at ? RECALLED : (r.kind === 'file' ? '📎 ' : '') + String(r.body).replace(/\s+/g, ' ').slice(0, 120);
 /** File gửi trong tin nhắn: owner_id = id tin nhắn; xem được = thành viên cuộc trò chuyện. Không xóa qua /api/files (thu hồi tin mới xóa) */
 attachments.register('chat', {
@@ -85,7 +88,7 @@ function people() {
       active: !!x.active, avatar: x.has_av ? `/api/chat/avatar/${x.id}?v=${x.updated_at || 0}` : '' }));
 }
 const member = (chatId, uid) => db.prepare('SELECT * FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, uid);
-const membersOf = chatId => db.prepare('SELECT user_id, admin, last_read, joined_at FROM chat_members WHERE chat_id = ? ORDER BY joined_at, user_id').all(chatId);
+const membersOf = chatId => db.prepare('SELECT user_id, admin, last_read, joined_at, pinned_at FROM chat_members WHERE chat_id = ? ORDER BY joined_at, user_id').all(chatId);
 const unreadSql = `SELECT COUNT(*) AS c FROM chat_messages x WHERE x.chat_id = ? AND x.id > ? AND (x.user_id IS NULL OR x.user_id <> ?)`;
 
 /** Thông tin một cuộc trò chuyện cho người u (tên hiển thị, người còn lại nếu là 1–1) */
@@ -94,7 +97,7 @@ function info(c, u, ppl) {
   const other = c.kind === 'direct' ? ppl.get((mem.find(x => x.user_id !== u.id) || {}).user_id) : null;
   const last = db.prepare('SELECT id, user_id, kind, body, created_at, recalled_at FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
   return { id: c.id, kind: c.kind, title: c.kind === 'direct' ? (other ? other.fullName : 'Người dùng đã xóa') : c.title, other: other || null,
-    members: mem.length, admin: !!me.admin, lastAt: c.last_at, unread: db.prepare(unreadSql).get(c.id, me.last_read || 0, u.id).c,
+    members: mem.length, admin: !!me.admin, pinnedAt: me.pinned_at || 0, lastAt: c.last_at, unread: db.prepare(unreadSql).get(c.id, me.last_read || 0, u.id).c,
     last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
 }
 
@@ -177,7 +180,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
     return ok(201, { id: cid });
   }
 
-  const cm = p.match(/^\/api\/chat\/(\d+)(?:\/(messages|read|members|files)(?:\/(\d+)(?:\/(recall|react|pin|report))?)?)?$/);
+  const cm = p.match(/^\/api\/chat\/(\d+)(?:\/(messages|read|members|files|convpin)(?:\/(\d+)(?:\/(recall|react|pin|report))?)?)?$/);
   if (!cm) return ok(404, { error: 'Không có API này' });
   const c = db.prepare('SELECT * FROM chats WHERE id = ?').get(+cm[1]), me = c && member(c.id, u.id), sub = cm[2];
   if (!c || !me) return ok(404, { error: 'Không tìm thấy cuộc trò chuyện' });
@@ -273,6 +276,12 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
       return ok(200, { reported: admins.length });
     }
     return ok(404, { error: 'Không có API này' });
+  }
+  if (sub === 'convpin' && m === 'POST') {   // ghim / bỏ ghim cuộc trò chuyện trong danh sách của CHÍNH người này
+    const on = !!(await readBody(req)).on;
+    if (on && !me.pinned_at && db.prepare('SELECT COUNT(*) AS n FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL').get(u.id).n >= MAX_CONV_PINS) return ok(400, { error: `Chỉ ghim được tối đa ${MAX_CONV_PINS} cuộc trò chuyện.` });
+    db.prepare('UPDATE chat_members SET pinned_at = ? WHERE chat_id = ? AND user_id = ?').run(on ? (me.pinned_at || Date.now()) : null, c.id, u.id);
+    return ok(200, { ok: true, pinnedAt: on ? (me.pinned_at || Date.now()) : 0 });
   }
   if (sub === 'read' && m === 'POST') {
     const upTo = Math.min(+(await readBody(req)).upTo || 0, (db.prepare('SELECT MAX(id) AS x FROM chat_messages WHERE chat_id = ?').get(c.id).x || 0));

@@ -1,0 +1,15 @@
+/* css/glow.css — Lần 302: viền thẻ SÁNG THEO CON TRỎ (mẫu Lucian UX #228). Chỉ máy có chuột (hover + pointer:fine). js/glow.js gắn lớp .glow và đặt --gx / --gy / --go cho thẻ đang rê chuột.
+   Màu: --glow-a (viền, đậm) và --glow-b (viền, nhạt) lấy theo màu chủ đạo của từng chức năng (--pri / --sk-accd) nên tự đổi theo sáng / tối. */
+@property --go { syntax: '<number>'; inherits: true; initial-value: 0; }   /* inherits:true — lớp giả ::before / ::after chỉ nhận được giá trị kế thừa từ thẻ */
+@media (hover: hover) and (pointer: fine) {
+  .glow { --glow-a: var(--pri, #845EF7); --glow-b: var(--sk-accd, var(--pri, #4DABF7)); transition: --go .28s ease; }
+  .glow.glow-rel { position: relative; }
+  .glow::before, .glow::after { content: ""; position: absolute; pointer-events: none; border-radius: inherit; }
+  /* vòng viền: chỉ phần dày 1,5px quanh thẻ sáng lên quanh con trỏ */
+  .glow::after { inset: -1px; padding: 1.5px; z-index: 2;
+    background: radial-gradient(230px circle at var(--gx, -500px) var(--gy, -500px), color-mix(in srgb, var(--glow-a) calc(var(--go) * 100%), transparent), color-mix(in srgb, var(--glow-b) calc(var(--go) * 55%), transparent) 45%, transparent 80%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  /* ánh sáng nhẹ bên trong thẻ */
+  .glow::before { inset: 0; z-index: 1; background: radial-gradient(260px circle at var(--gx, -500px) var(--gy, -500px), color-mix(in srgb, var(--glow-a) calc(var(--go) * 13%), transparent), transparent 65%); }
+}
+@media (prefers-reduced-motion: reduce) { .glow { transition: none; } }

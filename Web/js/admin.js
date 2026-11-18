@@ -65,14 +65,22 @@ window.PageInit = api => {
     $('ocBody').querySelectorAll('[data-tpl]').forEach(inp => { inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { await put('/api/admin/org-config/template/' + inp.closest('tr').dataset.key, f, 'application/octet-stream'); Utils.toast('Đã tải file mẫu'); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
     $('ocBody').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => { if (!await Dlg.confirm('Xóa file mẫu riêng của tổ chức? (Tổ chức mặc định quay về mẫu chung; tổ chức khác sẽ chưa xuất được biên bản.)')) return; try { await api.req('DELETE', '/api/admin/org-config/template/' + b.closest('tr').dataset.key); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
   }
-  /** Lần 155: bảng tổ chức × chức năng (chỉ root) */
+  /** Lần 155: chức năng theo tổ chức (chỉ root). Lần 293: bố cục lại — mỗi tổ chức một thẻ, mỗi chức năng một nút bật / tắt có biểu tượng + tên ngắn (tên đầy đủ ở chú giải + khi rê chuột), có ô tìm tổ chức */
+  const FEAT_UI = { proposals: ['fa-file-pen', 'Phiếu đề nghị'], meetings: ['fa-calendar-days', 'Lịch họp'], todo: ['fa-bell', 'Nhắc việc'], qlhttt: ['fa-server', 'QL hệ thống thông tin'], propsign: ['fa-signature', 'Ký số phiếu'], pkg: ['fa-gavel', 'Đấu thầu'], qlts: ['fa-boxes-stacked', 'QL tài sản'], cts: ['fa-certificate', 'Chứng thư số'] };
+  const foldVn = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
   async function loadFeatures() {
     let c; try { c = await api.req('GET', '/api/admin/org-features'); } catch (err) { $('featBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
-    $('featBody').innerHTML = `<div class="table-wrap"><table><thead><tr><th>Tổ chức</th>${c.features.map(f => `<th style="text-align:center">${e(f.label)}</th>`).join('')}</tr></thead><tbody>
-      ${c.orgs.map(o => `<tr data-org="${o.id}"><td><b>${e(o.name)}</b>${o.isDefault ? ' <small class="muted-s">(tổ chức mặc định)</small>' : ''}</td>
-        ${c.features.map(f => `<td style="text-align:center"><input type="checkbox" data-feat="${f.key}" ${o.values[f.key] ? 'checked' : ''} aria-label="${e(f.label)} - ${e(o.name)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const ui = f => FEAT_UI[f.key] || ['fa-puzzle-piece', f.label], total = c.features.length;
+    const pill = (o, f) => `<label class="of-pill" title="${e(f.label)}"><input type="checkbox" data-feat="${f.key}"${o.values[f.key] ? ' checked' : ''} aria-label="${e(f.label)} — ${e(o.name)}"><span><i class="fa-solid ${ui(f)[0]}" aria-hidden="true"></i> ${e(ui(f)[1])}</span></label>`;
+    $('featBody').innerHTML = `<div class="of-bar"><label class="of-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="ofQ" placeholder="Tìm tổ chức…" aria-label="Tìm tổ chức" autocomplete="off"></label><span class="of-sum" id="ofSum"></span></div>
+      <details class="of-legend"><summary><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Các chức năng là gì?</summary><div class="of-leg">${c.features.map(f => `<div><i class="fa-solid ${ui(f)[0]}" aria-hidden="true"></i><span><b>${e(ui(f)[1])}</b><small>${e(f.label)}</small></span></div>`).join('')}</div></details>
+      <div class="of-list" id="ofList">${c.orgs.map(o => `<section class="of-org" data-org="${o.id}" data-q="${e(foldVn(o.name))}"><header><b>${e(o.name)}</b>${o.isDefault ? '<span class="of-def" title="Tổ chức mặc định: chưa chọn thì mặc định bật hết">mặc định</span>' : ''}<span class="of-cnt"></span></header><div class="of-pills">${c.features.map(f => pill(o, f)).join('')}</div></section>`).join('') || '<p class="muted-s">Chưa có tổ chức nào.</p>'}</div>`;
+    const count = sec => { const n = sec.querySelectorAll('[data-feat]:checked').length; sec.querySelector('.of-cnt').textContent = `${n}/${total} bật`; sec.classList.toggle('of-none', n === 0); };
+    const sum = () => { const v = [...document.querySelectorAll('#ofList .of-org')].filter(s => !s.hidden); $('ofSum').textContent = `${v.length} tổ chức`; };
+    $('featBody').querySelectorAll('.of-org').forEach(count); sum();
+    $('ofQ').addEventListener('input', ev => { const k = foldVn(ev.target.value.trim()); $('featBody').querySelectorAll('.of-org').forEach(s => { s.hidden = !!k && !s.dataset.q.includes(k); }); sum(); });
     $('featBody').querySelectorAll('[data-feat]').forEach(cb => { cb.onchange = async () => {
-      try { await api.req('PUT', '/api/admin/org-features', { orgId: +cb.closest('tr').dataset.org, feature: cb.dataset.feat, enabled: cb.checked }); Utils.toast(cb.checked ? 'Đã bật' : 'Đã tắt'); }
+      try { await api.req('PUT', '/api/admin/org-features', { orgId: +cb.closest('.of-org').dataset.org, feature: cb.dataset.feat, enabled: cb.checked }); count(cb.closest('.of-org')); Utils.toast(cb.checked ? 'Đã bật' : 'Đã tắt'); }
       catch (err) { cb.checked = !cb.checked; Dlg.alert(err.message); }
     }; });
   }

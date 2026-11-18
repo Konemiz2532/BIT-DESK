@@ -42,7 +42,7 @@
     if (sub) sub.textContent = 'Chuyển chức năng'; else { const t = cl.querySelector('b'); if (t) t.outerHTML = '<span class="sw-tx">' + t.outerHTML + '<small>Chuyển chức năng</small></span>'; }
     const inner = cl.innerHTML;
     A = document.createElement('div'); A.className = 'sw-a sw-f-' + cur; A.dataset.cur = cur;   // màu theo chế độ sáng / tối như QLCT và QLTS
-    A.innerHTML = `<button type="button" class="sw-a-btn ${esc(brand.className)}" aria-haspopup="menu" aria-expanded="false" aria-label="Chuyển chức năng">${inner}${SV.chev}</button>
+    A.innerHTML = `<button type="button" class="sw-a-btn ${esc(brand.className.split(' ').filter(c => c !== 'sw-brand-off').join(' '))}" aria-haspopup="menu" aria-expanded="false" aria-label="Chuyển chức năng">${inner}${SV.chev}</button>
       <div class="sw-a-pop" role="menu">${list.map(f => `<a class="sw-a-it sw-f-${f.id}${f.id === cur ? ' cur' : ''}" role="menuitem" href="${f.href}" data-f="${f.id}"${f.id === cur ? ' aria-current="page"' : ''}><span class="sw-tile">${SV[f.id]}</span><span class="sw-tx"><b>${esc(f.name)}</b><small>${esc(f.sub)}</small></span>${f.id === cur ? SV.ck : `<kbd>Alt ${f.key}</kbd>`}</a>`).join('')}
         ${list.some(x => x.id === 'qlhttt') ? '' : '<div class="sw-a-soon">Sắp có: Quản lý hệ thống thông tin</div>'}</div>`;
     brand.after(A); brand.classList.add('sw-brand-off');   // khối logo + tên CHÍNH LÀ nút chuyển chức năng: bản sao của nó nằm trong nút, bản gốc ẩn đi (điện thoại hiện lại)
@@ -171,8 +171,10 @@
       u = u || {}; cur = c; user = u;
       [A, B, pop].forEach(x => x && x.remove()); A = B = pop = null;
       list = FEATURES.filter(f => f.id === c || f.ok(u));
-      if (list.length < 2) { window.dispatchEvent(new Event('switcher-ready')); return; }   // chỉ một chức năng: không cần nút chuyển
-      css(); mountA(); mountB(); hook(); window.dispatchEvent(new Event('switcher-ready'));
+      const restore = () => document.querySelectorAll('.sw-brand-off').forEach(b => b.classList.remove('sw-brand-off'));   // Lần 293: luôn trả lại khối logo gốc nếu không dựng được nút chuyển (tránh mất cả khối đầu thanh bên)
+      if (list.length < 2) { restore(); window.dispatchEvent(new Event('switcher-ready')); return; }   // chỉ một chức năng: không cần nút chuyển
+      try { css(); mountA(); mountB(); hook(); } catch (err) { console.error('Switcher.mount', err); [A, B, pop].forEach(x => x && x.remove()); A = B = pop = null; restore(); }
+      window.dispatchEvent(new Event('switcher-ready'));
     },
   };
 })();

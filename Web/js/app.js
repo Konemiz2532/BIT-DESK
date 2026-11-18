@@ -179,9 +179,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const tb = document.createElement('button');
     tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon';
     // Huy hiệu BIT (Lần 169): viên thuốc, núm tròn cam có tia sáng trượt sang phải khi tối (xem .bit-tg trong layout.css)
-    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span>';
+    tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span><span class="bit-ic" aria-hidden="true">' + (typeof Bit !== 'undefined' ? Bit.statusIcon() : '') + '</span>';
     const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
-    tb.addEventListener('click', () => Theme.set(Theme.isDark() ? 'light' : 'dark'));
+    tb.addEventListener('click', () => Theme.set(Theme.isDark() ? 'light' : 'dark', tb));
     window.addEventListener('themechange', paint); paint();
     themeHost.insertBefore(tb, accBtn);
   }

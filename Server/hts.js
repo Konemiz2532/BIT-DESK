@@ -241,7 +241,7 @@ function atttDetail(s) {
 const vulnView = v => ({ ...v, overdue: !['Đã khắc phục', 'Chấp nhận rủi ro'].includes(v.status) && !!v.due_day && v.due_day < todayIso() });
 /** Tổng hợp ATTT các hệ thống người xem thấy ĐẦY ĐỦ */
 function atttSummary(u) {
-  const vs = visibleSystems(u).filter(([, p]) => p.full), cyc = cycles(), td = todayIso(), rows = [], byLevel = {}, byStatus = {};
+  const sc0 = legal.scope(u), vs = visibleSystems(u).filter(([, p]) => p.full), cyc = cycles(), td = todayIso(), rows = [], byLevel = {}, byStatus = {};
   const vulns = db.prepare('SELECT * FROM hts_vulns').all(), au = db.prepare('SELECT system_id, MAX(day) AS d FROM hts_audits GROUP BY system_id').all(), lastBy = new Map(au.map(r => [r.system_id, r.d]));
   let noDossier = 0, overdueAudit = 0;
   for (const [s] of vs) {
@@ -249,7 +249,7 @@ function atttSummary(u) {
     const a = atttRow(s.id), last = lastBy.get(s.id) || '', next = nextAudit(a, last, cyc), mine = vulns.filter(v => v.system_id === s.id && !['Đã khắc phục', 'Chấp nhận rủi ro'].includes(v.status));
     byLevel[a.level_approved || 0] = (byLevel[a.level_approved || 0] || 0) + 1; byStatus[a.status] = (byStatus[a.status] || 0) + 1; if (a.status !== 'Đã phê duyệt') noDossier++; if (next && next < td) overdueAudit++;
     rows.push({ system_id: s.id, code: s.code, name: s.name, owner: nameOfNode(s.owner_node_id), level_approved: a.level_approved, level_proposed: a.level_proposed, status: a.status, decision_no: a.decision_no, decision_day: a.decision_day, last_audit: last, next_audit: next, audit_late: !!next && next < td,
-      open_vulns: mine.length, hot_vulns: mine.filter(v => v.level === 'Cao' || v.level === 'Nghiêm trọng').length, canManage: legal.scope(u).all || permOf(u, s).manage });
+      open_vulns: mine.length, hot_vulns: mine.filter(v => v.level === 'Cao' || v.level === 'Nghiêm trọng').length, canManage: sc0.all || permOf(u, s, sc0).manage });
   }
   const ids = new Set(vs.map(([s]) => s.id)), open = vulns.filter(v => ids.has(v.system_id) && !['Đã khắc phục', 'Chấp nhận rủi ro'].includes(v.status));
   return { total: rows.length, byLevel, byStatus, noDossier, overdueAudit, openVulns: open.length, hotVulns: open.filter(v => v.level === 'Cao' || v.level === 'Nghiêm trọng').length, overdueVulns: open.filter(v => v.due_day && v.due_day < td).length, rows: rows.sort((a, b) => (b.level_approved || 0) - (a.level_approved || 0) || a.name.localeCompare(b.name, 'vi')), cycles: cyc };
@@ -264,7 +264,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     const sc = legal.scope(u);
     if (p === '/api/hts/meta' && m === 'GET') {
       const ms = mgmtSet(u, sc), nodes = u.role === 'root' ? adb.prepare('SELECT id, name, level FROM departments ORDER BY level, sort_order, id').all() : [...sc.see].map(i => ({ id: i, name: nameOfNode(i), level: (adb.prepare('SELECT level FROM departments WHERE id = ?').get(i) || {}).level })).filter(n => n.name);
-      const users = adb.prepare('SELECT id, full_name, username, department_id, org_id FROM users WHERE active = 1 ORDER BY full_name').all().filter(r => u.role === 'root' || legal.sees(sc, r.department_id ?? r.org_id)).map(r => ({ id: r.id, name: r.full_name || r.username }));
+      const users = adb.prepare('SELECT id, full_name, username, department_id, org_id FROM users WHERE active = 1 ORDER BY full_name').all().filter(r => u.role === 'root' || legal.sees(sc, r.department_id ?? r.org_id)).map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username }));
       return ok(200, { kinds: KINDS, statuses: STATUS, hosting: HOSTING, scopes: SCOPES, atStatuses: AT_STATUS, auditKinds: AUDIT_KINDS, auditResults: AUDIT_RESULTS, vSources: V_SOURCES, vStatuses: V_STATUS, cycles: cycles(), canConfig: u.role === 'root', inKinds: IN_KINDS, evKinds: EV_KINDS, linkKinds: LINK_KINDS, linkDirs: LINK_DIR, linkStatuses: LINK_ST, maintOptions: MAINT, inLevels: IN_LEVEL, inStatuses: IN_STATUS, peopleRoles: PEOPLE_ROLES, vendorRoles: VENDOR_ROLES,
         canCreate: canCreate(u, sc), isManager: !!(u.role === 'root' || (ms && ms.size)), canGrant: u.role === 'root' || u.role === 'admin', owners: legal.ownerChoices(u), nodes, users, home: (home(u) || {}).id || null, homeName: (home(u) || {}).name || '',
         legalName: u.role === 'root' ? 'Toàn hệ thống' : (sc.legal ? sc.legal.name : '') });
@@ -472,6 +472,15 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       }
     }
     // ----- Phân quyền "Phụ trách HTTT" (root, quản trị viên) -----
+    if (p === '/api/hts/access' && m === 'GET') {   // trang Phân quyền: người được phân (kèm tên đăng nhập, đơn vị, ai phân, ngày) + quản trị viên mặc định có quyền
+      if (!(u.role === 'root' || u.role === 'admin')) return ok(403, { error: 'Chỉ quản trị viên xem được phân quyền Phụ trách HTTT.' });
+      const mine = row => !!row && (u.role === 'root' || legal.sees(sc, row.department_id ?? row.org_id));
+      const who = row => ({ id: row.id, name: row.full_name || row.username, username: row.username, unit: nameOfNode(row.department_id ?? row.org_id) });
+      const grants = db.prepare('SELECT user_id, granted_by, granted_at FROM hts_grants ORDER BY granted_at DESC').all().map(g => ({ g, row: adb.prepare('SELECT id, full_name, username, department_id, org_id FROM users WHERE id = ? AND active = 1').get(g.user_id) })).filter(x => mine(x.row))
+        .map(x => ({ ...who(x.row), user_id: x.g.user_id, granted_at: x.g.granted_at, by: userName(x.g.granted_by) }));
+      const admins = adb.prepare("SELECT id, full_name, username, department_id, org_id FROM users WHERE active = 1 AND role = 'admin' ORDER BY full_name, username LIMIT 200").all().filter(mine).slice(0, 60).map(who);
+      return ok(200, { grants, admins });
+    }
     if (p === '/api/hts/grants') {
       if (!(u.role === 'root' || u.role === 'admin')) return ok(403, { error: 'Chỉ quản trị viên được phân quyền Phụ trách HTTT.' });
       const inMine = uid => { const row = adb.prepare('SELECT department_id, org_id FROM users WHERE id = ? AND active = 1').get(uid); return !!row && (u.role === 'root' || legal.sees(sc, row.department_id ?? row.org_id)); };

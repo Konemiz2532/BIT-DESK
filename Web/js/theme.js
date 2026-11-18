@@ -10,7 +10,23 @@
     if (window.Chart) { Chart.defaults.color = isDark() ? '#c3cee2' : '#666'; Chart.defaults.borderColor = isDark() ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'; Chart.defaults.elements.arc.borderColor = getComputedStyle(document.documentElement).getPropertyValue('--sk-solid').trim() || '#fff';   /* đường cắt giữa các múi tròn = màu nền thẻ (Lần 167) */ Object.values(Chart.instances || {}).forEach(c => { try { c.update(); } catch { } }); }
   };
   const apply = () => { const t = get(), dark = t === 'dark' || (t === 'auto' && mq.matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; sync(); window.dispatchEvent(new Event('themechange')); };
-  window.Theme = { get, isDark, apply, set(t) { try { localStorage.setItem(KEY, t === 'light' || t === 'dark' ? t : 'auto'); } catch { } apply(); } };
+  // Lần 301: đổi sáng ↔ tối theo kiểu "mở vòng tròn" (mẫu Lucian UX #219): giao diện mới loe ra từ chính nút vừa bấm. Dùng View Transitions API
+  // (Chrome / Edge / Safari mới); trình duyệt không có hoặc người dùng tắt chuyển động → đổi ngay như cũ. Theme.set('dark', phần-tử-nút).
+  let sty = null;
+  const css = () => { if (sty) return; sty = document.createElement('style'); sty.textContent = '::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}::view-transition-old(root){z-index:1}::view-transition-new(root){z-index:2}'; document.head.append(sty); };
+  const willBeDark = t => t === 'dark' || (t !== 'light' && mq.matches);
+  let busy = null;
+  function set(t, from) {
+    const v = t === 'light' || t === 'dark' ? t : 'auto', change = () => { try { localStorage.setItem(KEY, v); } catch { } apply(); };
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches || willBeDark(v) === isDark()) return change();
+    if (busy) { try { busy.skipTransition(); } catch { } }
+    const r = from && from.getBoundingClientRect ? from.getBoundingClientRect() : null, x = r ? r.left + r.width / 2 : innerWidth - 40, y = r ? r.top + r.height / 2 : 40;
+    const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    css(); const vt = busy = document.startViewTransition(change);
+    vt.ready.then(() => document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] }, { duration: 700, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { });
+    vt.finished.finally(() => { if (busy === vt) busy = null; });
+  }
+  window.Theme = { get, isDark, apply, set };
   apply();
   if (mq.addEventListener) mq.addEventListener('change', () => { if (get() === 'auto') apply(); });
   document.addEventListener('DOMContentLoaded', sync);

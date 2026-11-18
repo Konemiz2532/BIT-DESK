@@ -66,11 +66,11 @@ class ChatPage {
     // kênh hệ thống luôn ở trên cùng
     const rank = c => c.kind === 'approval' ? 0 : c.kind === 'notice' ? 1 : 2;
     const f = this.filter, keep = c => f === 'all' || (f === 'unread' ? c.unread > 0 : c.kind === 'group');
-    const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || b.lastAt - a.lastAt).filter(c => (!q || c.title.toLowerCase().includes(q)) && keep(c));
+    const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || (!!b.pinnedAt - !!a.pinnedAt) || (a.pinnedAt && b.pinnedAt ? b.pinnedAt - a.pinnedAt : b.lastAt - a.lastAt)).filter(c => (!q || c.title.toLowerCase().includes(q)) && keep(c));
     this.$('chatList').innerHTML = list.map(c => {
       const last = c.last ? (c.last.userId === this.me.id ? 'Bạn: ' : c.kind === 'group' && c.last.name ? c.last.name.split(' ').pop() + ': ' : '') + c.last.body.replace(/\s+/g, ' ') : 'Chưa có tin nhắn';
-      return `<button type="button" class="chat-item${this.cur && this.cur.id === c.id ? ' on' : ''}${c.unread ? ' unread' : ''}" data-id="${c.id}">
-        ${this.icon(c, 46)}<span class="ci-main"><span class="ci-top"><b>${e(c.title)}</b>${MiniChat.bot(c)}<small>${this.when(c.last ? c.last.at : c.lastAt)}</small></span>
+      return `<button type="button" class="chat-item${this.cur && this.cur.id === c.id ? ' on' : ''}${c.unread ? ' unread' : ''}${c.pinnedAt ? ' pin' : ''}" data-id="${c.id}">
+        ${this.icon(c, 46)}<span class="ci-main"><span class="ci-top"><b>${e(c.title)}</b>${MiniChat.bot(c)}${c.pinnedAt ? '<i class="fa-solid fa-thumbtack ci-pin" title="Đã ghim" aria-label="Đã ghim"></i>' : ''}<small>${this.when(c.last ? c.last.at : c.lastAt)}</small></span>
         <span class="ci-bottom"><span class="ci-last">${e(last)}</span>${c.unread ? `<span class="ci-badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
     }).join('') || Utils.empty({ icon: q ? 'magnifying-glass' : 'comments', title: q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : f === 'unread' ? 'Không có tin nhắn chưa đọc' : f === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào', text: q ? 'Thử gõ tên khác.' : '', compact: true });
     const n = this.chats.filter(c => c.unread > 0).length, rn = this.$('chatRail').querySelector('.rail-n');
@@ -324,6 +324,7 @@ class ChatPage {
   }
 
   bind() {
+    if (window.ChatPeek) this.peek = new ChatPeek(this);   // Lần 309: giữ lâu → xem nhanh + ghim (điện thoại)
     this.$('chatSearch').addEventListener('input', () => this.renderList());
     this.$('chatRail').addEventListener('click', ev => { const b = ev.target.closest('[data-filter]'); if (b) { this.filter = b.dataset.filter; this.renderList(); } });
     this.$('chatList').addEventListener('click', ev => { const b = ev.target.closest('.chat-item'); if (b) this.open(+b.dataset.id); });
