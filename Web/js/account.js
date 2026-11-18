@@ -361,7 +361,39 @@ const Inbox = {
       if (menu.hidden) this.openMenu(); else menu.hidden = true;
     });
     document.addEventListener('click', ev => { if (!menu.contains(ev.target)) menu.hidden = true; });
-    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') menu.hidden = true; });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !menu.hidden) { menu.hidden = true; btn.focus(); } });
+    // Lần 310 (mẫu Lucian #074): mở bảng không tự đánh dấu đã đọc — chấm nhấn còn đó cho tới khi bấm "Đánh dấu đã đọc", hoặc khi đóng bảng / bấm vào một thông báo
+    menu.addEventListener('click', ev => {
+      const t = ev.target.closest('[data-nt]'); if (t) return this.tab(menu, t.dataset.nt);
+      if (ev.target.closest('.nm-all')) return this.markAll(menu);
+      if (ev.target.closest('.nm-item')) this.flush();
+    });
+    new MutationObserver(() => { if (menu.hidden) this.flush(); }).observe(menu, { attributes: true, attributeFilter: ['hidden'] });
+    btn.addEventListener('animationend', ev => { if (ev.animationName === 'mc-ring') btn.classList.remove('ring'); });
+  },
+  /** Báo server: mọi thông báo đã xem (keepalive: vẫn gửi được khi vừa bấm sang trang khác) */
+  flush() {
+    if (!this.pend) return; this.pend = false;
+    fetch(CONFIG.API_BASE + '/api/chat/notices/read', { method: 'POST', keepalive: true, cache: 'no-store', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/json' }, body: '{}' })
+      .then(() => this.check()).catch(() => { this.pend = true; });
+  },
+  /** Chuyển mục Tất cả / Chưa đọc */
+  tab(menu, k) {
+    menu.querySelectorAll('[data-nt]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.nt === k)));
+    let shown = 0;
+    menu.querySelectorAll('.nm-item').forEach(x => { const hide = k === 'unread' && !x.classList.contains('unread'); x.classList.toggle('hide', hide); if (!hide) shown++; });
+    const none = menu.querySelector('.nm-none'); if (none) none.hidden = shown > 0;
+    menu.dataset.tab = k;
+  },
+  /** Đánh dấu đã đọc: chấm tắt lần lượt từng dòng rồi báo server */
+  markAll(menu) {
+    const rows = [...menu.querySelectorAll('.nm-item.unread')], cnt = menu.querySelector('.nm-tabs i'), btn = menu.querySelector('.nm-all'), rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    btn.disabled = true; this.flush();
+    rows.forEach((x, i) => setTimeout(() => {
+      if (!menu.isConnected) return; x.classList.remove('unread');
+      const left = menu.querySelectorAll('.nm-item.unread').length; if (cnt) { cnt.textContent = left; cnt.hidden = !left; }
+      if (!left && menu.dataset.tab === 'unread') this.tab(menu, 'unread');
+    }, rm ? 0 : i * Math.min(110, 700 / rows.length)));
   },
   async get(method, url) {
     const r = await fetch(CONFIG.API_BASE + url, { method, cache: 'no-store', headers: { 'X-Requested-With': 'qlcv', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
@@ -371,9 +403,14 @@ const Inbox = {
   async check() { if (Role.isProv(window.__user)) return; try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
   show(d) {
     if (this.last && d.notice > this.last.notice) Account.refresh();
+    const more = this.last && d.notice + d.approval > this.last.notice + this.last.approval;
     this.last = d;
-    const set = (id, n) => { const b = document.querySelector(`#${id} .hdr-badge`); if (b) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } };
-    set('btnChat', d.total - d.notice - d.approval); set('btnNotice', d.notice + d.approval);
+    const set = (id, n, up) => {
+      const b = document.querySelector(`#${id} .hdr-badge`); if (!b) return; b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
+      if (up && n) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }   // số đỏ nảy lên khi có tin mới
+    };
+    set('btnChat', d.total - d.notice - d.approval); set('btnNotice', d.notice + d.approval, more);
+    const bell = document.getElementById('btnNotice'); if (more && bell) { bell.classList.remove('ring'); void bell.offsetWidth; bell.classList.add('ring'); }   // chuông lắc
     window.dispatchEvent(new CustomEvent('inbox', { detail: d }));
   },
   /** Danh sách thông báo gần nhất; mở ra là coi như đã đọc */
@@ -384,12 +421,16 @@ const Inbox = {
       const r = await this.get('GET', '/api/chat/notices'), all = r.chats.notice;
       const when = t => { const d = new Date(t), same = d.toDateString() === new Date().toDateString();
         return same ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : Fmt.time(t); };
-      menu.innerHTML = `<div class="nm-head"><b>Thông báo</b>${r.chats.approval ? `<a href="messages.html#c=${r.chats.approval}">Yêu cầu cần duyệt</a>` : ''}<a href="messages.html${all ? '#c=' + all : ''}">Xem tất cả</a></div>
+      const n = r.items.filter(x => x.unread).length; this.pend = n > 0; menu.dataset.tab = 'all';
+      menu.innerHTML = `<div class="nm-head"><div class="nm-tabs" role="tablist" aria-label="Loại thông báo">
+          <button type="button" role="tab" data-nt="all" aria-selected="true">Tất cả</button><button type="button" role="tab" data-nt="unread" aria-selected="false">Chưa đọc<i${n ? '' : ' hidden'}>${n}</i></button></div>
+          <button type="button" class="nm-all"${n ? '' : ' disabled'}>Đánh dấu đã đọc</button></div>
         <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="${x.link || 'messages.html#c=' + x.chatId}">
           <span class="avatar chat-ic ${x.kind}">${x.kind === 'approval' ? '<i class="fa-solid fa-clipboard-check"></i>' : '<img src="asset/logo-bit.svg" alt="BIT" width="100%" height="100%">'}</span>
-          <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span></a>`).join('')
-          || `<div class="nm-empty">${Utils.empty({ icon: 'bell', title: 'Chưa có thông báo nào', text: 'Thông báo mới sẽ hiện ở đây.', compact: true })}</div>`}</div>`;
-      if (r.items.some(x => x.unread)) { await this.get('POST', '/api/chat/notices/read'); this.check(); }
+          <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span><span class="nm-dot" aria-hidden="true"></span></a>`).join('')
+          || `<div class="nm-empty">${Utils.empty({ icon: 'bell', title: 'Chưa có thông báo nào', text: 'Thông báo mới sẽ hiện ở đây.', compact: true })}</div>`}
+          ${r.items.length ? `<div class="nm-empty nm-none" hidden>${Utils.empty({ icon: 'bell', title: 'Không có thông báo chưa đọc', compact: true })}</div>` : ''}</div>
+        <div class="nm-foot">${r.chats.approval ? `<a href="messages.html#c=${r.chats.approval}">Yêu cầu cần duyệt</a>` : '<span></span>'}<a href="messages.html${all ? '#c=' + all : ''}">Xem tất cả</a></div>`;
     } catch (err) { menu.innerHTML = `<div class="nm-empty">${e(err.message)}</div>`; }
   }
 };

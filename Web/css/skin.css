@@ -140,12 +140,22 @@ body:has(.m-fab-wrap.d-fab) .chat-dock{right:110px}   /* chừa chỗ cho nút c
    Thanh bên + thanh trên đứng yên, vạch "đang chọn" trượt từ mục cũ sang mục mới, tiêu đề thanh trên mờ chuyển, vùng nội dung mờ ra + trượt nhẹ lên. */
 @view-transition { navigation: auto; }
 .app-sidebar { view-transition-name: app-sidebar; }
-.topbar { view-transition-name: app-topbar; }
+.topbar { view-transition-name: app-topbar; } .app-footer { view-transition-name: app-footer; }
 .app-main-wrap > main { view-transition-name: app-main; }
-.app-sidebar nav a.active { view-transition-name: nav-active; }
+/* Lần 315: vạch "đang chọn" là phần tử riêng .nav-ind (js/spa.js moveNavInd) — chỉ vạch trượt, chữ của mục đứng yên; tiêu đề thanh trên đổi riêng (không chồng 2 chữ) */
+.app-sidebar nav { position: relative; }
+.app-sidebar nav a { position: relative; z-index: 1; }
+.nav-ind { position: absolute; z-index: 2; pointer-events: none; opacity: 0; width: 3px !important; background: var(--sk-acc); view-transition-name: nav-active; }   /* chỉ vạch 3 px trượt; nền nhạt của mục vẫn nằm ở a.active */
+.app-sidebar nav.has-ind > .nav-ind { opacity: 1; }
+.app-sidebar nav.has-ind a.active { border-left-color: transparent; }
+.app-header .title { view-transition-name: app-title; }
+::view-transition-old(app-topbar), ::view-transition-old(app-footer) { animation: none; opacity: 0; } ::view-transition-new(app-topbar), ::view-transition-new(app-footer) { animation: none; }   /* thanh trên / chân trang đổi tức thì (chữ dịch chỗ không bị nhòe đôi) */
+::view-transition-old(app-title) { animation: vt-fade-out .1s ease-in both; }
+::view-transition-new(app-title) { animation: vt-fade-in .2s ease-out .08s both; }
+@keyframes vt-fade-out { to { opacity: 0; } } @keyframes vt-fade-in { from { opacity: 0; } }
 ::view-transition-group(root) { animation-duration: .01s; }
-::view-transition-old(app-main) { animation: vt-out .16s ease-in both; }
-::view-transition-new(app-main) { animation: vt-in .3s cubic-bezier(.2, .8, .3, 1) .05s both; }
+::view-transition-old(app-main) { animation: none; opacity: 0; }   /* Lần 315: như QLTS / QLHTTT / QLCT — nội dung cũ đi ngay, trang mới mờ vào + trồi nhẹ (không chồng 2 trang, không nhạt cả vùng) */
+::view-transition-new(app-main) { animation: vt-in .28s cubic-bezier(.2, .8, .3, 1) both; }
 ::view-transition-group(nav-active) { animation-duration: .38s; animation-timing-function: cubic-bezier(.3, 1.25, .5, 1); }
 ::view-transition-group(app-topbar), ::view-transition-group(app-sidebar) { animation-duration: .25s; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(6px); } }

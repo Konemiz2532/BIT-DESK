@@ -11,6 +11,31 @@
   const fileOf = u => (u.pathname.split('/').pop() || 'index.html').toLowerCase();
   const hard = url => { location.href = url; };       // đường lui: tải trang đầy đủ (máy chủ quyết định mọi thứ)
   let seq = 0, busy = false;
+  const REDUCE = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Lần 314 — chuyển trang MƯỢT bằng View Transitions cùng trang (thay "bóng" của Lần 313): trình duyệt chụp trang cũ, GIỮ NGUYÊN hình đó trong lúc ta đổi nội dung + chờ dữ liệu lần đầu về
+  // (tối đa 0,9 giây), rồi chụp trang mới và chuyển mờ. Thanh bên / thanh trên / chân trang có view-transition-name riêng (skin.css) nên đứng yên, vạch "đang chọn" trượt sang mục mới.
+  // CHÚ Ý: trong lúc View Transition đổi nội dung, trình duyệt NGỪNG VẼ nên requestAnimationFrame không chạy — chỉ được chờ bằng setTimeout (Lần 315: lỗi treo 4 giây ở Lần 314)
+  async function settled() {
+    const t0 = performance.now(); while (performance.now() - t0 < 450 && document.body.classList.contains('sk-loading')) await new Promise(r => setTimeout(r, 25));
+  }
+
+
+  // Lần 315: vạch "đang chọn" ở thanh bên là MỘT phần tử riêng (.nav-ind, view-transition-name: nav-active — skin.css). Trước đây tên đó gắn vào chính liên kết
+  // đang chọn nên khi chuyển trang cả CHỮ của mục bị kéo trượt theo (thấy 2 chữ chồng nhau). Giờ chữ đứng yên, chỉ vạch trượt — giống QLTS / QLCT (moveInd).
+  function moveNavInd() {
+    const nav = document.querySelector('.app-sidebar nav'); if (!nav) return;
+    let ind = nav.querySelector(':scope > .nav-ind'); if (!ind) { ind = document.createElement('span'); ind.className = 'nav-ind'; ind.setAttribute('aria-hidden', 'true'); nav.prepend(ind); }
+    const a = nav.querySelector('a.sidebar-link.active');
+    if (!a || !a.offsetHeight || matchMedia('(max-width: 860px)').matches) { nav.classList.remove('has-ind'); return; }
+    const nr = nav.getBoundingClientRect(), r = a.getBoundingClientRect();
+    ind.style.cssText = `top:${r.top - nr.top + nav.scrollTop}px;left:${r.left - nr.left}px;width:${r.width}px;height:${r.height}px`; nav.classList.add('has-ind');
+  }
+  window.NavInd = moveNavInd;
+  const indLater = () => setTimeout(moveNavInd, 0);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', indLater); else indLater();
+  window.addEventListener('account-ready', indLater); window.addEventListener('load', indLater); window.addEventListener('resize', moveNavInd);
+  document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('.nav-group-btn')) indLater(); });   // mở / thu nhóm menu: vị trí mục đổi
 
   // Script nạp muộn đăng ký DOMContentLoaded sau khi sự kiện đã qua → chạy ngay (như lúc mở trang thường), để các tệp trang cũ không phải sửa
   const addEL = document.addEventListener;
@@ -42,26 +67,35 @@
       if (!main || !page || !(doc.body.hasAttribute('data-qlcv-view') || doc.querySelector('.app-sidebar'))) return hard(u.href);   // không đúng dạng trang QLCV → để trình duyệt tải thường
       const scripts = [...doc.querySelectorAll('script[src]')].map(s => s.getAttribute('src')).filter(src => !SKIP_SCRIPTS.includes(bare(src).split('/').pop()));
       if (scripts.some(src => !scriptOk(src))) return hard(u.href);   // script lạ: không tự nạp
-      // --- bắt đầu đổi: dọn trang cũ rồi thay nội dung ---
-      window.PageMount.dispose();
-      const cur = document.querySelector('main');
-      cur.className = main.className; cur.innerHTML = main.innerHTML;
-      document.body.dataset.page = page; document.body.dataset.title = doc.body.dataset.title || '';
-      document.title = doc.title;
-      const t = document.querySelector('.app-header .title'); if (t) t.textContent = doc.body.dataset.title || '';
-      document.querySelectorAll('.app-sidebar nav a.sidebar-link').forEach(a => a.classList.toggle('active', (a.getAttribute('href') || '').toLowerCase() === file));
-      if (push) history.pushState({ spa: 1 }, '', u.pathname + u.search + u.hash);
-      window.PageInit = undefined;   // script trang riêng nạp lần đầu sẽ đặt lại; vào lại thì app.js dùng hàm đã nhớ
-      for (const src of scripts) if (!loaded(src)) await loadScript(src);
-      if (my !== seq) return;
-      if (typeof Mobile !== 'undefined') { Mobile.page = file; const mt = document.querySelector('.m-title'); if (mt) mt.textContent = document.title; Mobile.tabbar(); }
-      ['accountMenu', 'noticeMenu', 'chatMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });
-      const fab = document.querySelector('.m-fab-wrap'); if (fab) fab.hidden = file === 'messages.html';   // trang Tin nhắn không có nút cộng nổi
-      const bc = document.getElementById('btnChat'); if (bc) bc.classList.toggle('active', file === 'messages.html');
-      if (window.Utils && Utils.showError) Utils.showError('');
-      window.PageMount.mount();
-      window.dispatchEvent(new Event('spa:page'));
-      cur.scrollTop = 0; window.scrollTo(0, 0); cur.focus({ preventScroll: true });
+      // --- bắt đầu đổi: dọn trang cũ rồi thay nội dung (trong View Transition: màn hình giữ hình trang cũ tới khi xong) ---
+      const apply = async () => {
+        const cur = document.querySelector('main');
+        window.PageMount.dispose();
+        cur.className = main.className; cur.innerHTML = main.innerHTML;
+        document.body.dataset.page = page; document.body.dataset.title = doc.body.dataset.title || '';
+        document.title = doc.title;
+        const t = document.querySelector('.app-header .title'); if (t) t.textContent = doc.body.dataset.title || '';
+        document.querySelectorAll('.app-sidebar nav a.sidebar-link').forEach(a => a.classList.toggle('active', (a.getAttribute('href') || '').toLowerCase() === file)); moveNavInd();
+        if (push) history.pushState({ spa: 1 }, '', u.pathname + u.search + u.hash);
+        window.PageInit = undefined;   // script trang riêng nạp lần đầu sẽ đặt lại; vào lại thì app.js dùng hàm đã nhớ
+        for (const src of scripts) if (!loaded(src)) await loadScript(src);
+        if (my !== seq) return;
+        if (typeof Mobile !== 'undefined') { Mobile.page = file; const mt = document.querySelector('.m-title'); if (mt) mt.textContent = document.title; Mobile.tabbar(); }
+        ['accountMenu', 'noticeMenu', 'chatMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; });
+        const fab = document.querySelector('.m-fab-wrap'); if (fab) fab.hidden = file === 'messages.html';   // trang Tin nhắn không có nút cộng nổi
+        const bc = document.getElementById('btnChat'); if (bc) bc.classList.toggle('active', file === 'messages.html');
+        if (window.Utils && Utils.showError) Utils.showError('');
+        window.__spaNav = true; window.PageMount.mount();
+        window.dispatchEvent(new Event('spa:page'));
+        cur.scrollTop = 0; window.scrollTo(0, 0); cur.focus({ preventScroll: true });
+        if (document.startViewTransition && !REDUCE.matches) await settled();
+      };
+      if (document.startViewTransition && !REDUCE.matches) {
+        // tải trước (vào bộ nhớ đệm) các script lần đầu dùng: bước đổi nội dung trong View Transition chỉ có 4 giây, không được chờ mạng
+        await Promise.all(scripts.filter(src => !loaded(src)).map(src => fetch(src, { mode: new URL(src, location.href).origin === location.origin ? 'same-origin' : 'no-cors' }).catch(() => {})));
+        if (my !== seq) return;
+        const vt = document.startViewTransition(apply); vt.ready.catch(() => {}); vt.finished.catch(() => {}); await vt.updateCallbackDone.catch(() => {});
+      } else await apply();
     } catch (e) { console.error('SPA:', e); hard(u.href); }
     finally { if (my === seq) { busy = false; document.body.classList.remove('spa-busy'); } }
   }

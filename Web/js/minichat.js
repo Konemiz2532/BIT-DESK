@@ -142,7 +142,11 @@ const MiniChat = {
       this.toggleMin(b);
     });
     const form = b.el.querySelector('form'), ta = form.querySelector('textarea'), rbar = b.el.querySelector('.reply-bar');
-    const setReply = m => { b.reply = m; rbar.innerHTML = ChatMsg.replyBar(m, b.view); rbar.hidden = !m; if (m) ta.focus(); };
+    const setReply = m => {   // thanh "Đang trả lời" trượt mở / thu (css/mc-ux.css)
+      b.reply = m;
+      if (m) { rbar.innerHTML = ChatMsg.replyBar(m, b.view); rbar.classList.remove('out'); rbar.hidden = false; ta.focus(); }
+      else if (!rbar.hidden) { rbar.classList.add('out'); setTimeout(() => { if (rbar.classList.contains('out')) { rbar.hidden = true; rbar.classList.remove('out'); rbar.innerHTML = ''; } }, 250); }
+    };
     // cho ChatMsg (thao tác trên từng tin)
     b.view = { chatId: b.id, me: this.me, get people() { return MiniChat.people; }, get msgs() { return b.msgs; },
       redraw: () => this.renderMsgs(b), refresh: () => this.poll(b), setReply };
@@ -171,6 +175,7 @@ const MiniChat = {
     const e = Utils.esc, group = b.chat.kind === 'group';
     const pin = b.el.querySelector('.cbox-pin'); if (pin) pin.innerHTML = ChatMsg.pinBar(b.pins, b.view);
     let html = '', prev = null;
+    const calm = !b.seen; if (calm) b.seen = new Set();   // lần vẽ đầu: không hoạt ảnh; tin đến sau thì bật lên theo lò xo
     b.msgs.forEach((m, i) => {
       const next = b.msgs[i + 1], time = new Date(m.at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
       if (!prev || m.at - prev.at > 60 * 60e3 || new Date(m.at).toDateString() !== new Date(prev.at).toDateString()) // cách nhau lâu: hiện mốc thời gian
@@ -178,7 +183,8 @@ const MiniChat = {
       if (m.kind === 'event') { html += `<div class="cbox-event">${e(m.body)}</div>`; prev = null; return; }
       const mine = m.userId === this.me.id, who = (this.people && this.people.get(m.userId)) || { fullName: 'Người dùng', username: '' };
       const first = !prev || prev.userId !== m.userId || prev.kind === 'event', last = !next || next.userId !== m.userId || next.kind === 'event';
-      html += `<div class="cbox-row${mine ? ' mine' : ''}" data-mid="${m.id}">${mine ? '' : `<span class="cbox-av">${last ? Account.avatar(who, 26).outerHTML : ''}</span>`}
+      const isNew = !calm && !b.seen.has(m.id); b.seen.add(m.id);
+      html += `<div class="cbox-row${mine ? ' mine' : ''}${isNew ? ' in' : ''}" data-mid="${m.id}">${mine ? '' : `<span class="cbox-av">${last ? Account.avatar(who, 26).outerHTML : ''}</span>`}
         <div class="msg-wrap">${group && !mine && first ? `<b class="cbox-who">${e(who.fullName)}</b>` : ''}<div class="cbox-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}" title="${time}">${ChatMsg.inner(m, b.view)}</div>${ChatMsg.reacts(m, b.view)}</div>
         ${ChatMsg.tools(m)}</div>`;
       prev = m;
@@ -269,7 +275,45 @@ const ChatMsg = {
     row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1600);
   },
   /** Gắn sự kiện một lần cho vùng tin nhắn (root) */
+  /** Vuốt để trả lời (mẫu Lucian #078), cảm ứng / bút: kéo tin của người khác sang phải (tin của mình: sang trái); qua ngưỡng thì thả tay là trả lời.
+   *  Chuột không dùng (kéo chuột là bôi chọn chữ) — đã có nút trả lời khi rê chuột. */
+  swipe(root, getView) {
+    const R = 60, ARROW = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5.5 3.5L2 7l3.5 3.5M2 7h6.5a3.5 3.5 0 0 1 3.5 3.5"/></svg>';
+    let st = null, quiet = 0;
+    root.addEventListener('pointerdown', ev => {
+      if (ev.pointerType === 'mouse' || ev.button > 0) return;
+      const bub = ev.target.closest('.chat-bub, .cbox-bub'), row = bub && bub.closest('[data-mid]');
+      if (!row || ev.target.closest('a, button, input, textarea') || !row.querySelector('[data-mact="reply"]')) return;
+      const wrap = row.querySelector('.msg-wrap'); if (!wrap) return;
+      st = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, row, wrap, dir: row.classList.contains('mine') ? -1 : 1, on: false, dx: 0, hit: false, arrow: null };
+    });
+    root.addEventListener('pointermove', ev => {
+      if (!st || ev.pointerId !== st.id) return;
+      const dx = (ev.clientX - st.x) * st.dir, dy = ev.clientY - st.y;
+      if (!st.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st = null; return; }   // cuộn dọc: bỏ
+        if (dx < 8) return;
+        st.on = true; st.wrap.classList.add('drag');
+        const a = st.arrow = document.createElement('span'); a.className = 'msg-rep' + (st.dir < 0 ? ' rtl' : ''); a.innerHTML = ARROW; a.setAttribute('aria-hidden', 'true');
+        a.style.left = (st.dir < 0 ? st.wrap.offsetLeft + st.wrap.offsetWidth - 30 : st.wrap.offsetLeft + 4) + 'px'; st.row.append(a);
+      }
+      const c = Math.max(0, dx), d = c > R ? R + (c - R) * .3 : c; st.dx = c;
+      st.wrap.style.setProperty('--dx', d * st.dir + 'px'); st.row.style.setProperty('--ro', Math.min(1, c / R).toFixed(2));
+      st.arrow.classList.toggle('full', c >= R);
+      if (c >= R && !st.hit) { st.hit = true; if (navigator.vibrate) navigator.vibrate(8); } else if (c < R) st.hit = false;
+    });
+    const end = ev => {
+      if (!st || (ev && ev.pointerId !== st.id)) return;
+      const s = st; st = null; if (!s.on) return;
+      s.wrap.classList.remove('drag'); s.wrap.style.setProperty('--dx', '0px'); s.row.style.setProperty('--ro', 0); s.arrow.classList.remove('full'); quiet = Date.now() + 350;
+      setTimeout(() => s.arrow.remove(), 450);
+      if (s.dx >= R && ev && ev.type === 'pointerup') { const v = getView(), m = v.msgs.find(x => x.id === +s.row.dataset.mid); if (m) v.setReply(m); }
+    };
+    root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end);
+    root.addEventListener('click', ev => { if (Date.now() < quiet) { ev.stopPropagation(); ev.preventDefault(); } }, true);   // thả tay sau khi vuốt: không tính là chạm
+  },
   bind(root, getView) {
+    this.swipe(root, getView);
     root.addEventListener('click', ev => {
       const g = ev.target.closest('[data-goto]'); if (g) return this.goto(root, +g.dataset.goto);
       const im = ev.target.closest('[data-img]'); if (im) { ev.preventDefault(); return this.viewImage(+im.dataset.img, im.dataset.name || ''); }

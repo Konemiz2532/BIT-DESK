@@ -91,15 +91,6 @@ div.hts-stat { cursor: default; } div.hts-stat:hover { transform: none; }
 .hts-lv .hts-sic { flex: none; margin: 0; width: 36px; height: 36px; } .hts-lv.ok .hts-sic { background: var(--as-okt); color: var(--as-ok); } .hts-lv.info .hts-sic { background: var(--as-infot); color: var(--as-info); }
 .hts-lv b { display: block; } .hts-lv .hts-who-l { display: block; color: var(--sk-mut); font-size: 12px; margin: 1px 0 4px; } .hts-lv p { margin: 0; font-size: 13.5px; line-height: 1.5; }
 .hts-chp { padding: 4px 12px 4px 4px; cursor: default; } .hts-chp .hts-av { width: 28px; height: 28px; font-size: 11px; background: var(--sk-solid); }
-.hts-fab { position: fixed; right: 28px; bottom: 52px; z-index: 70; }
-.hts-fab-btn { position: relative; z-index: 2; display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--pri); color: var(--t-ffffff); font-size: 22px; cursor: pointer; box-shadow: 0 6px 16px rgba(15, 23, 42, .35), 0 2px 4px rgba(15, 23, 42, .18); transition: transform .14s, background .2s; -webkit-tap-highlight-color: transparent; }
-.hts-fab-btn i { transition: transform .22s ease; } .hts-fab-btn:active { transform: scale(.94); } .hts-fab-btn:focus-visible, .hts-fab-act:focus-visible { outline: 3px solid var(--pri-l); outline-offset: 2px; }
-.hts-fab.open .hts-fab-btn { background: var(--sk-solid); color: var(--sk-ink); } .hts-fab.open .hts-fab-btn i { transform: rotate(45deg); }
-.hts-fab-scrim { position: fixed; inset: 0; z-index: 0; display: none; background: rgba(15, 23, 42, .32); } .hts-fab.open .hts-fab-scrim { display: block; }
-.hts-fab-menu { position: absolute; right: 0; bottom: 70px; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; }
-.hts-fab-act { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px 0 14px; border: 1px solid var(--sk-line); border-radius: 999px; background: var(--sk-solid); color: var(--sk-ink); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 6px 16px rgba(15, 23, 42, .28); opacity: 0; transform: translateY(14px) scale(.92); transition: opacity .18s, transform .22s cubic-bezier(.2, .9, .3, 1.2); }
-.hts-fab-act i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--sk-acct); color: var(--sk-accd); font-size: 14px; } .hts-fab-act.inc i { background: var(--as-warnt); color: var(--as-warn); }
-.hts-fab.open .hts-fab-menu { pointer-events: auto; } .hts-fab.open .hts-fab-act { opacity: 1; transform: none; } .hts-fab.open .hts-fab-act:first-child { transition-delay: .04s; }
 @media (max-width: 1060px) { .hts-cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) {
   .hts-stats3 { grid-template-columns: minmax(0, 1fr); } .hts-stat { min-height: 0; }
@@ -107,12 +98,10 @@ div.hts-stat { cursor: default; } div.hts-stat:hover { transform: none; }
   .hts-bar .fx-dd.full { flex: 1 1 0; min-width: 0; } .hts-bar .fx-dd.full .fx-dd-btn { height: 44px; padding: 0 10px; font-size: 13.5px; } .hts-bar .fx-dd.full .fx-dd-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hts-bar > .fx-btn { flex: 0 0 auto; width: auto; min-height: 44px; padding: 0 14px; }
   .hts-grant { flex-wrap: wrap; } .hts-grant .fx-btn { flex: 1 1 100%; }
-  .hts-fab { right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); }
   .hts-wl .hts-who { flex-wrap: wrap; } .hts-wl .hts-who .fx-btn { margin-left: 50px; }
   .as-imps { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) { .hts-bar > .fx-btn span.t, .hts-bar > .fx-btn { font-size: 13.5px; } }
-@media (prefers-reduced-motion: reduce) { .hts-fab-act, .hts-fab-btn, .hts-fab-btn i { transition: none; } }
 /* ô tìm trong thanh lọc: khung do .fx-search vẽ, ô gõ bên trong không có khung thứ hai */
 .hts-q .fx-in, .hts-bar .fx-search .fx-in { border: 0; background: none; box-shadow: none; height: 100%; padding: 0; min-height: 0; }
 .hts-q .fx-in:focus { box-shadow: none; }
@@ -144,3 +133,5 @@ div.hts-stat { cursor: default; } div.hts-stat:hover { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .hts-more-list, .hts-more-scrim { transition: none; } }
 @media (max-width: 860px) { body:has(.hts-more.open) .hts-fab { opacity: 0; pointer-events: none; transition: opacity .15s; } }
+
+/* Lần 311: hộp chat nhỏ chừa chỗ cho nút cộng nổi (thêm nhanh) của QLHTTT */

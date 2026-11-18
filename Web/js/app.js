@@ -30,7 +30,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Chuyển động (Lần 112): lúc mới mở trang bật body.mo-boot ~2,6 giây (CSS cho thẻ / bảng trồi lên lần lượt) và số liệu KPI chạy từ 0 lên;
     // sau đó gỡ ra để lần tự làm mới dữ liệu về sau không nhấp nháy. Máy đặt "giảm chuyển động" thì bỏ qua hết
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // Lần 315: CHỈ khi mở trang lần đầu (tải đầy đủ). Chuyển tab bằng SPA thì không chạy lại (trước đây mỗi lần đổi tab thẻ lại trồi lên lần lượt 2,6 giây + số đếm lại từ 0
+    // → cảm giác nháy / chậm); chuyển tab đã có View Transition của spa.js mờ chuyển cả vùng nội dung một lượt như QLTS / QLHTTT / QLCT.
+    const spaNav = window.__spaNav; window.__spaNav = false;
+    if (!spaNav && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.body.classList.add('mo-boot');
       const countUp = el => { // giữ đúng kiểu hiển thị gốc (có / không dấu chấm nghìn)
         if (el.dataset.cu || el.children.length) return;

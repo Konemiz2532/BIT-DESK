@@ -34,6 +34,20 @@
     $('asSimpki').hidden = !A.groups.cks;
   }
   const initials = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase().slice(0, 2) || '?';
+  // ============ Nút cộng nổi góc dưới bên phải (tròn, như QLCV / QLHTTT): Thêm chứng thư · thiết bị · tài sản khác ============
+  function buildFab() {
+    if ($('htsFab')) return;
+    const it = [A.groups.cks && ['cks', 'fa-certificate', 'Thêm chứng thư số'], A.groups.device && ['device', 'fa-laptop', 'Thêm thiết bị'], A.groups.other && ['other', 'fa-chair', 'Thêm tài sản khác']].filter(Boolean);
+    if (!it.length) return;
+    const w = document.createElement('div'); w.id = 'htsFab'; w.className = 'hts-fab';
+    w.innerHTML = '<div class="hts-fab-scrim"></div><div class="hts-fab-menu" role="menu">' + it.map(([k, i, t]) => `<button type="button" class="hts-fab-act" data-fab="${k}" role="menuitem"><i class="fa-solid ${i}"></i><span>${t}</span></button>`).join('')
+      + '</div><button type="button" class="hts-fab-btn" aria-label="Thêm nhanh" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-plus"></i></button>';
+    document.body.append(w);
+    const set = on => { w.classList.toggle('open', on); w.querySelector('.hts-fab-btn').setAttribute('aria-expanded', on); };
+    w.querySelector('.hts-fab-btn').onclick = () => set(!w.classList.contains('open')); w.querySelector('.hts-fab-scrim').onclick = () => set(false);
+    w.querySelectorAll('[data-fab]').forEach(b => { b.onclick = () => { set(false); if (b.dataset.fab === 'cks') ctsForm(); else assetForm(b.dataset.fab); }; });
+    addEventListener('hashchange', () => set(false)); document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && w.classList.contains('open')) set(false); });
+  }
   function header() {
     const n = ME.fullName || ME.username; $('fxAv').textContent = initials(n); if (window.Switcher) Switcher.mount('qlts', ME); $('fxName').textContent = n;
     $('fxSub').textContent = A.assetCode ? `Mã tài sản: ${A.assetCode}` : ''; $('fxDate').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -42,6 +56,7 @@
     tb.innerHTML = '<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span><span class="bit-ic" aria-hidden="true">' + (typeof Bit !== 'undefined' ? Bit.statusIcon() : '') + '</span>';
     const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
     tb.onclick = () => Theme.set(Theme.isDark() ? 'light' : 'dark', tb); window.addEventListener('themechange', paint); paint(); $('asThemeHost').replaceWith(tb);
+    buildFab();
     Account.init(new Api());   // ảnh đại diện + menu tài khoản + Thông báo + Tin nhắn + phiên đăng nhập: đúng mã của QLCV
     $('fxFind').addEventListener('keydown', ev => {
       if (ev.key !== 'Enter') return; const q = ev.target.value.trim(), g = ['device', 'other', 'cks'].find(x => A.groups[x]);
@@ -390,17 +405,35 @@
     other: [['kind', 'Loại (Ghế, Bàn, Tủ…)', 'text'], ['price', 'Nguyên giá (đồng)', 'num'], ['in_use_from', 'Đưa vào sử dụng từ', 'date'], ['location', 'Vị trí / Phòng', 'text'],
       ['dep_years', 'Số năm khấu hao (để trống = không khấu hao)', 'num'], ['salvage', 'Giá trị thu hồi ước tính (đồng)', 'num']]
   };
-  const fieldHtml = (g, v) => FIELDS[g].map(([k, l, t]) => t === 'date' ? dateField(k, v[k], l) : t === 'textarea' ? `<label class="as-f wide"><span class="fx-lbl">${l}</span><textarea class="fx-in as-ta" name="${k}" rows="2">${esc(v[k] || '')}</textarea></label>`
-    : `<label class="as-f"><span class="fx-lbl">${l}</span><input class="fx-in" name="${k}" type="text"${t === 'num' ? ' inputmode="numeric"' : ''} value="${esc(v[k] ?? '')}" autocomplete="off"></label>`).join('');
+  /** Lần 311: hộp Thêm / Sửa / Chi tiết thiết bị theo mẫu thiết kế người dùng gửi (cùng kiểu hộp Chi tiết chứng thư số): các khối có tiêu đề, 2 cột, chân hộp 2 nút lớn */
+  const SECS = {
+    device: [['Thông tin chung', ['kind', 'brand', 'model', 'serial']], ['Mua sắm & bảo hành', ['bought', 'supplier', 'warranty_until']], ['Kỹ thuật', ['ip', 'mac', 'config']], ['Tài chính & khấu hao', ['price', 'in_use_from', 'dep_years', 'salvage'], 'fin']],
+    other: [['Thông tin chung', ['kind', 'location']], ['Tài chính & khấu hao', ['price', 'in_use_from', 'dep_years', 'salvage'], 'fin']]
+  };
+  const lab = l => l.replace(/ \(.*\)/, ''), hintOf = l => (/\((.*)\)/.exec(l) || [])[1] || '';
+  const PH = { kind: { device: 'Laptop, Máy in, Switch…', other: 'Ghế, Bàn, Tủ…' }, brand: 'Dell, HP…', config: 'CPU, RAM, ổ cứng…', ip: '192.168.0.1', mac: 'AA:BB:CC:DD:EE:FF', dep_years: 'Ví dụ: 5', location: 'Phòng, tầng…' };
+  const cdf = (label, v) => `<div class="as-cd-f"><span class="as-cd-l">${label}</span>${v ? `<span class="as-cd-v">${typeof v === 'object' ? v.html : esc(v)}</span>` : '<span class="as-cd-v empty">Chưa cập nhật</span>'}</div>`;
+  const cdsec = (title, body, cls = '') => `<section class="as-cd-s${cls}"><h2>${title}</h2><div class="as-cd-sg">${body}</div></section>`;
+  /** một ô nhập của khối (g = nhóm, k = tên trường) */
+  function sfField(g, k, v) {
+    const [, l, t] = FIELDS[g].find(x => x[0] === k), name = lab(l), ph = (PH[k] && (PH[k][g] || PH[k])) || '';
+    if (t === 'date') return dateField(k, v[k], name);
+    if (t === 'textarea') return `<label class="as-f wide"><span class="fx-lbl">${name}</span><textarea class="fx-in as-ta" name="${k}" rows="3" placeholder="${esc(ph)}">${esc(v[k] || '')}</textarea></label>`;
+    const money = k === 'price' || k === 'salvage';
+    return `<label class="as-f"><span class="fx-lbl">${name}</span>${money ? '<span class="as-sfx-w">' : ''}<input class="fx-in" name="${k}" type="text"${t === 'num' ? ' inputmode="numeric"' : ''} value="${esc(v[k] ?? '')}" placeholder="${money ? '0' : esc(ph)}" autocomplete="off">${money ? '<i class="as-sfx" aria-hidden="true">đ</i></span>' : ''}${k === 'dep_years' ? '<small class="as-hint">Để trống = không khấu hao</small>' : ''}</label>`;
+  }
   async function assetForm(g, cur) {   // cur = { asset, detail } khi sửa
-    const v = cur ? { ...cur.detail, name: cur.asset.name, note: cur.asset.note } : {};
+    const v = cur ? { ...cur.detail, name: cur.asset.name, note: cur.asset.note } : {}, lb = G[g].label.toLowerCase();
     let hp = ''; try { if (!cur) hp = await holderPick(g); } catch (e) { return toast(e.message, 'err'); }
-    const b = openDlg(cur ? `Sửa ${G[g].label.toLowerCase()}` : `Thêm ${G[g].label.toLowerCase()}`, `<form class="as-fg" novalidate>
-      <label class="as-f wide"><span class="fx-lbl">Tên *</span><input class="fx-in" name="name" type="text" value="${esc(v.name || '')}" required autocomplete="off"></label>
-      ${cur ? '' : `<label class="as-f"><span class="fx-lbl">Số lượng (1–500)</span><input class="fx-in" name="quantity" type="text" inputmode="numeric" value="1" autocomplete="off"></label>`}${fieldHtml(g, v)}${hp}
-      <label class="as-f wide"><span class="fx-lbl">Ghi chú</span><textarea class="fx-in as-ta" name="note" rows="2">${esc(v.note || '')}</textarea></label>
-      <p class="as-hint wide"><i class="fa-solid fa-hashtag"></i> ${cur ? `Mã tài sản <b class="as-code">${esc(cur.asset.code)}</b> gắn suốt vòng đời, không sửa được. Trạng thái và người giữ đổi bằng thao tác (cấp phát, thu hồi…).` : `Mã tự sinh dạng <b class="as-code">${esc(A.assetCode || 'mã-tổ chức')}-ngày tháng năm-số thứ tự</b>; nhập 20 cái thì tạo 20 dòng, mỗi dòng một mã. Chọn phòng / người giữ thì trạng thái là "${g === 'device' ? 'đã cấp phát' : 'đang sử dụng'}".`}</p>
-      <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
+    const nameF = `<label class="as-f wide"><span class="fx-lbl">Tên ${g === 'device' ? 'thiết bị' : 'tài sản'} <i class="as-req">*</i></span><input class="fx-in" name="name" type="text" value="${esc(v.name || '')}" required autocomplete="off"></label>`, qtyF = cur ? '' : `<label class="as-f"><span class="fx-lbl">Số lượng</span><input class="fx-in" name="quantity" type="text" inputmode="numeric" value="1" autocomplete="off"><small class="as-hint">Từ 1 đến 500 — mỗi cái một mã</small></label>`;
+    const secs = SECS[g].map(([title, keys], i) => cdsec(title, `<div class="as-sg2">${i === 0 ? nameF : ''}${keys.map(k => sfField(g, k, v)).join('')}${i === 0 ? qtyF : ''}</div>`)).join('');
+    const b = openDlg(cur ? `Sửa ${lb}` : `Thêm ${lb}`, `<form class="as-sf" novalidate>
+      ${secs}
+      ${cur ? '' : cdsec('Người giữ ban đầu', `<div class="as-sg2">${hp}</div>`)}
+      ${cdsec('Ghi chú', `<div class="as-sg2"><label class="as-f wide"><span class="fx-lbl">Ghi chú</span><textarea class="fx-in as-ta" name="note" rows="3" placeholder="Thông tin thêm…">${esc(v.note || '')}</textarea></label></div>`)}
+      <p class="as-hint"><i class="fa-solid fa-hashtag"></i> ${cur ? `Mã tài sản <b class="as-code">${esc(cur.asset.code)}</b> gắn suốt vòng đời, không sửa được. Trạng thái và người giữ đổi bằng thao tác (cấp phát, thu hồi…).` : `Mã tự sinh dạng <b class="as-code">${esc(A.assetCode || 'mã-tổ chức')}-ngày tháng năm-số thứ tự</b>. Chọn phòng / người giữ thì trạng thái là "${g === 'device' ? 'đã cấp phát' : 'đang sử dụng'}".`}</p>
+      <div class="as-cd-foot"><div class="as-cd-two"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">${cur ? 'Lưu thay đổi' : 'Thêm ' + lb}</button></div></div></form>`, { wide: true, cls: 'as-cd-dlg as-sf-dlg' });
+    dlg.querySelector('.fx-dlg-h h3').innerHTML = `<span class="as-cd-eb">${cur ? esc(cur.asset.code) : 'Tạo mới'}</span><span class="as-cd-t">${cur ? 'Sửa' : 'Thêm'} ${lb}</span>`;
     dateInit(b); b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); }); if (!cur) wireHolder(b, g);
     b.querySelector('form').onsubmit = async ev => {
       ev.preventDefault(); const f = ev.target, data = Object.fromEntries(new FormData(f)), go = f.querySelector('.pri');
@@ -418,16 +451,23 @@
   }
   async function assetDetail(g, id, tab = 'info') {
     let d; try { d = await req('GET', '/api/assets/' + id); } catch (e) { return toast(e.message, 'err'); }
-    const a = d.asset, det = d.detail || {}, e = esc, rows = [['Mã tài sản', a.code], ['Trạng thái', null], ['Đang giữ', a.holder || 'Kho'], ...FIELDS[g].map(([k, l, t]) => [l.replace(/ \(.*\)/, ''), t === 'date' ? vn(det[k]) : k === 'price' || k === 'salvage' ? money(det[k]) : k === 'dep_years' ? (det[k] ? det[k] + ' năm' : '') : det[k]]), ['Ghi chú', a.note]];
-    const info = `<dl class="as-dl">${rows.map(([k, v]) => k === 'Trạng thái' ? `<dt>${k}</dt><dd>${pill(a.status)}</dd>` : k === 'Mã tài sản' ? `<dt>${k}</dt><dd><span class="as-code">${e(v)}</span> <button type="button" class="as-ia" data-copy title="Chép mã" aria-label="Chép mã"><i class="fa-regular fa-copy"></i></button></dd>` : `<dt>${e(k)}</dt><dd>${v ? e(v) : '<span class="mut">—</span>'}</dd>`).join('')}</dl>`;
-    const dp = d.depr, deprHtml = dp ? (dp.ok ? `<h4 class="as-sh2">Khấu hao (đường thẳng, tính đến hôm nay)</h4><div class="as-depr"><div><small>Nguyên giá</small><b>${num(dp.price)}</b></div><div><small>Khấu hao / tháng</small><b>${num(dp.monthly)}</b></div><div><small>Đã khấu hao</small><b>${dp.months}/${dp.totalMonths} tháng</b></div><div><small>Hao mòn lũy kế</small><b>${num(dp.accumulated)}</b></div><div><small>Giá trị còn lại</small><b>${num(dp.remaining)}</b></div></div><div class="fx-bar"><i style="width:${dp.pct}%"></i></div>`
-      : `<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Chưa tính khấu hao: ${e(dp.reason)}. Bấm Sửa để bổ sung.</p>`) : '', sk = d.stock, stockBar = sk ? `<div class="as-skbar"><div><b><i class="fa-solid fa-clipboard-check"></i> Đang kiểm kê: ${e(sk.name)}</b><small>${sk.result ? 'Đã ghi: ' + RES[sk.result][0] : 'Chưa kiểm — chọn kết quả'}</small></div><div class="as-skbtns">${Object.entries(RES).map(([k, v]) => `<button type="button" class="fx-btn sm${sk.result === k ? ' pri' : ''}" data-sk="${k}"><i class="fa-solid ${v[2]}"></i> ${v[0]}</button>`).join('')}</div></div>` : '';
+    const a = d.asset, det = d.detail || {}, e = esc, lb = G[g].label.toLowerCase();
+    const fmt = (k, t) => t === 'date' ? vn(det[k]) : k === 'price' || k === 'salvage' ? money(det[k]) : k === 'dep_years' ? (det[k] ? det[k] + ' năm' : '') : det[k];
+    const dp = d.depr, sk = d.stock;
+    const deprHtml = !dp ? '' : dp.ok ? `<div class="as-depr"><div><small>Khấu hao / tháng</small><b>${num(dp.monthly)}</b></div><div><small>Đã khấu hao</small><b>${dp.months}/${dp.totalMonths} tháng</b></div><div><small>Hao mòn lũy kế</small><b>${num(dp.accumulated)}</b></div><div><small>Giá trị còn lại</small><b>${num(dp.remaining)}</b></div></div><div class="fx-bar"><i style="width:${dp.pct}%"></i></div>`
+      : `<div class="as-cd-note"><b aria-hidden="true">!</b><span>Chưa tính khấu hao: ${e(dp.reason)}. Bấm Sửa thông tin để bổ sung.</span></div>`;
+    const secs = SECS[g].map(([title, keys, kind]) => cdsec(title, (kind === 'fin' && dp && !dp.ok ? deprHtml : '') + keys.map(k => { const [, l, t] = FIELDS[g].find(x => x[0] === k); return cdf(lab(l), fmt(k, t)); }).join('') + (kind === 'fin' && dp && dp.ok ? deprHtml : ''))).join('')
+      + cdsec('Ghi chú', cdf('Nội dung ghi chú', a.note), ' full');
     const hist = `<div class="as-tl">${d.events.map(x => `<div><b>${e(x.kindLabel)}</b>${x.from_text || x.to_text ? `<br><small>${e(x.from_text || '')}${x.from_text && x.to_text ? ' → ' : ''}${e(x.to_text || '')}</small>` : ''}<br><small class="mut">${when(x.at)} · ${e(x.byName)}${x.note ? ' · ' + e(x.note) : ''}</small></div>`).join('') || '<p class="mut">Chưa có lịch sử.</p>'}</div>`;
-    const b = openDlg(a.name, `<div class="as-tabs sm"><button type="button" data-t="info" class="${tab === 'info' ? 'on' : ''}">Thông tin</button><button type="button" data-t="hist" class="${tab === 'hist' ? 'on' : ''}">Lịch sử (${d.events.length})</button></div>
-      ${stockBar}<div>${tab === 'info' ? info + deprHtml : hist}</div><div class="as-dacts"><button type="button" class="fx-btn" data-lab><i class="fa-solid fa-qrcode"></i> In nhãn</button>${d.actions.map(x => `<button type="button" class="fx-btn" data-ev="${x.kind}">${e(x.label)}</button>`).join('')}
-      ${a.status !== 'ĐÃ THANH LÝ' ? '<button type="button" class="fx-btn" data-edit><i class="fa-solid fa-pen"></i> Sửa</button>' : ''}<button type="button" class="fx-btn danger" data-del><i class="fa-solid fa-trash"></i> Xóa</button></div>`, { wide: true });
+    const stockBar = sk ? `<div class="as-skbar"><div><b><i class="fa-solid fa-clipboard-check"></i> Đang kiểm kê: ${e(sk.name)}</b><small>${sk.result ? 'Đã ghi: ' + RES[sk.result][0] : 'Chưa kiểm — chọn kết quả'}</small></div><div class="as-skbtns">${Object.entries(RES).map(([k, v]) => `<button type="button" class="fx-btn sm${sk.result === k ? ' pri' : ''}" data-sk="${k}"><i class="fa-solid ${v[2]}"></i> ${v[0]}</button>`).join('')}</div></div>` : '';
+    const b = openDlg(a.name, `<div class="as-cd-tabs" role="tablist"><button type="button" role="tab" data-t="info" aria-selected="${tab === 'info'}">Thông tin</button><button type="button" role="tab" data-t="hist" aria-selected="${tab === 'hist'}">Lịch sử (${d.events.length})</button></div>
+      ${stockBar}${tab === 'info' ? `<div class="as-cd-g">${secs}</div>` : hist}
+      <div class="as-cd-foot"><div class="as-cd-acts"><button type="button" class="fx-btn" data-lab><i class="fa-solid fa-qrcode"></i> In nhãn</button>${d.actions.map(x => `<button type="button" class="fx-btn" data-ev="${x.kind}">${e(x.label)}</button>`).join('')}</div>
+        <div class="as-cd-two"><button type="button" class="fx-btn big danger as-cd-del" data-del>Xóa</button>${a.status !== 'ĐÃ THANH LÝ' ? '<button type="button" class="fx-btn big pri" data-edit><i class="fa-solid fa-pen"></i> Sửa thông tin</button>' : '<button type="button" class="fx-btn big" data-close>Đóng</button>'}</div></div>`, { wide: true, cls: 'as-cd-dlg' });
+    dlg.querySelector('.fx-dlg-h h3').innerHTML = `<span class="as-cd-eb">Chi tiết ${e(lb)}</span><span class="as-cd-t">${e(a.name)}</span><span class="as-cd-chips">${pill(a.status)}<span class="as-chip">Đang giữ: ${e(a.holder || 'Kho')}</span><span class="as-chip as-code">${e(a.code)} <button type="button" class="as-ia" data-copy title="Chép mã" aria-label="Chép mã"><i class="fa-regular fa-copy"></i></button></span></span>`;
     b.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => assetDetail(g, id, x.dataset.t); });
-    const cp = b.querySelector('[data-copy]'); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(a.code).then(() => toast('Đã chép mã ' + a.code)); };
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    const cp = dlg.querySelector('[data-copy]'); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(a.code).then(() => toast('Đã chép mã ' + a.code)); };
     b.querySelector('[data-edit]')?.addEventListener('click', () => assetForm(g, d));
     b.querySelector('[data-lab]').onclick = () => labelDlg({ items: [{ code: a.code, name: a.name }], title: 'In nhãn: ' + a.code });
     b.querySelectorAll('[data-sk]').forEach(x => { x.onclick = async () => {
