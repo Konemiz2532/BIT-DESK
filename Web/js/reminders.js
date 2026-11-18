@@ -188,8 +188,7 @@ class ReminderPage {
     const mode0 = it ? (due == null ? 'none' : (slots.find(s => s[2] === due) || [])[0] || 'custom') : pd != null ? ((slots.find(s => s[2] === pd) || [])[0] || 'custom') : slots[0][0];   // việc mới: đã chọn sẵn giờ gợi ý đầu tiên
     const chip = (k, t, sub, ms) => `<button type="button" class="rm-chip" role="radio" data-slot="${k}"${ms ? ` data-ms="${ms}"` : ''} aria-checked="false">${e(t)}${sub ? ` <small>${sub}</small>` : ''}</button>`;
     d.className = 'task-form rm-form';
-    d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
-      <form novalidate><h3><i class="fa-regular fa-bell" aria-hidden="true"></i> ${it ? 'Sửa nhắc việc' : 'Thêm nhắc việc'}</h3>
+    d.innerHTML = `<form novalidate><div class="rm-head"><h3><i class="fa-regular fa-bell" aria-hidden="true"></i> ${it ? 'Sửa nhắc việc' : 'Thêm nhắc việc'}</h3><button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button></div>
         <div class="rm-fields">
           <div class="wide rm-titlebar">
             <label class="rm-tt"><span>Tiêu đề *</span><input name="title" maxlength="200" required value="${e(x.title || '')}" placeholder="VD: Nộp báo cáo tuần cho lãnh đạo" autocomplete="off"></label>

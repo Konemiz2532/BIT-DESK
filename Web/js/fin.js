@@ -1150,7 +1150,8 @@
     if (!ev.target.closest('[data-logout]')) return; ev.preventDefault();
     try { await req('POST', '/api/auth/logout', {}); } catch { } location.replace('login.html?out=1');
   });
-  (async () => { try { view.innerHTML = skel(location.hash.slice(1)); await meP; D = await sum(); await render(); } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; } })();
+  // Lần 286: từ Menu lớn → Tạo nhanh (chitieu.html?add=out | in) mở sẵn hộp thêm giao dịch
+  (async () => { try { view.innerHTML = skel(location.hash.slice(1)); await meP; D = await sum(); await render(); { const q = new URLSearchParams(location.search), k = q.get('add'); if (['out', 'in'].includes(k) && D.accounts.length) { try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* bỏ qua */ } txDialog(null, k, 0); } } } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; } })();
 })();
 
 /** Rà soát UI/UX (Lần 114): biểu tượng Font Awesome chỉ để trang trí → ẩn khỏi trình đọc màn hình (nút chỉ có biểu tượng đã có aria-label / title);

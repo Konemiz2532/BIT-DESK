@@ -45,6 +45,7 @@ class MeetingPage {
       this.fillRooms(); this.render(); this.bind(); Utils.showError('');
       const q = new URLSearchParams(location.search); // đến từ thông báo: calendar.html?id=12
       if (q.has('id') && !this.opened) { this.opened = true; this.openDetail(+q.get('id')); }
+      if (q.get('add') && !this.opened && this.meetOn) { this.opened = true; try { history.replaceState(null, '', location.pathname); } catch { /* bỏ qua */ } if (q.get('add') === 'meeting') this.openForm(null); else this.addReminder(); }   // Lần 286: Menu lớn → Tạo nhanh (calendar.html?add=meeting | todo)
     } catch (err) { console.error(err); Utils.showError('Lỗi tải lịch họp: ' + err.message); }
   }
   color(x) { const i = this.meta.rooms.findIndex(r => r.id === x.room_id); return x.location_kind === 'room' && i >= 0 ? MEET_COLORS[i % MEET_COLORS.length] : '#64748b'; }

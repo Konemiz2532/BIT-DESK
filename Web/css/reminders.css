@@ -146,3 +146,9 @@ html[data-theme="dark"] .set-time input { color-scheme: dark; } .set-time input:
 @media (max-width: 860px) {
   dialog.rm-form form > .form-actions:last-child, dialog.rm-form > .form-actions:last-child { padding-top: 12px; padding-bottom: calc(28px + env(safe-area-inset-bottom)) !important; }
 }
+
+/* tiêu đề + nút X của hộp thêm / sửa luôn ở trên cùng khi cuộn (Lần 284) */
+.rm-form .rm-head { position: sticky; top: -22px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -22px -22px 12px; padding: 16px 16px 10px 22px; background: var(--b-ffffff); border-bottom: 1px solid var(--l-eef1f6); }
+.rm-form .rm-head h3 { margin: 0; min-width: 0; }
+.rm-form .rm-head .dialog-x { position: static; flex: none; width: 40px; height: 40px; }
+@media (max-width: 860px) { .rm-form .rm-head { top: -16px; margin: -16px -16px 12px; padding: 12px 10px 8px 16px; } }

@@ -23,6 +23,7 @@ class ProposalPage {
       this.prepTabs(); this.fillFilters(); this.render(); this.bind(); Utils.showError('');
       const q = new URLSearchParams(location.search); // đến từ thông báo: proposals.html?id=12 → mở phiếu đó
       if (q.has('id') && !this.opened) { this.opened = true; this.openDetail(+q.get('id')); }
+      if (q.get('add') && !this.opened) { this.opened = true; try { history.replaceState(null, '', location.pathname); } catch { /* bỏ qua */ } this.openForm(); }   // Lần 286: Menu lớn → Tạo nhanh (proposals.html?add=1)
       if (q.has('meeting') && !this.opened) { // từ Lịch họp: "Đề nghị chuẩn bị họp" → form phiếu hội nghị đã gắn cuộc họp
         this.opened = true;
         try { this.openForm(await this.api.req('GET', `/api/meetings/${+q.get('meeting')}`)); } catch (err) { Dlg.alert(err.message); }
