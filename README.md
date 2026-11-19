@@ -1,6 +1,6 @@
 # Project-91 — BIT Desk
 
-**BIT Desk** (mã nội bộ **Project-91**) là một hệ sinh thái dùng chung một tài khoản và một tên miền, gồm bốn chức năng lớn (mỗi chức năng một giao diện riêng, cùng một phong cách, khác màu chủ đạo):
+**BIT Desk** là hệ sinh thái dùng chung một tài khoản và một tên miền, gồm bốn chức năng lớn (mỗi chức năng một giao diện riêng, cùng một phong cách, khác màu chủ đạo):
 
 - **QLCV — Quản lý công việc:** nhiệm vụ, chứng thư số, gói thầu, phiếu đề nghị, lịch công tác (gộp lịch họp), nhắc việc, tin nhắn. Dùng cho nhiều sở của tỉnh (cây tổ chức 4 cấp: UBND tỉnh → sở → phòng / đơn vị → phòng; dữ liệu cô lập theo sở, root xem toàn bộ).
 - **QLCT — Quản lý chi tiêu cá nhân:** chức năng ẩn, mỗi người chỉ xem dữ liệu của chính mình (kể cả root không xem được); xuất Excel lịch sử giao dịch.
