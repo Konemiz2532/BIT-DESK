@@ -1618,7 +1618,7 @@ dialog.ui-dlg.fin-warn { width: min(560px, 94vw); }
   .mo-boot :is(.kpi-grid, .pkg-kpis, .stat-grid, .chart-grid, .panel-grid) > :nth-child(5) { animation-delay: .24s; }
   .mo-boot :is(.kpi-grid, .pkg-kpis, .stat-grid, .chart-grid, .panel-grid) > :nth-child(n+6) { animation-delay: .3s; }
   .mo-boot .table-wrap { animation-delay: .1s; }
-  .mo-boot .table-wrap tbody tr { animation: mo-fade .4s ease-out backwards; }   /* dòng bảng chỉ mờ vào (không dịch chuyển: giữ cột dính / thẻ trên điện thoại) */
+  .mo-boot .table-wrap tbody tr:nth-child(-n+12) { animation: mo-fade .4s ease-out backwards; }   /* dòng bảng chỉ mờ vào (không dịch chuyển: giữ cột dính / thẻ trên điện thoại). Lần 316: chỉ 12 dòng đầu — trước đây MỌI dòng (Tổng quan: hàng trăm) cùng chạy hiệu ứng → mỗi khung hình tính lại CSS hàng trăm dòng, điện thoại giật ~70 ms/khung */
   .mo-boot .table-wrap tbody tr:nth-child(1) { animation-delay: .12s; } .mo-boot .table-wrap tbody tr:nth-child(2) { animation-delay: .16s; } .mo-boot .table-wrap tbody tr:nth-child(3) { animation-delay: .2s; }
   .mo-boot .table-wrap tbody tr:nth-child(4) { animation-delay: .24s; } .mo-boot .table-wrap tbody tr:nth-child(5) { animation-delay: .28s; } .mo-boot .table-wrap tbody tr:nth-child(n+6) { animation-delay: .32s; }
   .mo-boot .app-sidebar nav .sidebar-link { animation: mo-fade .4s ease-out backwards; }
@@ -1636,7 +1636,7 @@ dialog.ui-dlg.fin-warn { width: min(560px, 94vw); }
   tbody tr td { transition: background .15s; }
 
   /* Menu xổ, hộp thoại, thông báo, chấm đỏ */
-  .account-menu:not([hidden]), .notice-menu:not([hidden]) { transform-origin: top right; animation: mo-drop .16s ease-out; }
+  .account-menu:not([hidden]) { transform-origin: top right; animation: mo-drop .16s ease-out; }
   dialog[open] { animation: mo-pop .2s cubic-bezier(.2,.9,.3,1.1); }
   dialog[open]::backdrop { animation: mo-sheet-fade .2s ease-out; }
   .toast { animation: mo-toast .25s ease-out; }
@@ -1982,7 +1982,7 @@ body.is-prov :is(#taskAdd, #meetAdd, #pkgAdd, #btnAddTask, .hdr-add, #btnChat, #
 .prop-sign li.ok { color: var(--t-15803d); } .prop-sign li span { color: var(--t-0f172a); min-width: 0; } .prop-sign small { display: block; color: var(--t-64748b); overflow-wrap: anywhere; }
 
 /* ===== Lần 211: chuyển trang không tải lại (js/spa.js) — con trỏ chờ trong lúc tải trang kế ===== */
-body.spa-busy, body.spa-busy a { cursor: progress; }
+@media (hover: hover) and (pointer: fine) { body.spa-busy, body.spa-busy a { cursor: progress; } }   /* Lần 316: chỉ máy có chuột — cursor là thuộc tính kế thừa, bật/tắt trên body bắt tính lại CSS cả trang (điện thoại không có con trỏ, chỉ tốn công) */
 
 /* ===== Lần 213: chuyển trang không tải lại — trang Tin nhắn ẩn nút cộng nổi (thuộc tính hidden phải thắng display của .d-fab) ===== */
 .m-fab-wrap[hidden] { display: none !important; }

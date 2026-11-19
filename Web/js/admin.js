@@ -84,7 +84,7 @@ window.PageInit = api => {
       catch (err) { cb.checked = !cb.checked; Dlg.alert(err.message); }
     }; });
   }
-  const LOADERS = { features: loadFeatures, orgcfg: loadOrgCfg, users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, logins: loadLogins, audit: loadAudit, system: loadSystem };
+  const LOADERS = { features: loadFeatures, orgcfg: loadOrgCfg, users: loadUsers, org: loadUsers, duties: loadUsers, positions: loadUsers, keys: loadUsers, tokens: loadTokens, logins: loadLogins, audit: loadAudit, feedback: loadFeedback, system: loadSystem };
   const show = tab => {
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -100,7 +100,7 @@ window.PageInit = api => {
   const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].filter(b => !(document.body.classList.contains('tier-otp') && b.classList.contains('need-full')) && !(!isRoot() && b.classList.contains('root-only')) && !(!isRoot() && !document.body.classList.contains('is-so-admin') && b.classList.contains('so-admin-only'))).map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
   tabsNav.after(tabSel); syncTabSel();
   window.addEventListener('account-ready', () => { // biết quyền: vẽ lại theo phạm vi; quản trị viên phòng mở link #system / #tokens → về Tài khoản
-    syncTabSel(); if (!isRoot() && ['tokens', 'system'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
+    syncTabSel(); if (!isRoot() && ['tokens', 'system', 'feedback'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
   });
   new MutationObserver(syncTabSel).observe(tabsNav, { subtree: true, childList: true, characterData: true });
   tabSel.addEventListener('change', () => show(tabSel.value));
@@ -992,6 +992,21 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   }
   ['lSearch', 'lOk'].forEach(id => $(id).addEventListener('input', renderLogins));
 
+  // ===== Phản ánh của người dùng (Lần 321 → 322; chỉ root): danh sách ẨN DANH, chỉ đọc — xử lý (tiếp nhận / từ chối / trả kết quả) trong tin nhắn BIT - Ticket =====
+  const FB_KIND = { idea: 'Góp ý', bug: 'Báo lỗi', feature: 'Đề xuất chức năng' }, FB_ST = { new: ['Chờ tiếp nhận', 's-warn'], doing: ['Đang xử lý', 's-info'], done: ['Đã trả kết quả', 's-ok'], declined: ['Đã từ chối', 's-bad'] };
+  async function loadFeedback() {
+    const qs = new URLSearchParams(); if ($('fbStatus').value) qs.set('status', $('fbStatus').value); if ($('fbKind').value) qs.set('kind', $('fbKind').value);
+    const r = await api.req('GET', '/api/feedback' + (qs.toString() ? '?' + qs : '')); S.feedback = r.items; $('cFb').textContent = r.count.new || '';
+    $('fbTable').querySelector('tbody').innerHTML = r.items.map(f => { const [st, cl] = FB_ST[f.status] || [f.status, 's-info'];
+      return `<tr><td>#${f.id}<br><small class="muted-s">${Fmt.time(f.sent_at)}</small></td>
+      <td><span class="badge ${f.kind === 'bug' ? 's-bad' : f.kind === 'feature' ? 's-ok' : 's-warn'}">${e(FB_KIND[f.kind] || f.kind)}</span></td>
+      <td style="white-space:pre-wrap;overflow-wrap:anywhere;min-width:220px">${e(f.body)}${f.images ? `<br><small class="muted-s"><i class="fa-solid fa-image"></i> ${f.images} ảnh</small>` : ''}</td><td>${e(f.page)}${f.ver ? `<br><small class="muted-s">v${e(f.ver)}</small>` : ''}</td>
+      <td><span class="badge ${cl}">${st}</span></td>
+      <td style="white-space:pre-wrap;overflow-wrap:anywhere">${f.status === 'declined' ? e(f.reason) : e(f.result)}${f.resultImages ? `<br><small class="muted-s"><i class="fa-solid fa-image"></i> ${f.resultImages} ảnh</small>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Chưa có phản ánh</td></tr>';
+    Utils.showError('');
+  }
+  ['fbStatus', 'fbKind'].forEach(id => $(id).addEventListener('change', () => loadFeedback().catch(fail)));
+
   // ===== Nhật ký hoạt động =====
   async function loadAudit() {
     S.audit = await api.req('GET', '/api/admin/audit?limit=1000');
@@ -1086,5 +1101,5 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
 
   window.addEventListener('account-ready', () => { if (S.users.length) { renderUsers(); renderKeys(); } }); // đánh dấu "bạn" khi đã biết tài khoản đang dùng
   const start = location.hash.slice(1);
-  show(LOADERS[start] && !(['tokens', 'system'].includes(start) && document.body.classList.contains('is-admin') && !isRoot()) ? start : 'users');
+  show(LOADERS[start] && !(['tokens', 'system', 'feedback'].includes(start) && document.body.classList.contains('is-admin') && !isRoot()) ? start : 'users');
 };

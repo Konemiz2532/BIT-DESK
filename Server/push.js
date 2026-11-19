@@ -105,6 +105,8 @@ function onMessage(chat, m, members) {
   if (!members.length || m.kind === 'event') return;
   let cat, msg;
   if (chat.kind === 'notice') { cat = NOTICE_CAT[m.kind] || 'system'; msg = { t: m.kind === 'todo' ? 'Nhắc việc' : 'Thông báo', b: m.kind === 'todo' ? 'Bạn có một nhắc việc' : cut(m.body), u: m.link || `messages.html#c=${chat.id}`, g: 'n' + m.id }; }
+  else if (chat.kind === 'ticket') { cat = 'approval'; msg = { t: 'Ticket phản ánh mới', b: cut(m.body), u: `messages.html#c=${chat.id}`, g: 't' + m.id, hi: 1 }; }   // Lần 322: root nhận phiếu phản ánh
+  else if (chat.kind === 'fb') { cat = 'system'; msg = { t: 'BIT - Phản ánh', b: cut(m.body), u: `messages.html#c=${chat.id}`, g: 'f' + m.id }; }   // người gửi nhận xác nhận / kết quả
   else if (chat.kind === 'approval') { cat = 'approval'; msg = { t: 'Yêu cầu cần phê duyệt', b: cut(m.body), u: `messages.html#c=${chat.id}`, g: 'a' + m.id, hi: 1 }; }
   else {
     const who = (adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(m.userId) || {});

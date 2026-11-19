@@ -4,6 +4,8 @@
 #btnTheme[data-mode="light"] { --bit-c: #D97757; --bit-bg: #F0EEE6; }
 #btnTheme[data-mode="dark"] { --bit-c: #E58862; --bit-bg: #2A2723; }
 @media (max-width: 860px) {
+  /* Lần 325: điện thoại KHÔNG còn nút Sáng/Tối trên thanh trên — đổi chế độ ở Cài đặt → Giao diện (Sáng / Tối / Theo máy). Máy tính giữ nguyên. */
+  #btnTheme { display: none !important; }
   /* cùng cỡ với các nút cùng thanh trên điện thoại: QLCV 34px, QLTS / QLHTTT 44px (lớp as-ic) */
   #btnTheme.hdr-icon { width: 34px; height: 34px; min-width: 34px; border-radius: 50%; background: none; box-shadow: none; padding: 0; }
   #btnTheme.hdr-icon.as-ic { width: 44px; height: 44px; min-width: 44px; }

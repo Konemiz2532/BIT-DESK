@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="css/theme-icon.css" />
   <link rel="stylesheet" href="css/glow.css" />
   <link rel="stylesheet" href="css/mc-ux.css" />
+  <link rel="stylesheet" href="css/feedback.css" />
   <link rel="stylesheet" href="css/switcher.css" data-sw="1" />   <!-- nạp sẵn: nút chuyển chức năng do switcher.js dựng sau khi biết tài khoản — nạp muộn thì danh sách hiện thô, khung vỡ ~0,5 giây -->
 </head>
 <body class="fin">
@@ -51,6 +52,7 @@
           <div id="chatMenu" class="notice-menu chat-menu" hidden></div>
           <button type="button" id="btnNotice" class="hdr-icon as-ic fx-x" title="Thông báo" aria-label="Thông báo"><i class="fa-solid fa-bell"></i><span class="hdr-badge" hidden></span></button>
           <div id="noticeMenu" class="notice-menu" hidden></div>
+          <span id="fxThemeHost"></span>   <!-- Lần 326: nút Sáng/Tối trên PC (fin.js), giống QLCV / QLTS / QLHTTT -->
           <button id="btnAccount" class="account-btn fx-x" title="Tài khoản" aria-label="Tài khoản"><i class="fa-solid fa-circle-user"></i></button>
           <div id="accountMenu" class="account-menu" hidden><div class="muted">Đang tải thông tin tài khoản…</div></div>
           <!-- Điện thoại (Lần 98; Lần 101 kiểu nút cộng QLCV mobile.js fab): bánh răng bung xuống 2 nút viên thuốc Về QLCV / Cài đặt, bánh răng thành X trên nền trắng, nền mờ phía sau -->
@@ -89,6 +91,7 @@
   <script src="js/minutes.js"></script>
   <script src="js/account.js"></script>
   <script src="js/minichat.js"></script>
+  <script src="js/feedback.js"></script>
   <script src="js/bit.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/fin-scan.js"></script>

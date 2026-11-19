@@ -4,8 +4,10 @@
 // Dữ liệu trong data.db; người dùng lấy từ accounts.db. Web tự hỏi tin mới định kỳ (không có kết nối giữ mở).
 const { db, tx } = require('./db'), auth = require('./auth'), { adb } = auth, attachments = require('./attachments');
 
-const SYS = { notice: 'BIT - Thông báo hệ thống', approval: 'Yêu cầu cần phê duyệt' };   // Lần 168: kênh thông báo mang tên linh vật BIT
-db.prepare("UPDATE chats SET title = ? WHERE kind = 'notice' AND title <> ?").run(SYS.notice, SYS.notice);   // đổi tên kênh đã tạo trước đó (mỗi lần khởi động, rẻ)
+// Lần 322: thêm 2 bot cho nút Phản ánh — fb "BIT - Phản ánh" (người gửi nhận xác nhận + kết quả), ticket "BIT - Ticket" (root nhận phiếu, bấm tiếp nhận / từ chối / trả kết quả ngay trong tin nhắn; feedback.js)
+const SYS = { notice: 'BIT - Thông báo hệ thống', approval: 'Yêu cầu cần phê duyệt', fb: 'BIT - Phản ánh', ticket: 'BIT - Ticket' };   // Lần 168: kênh thông báo mang tên linh vật BIT
+const SYS_KINDS = Object.keys(SYS);
+for (const k of ['notice', 'fb', 'ticket']) db.prepare('UPDATE chats SET title = ? WHERE kind = ? AND title <> ?').run(SYS[k], k, SYS[k]);   // đổi tên kênh đã tạo trước đó (mỗi lần khởi động, rẻ)
 const MAX_BODY = 4000, PAGE = 50, EMOJI = ['👍', '❤️', '😆', '😮', '😢', '😡'], RECALLED = 'Tin nhắn đã thu hồi';
 // Nâng cấp CSDL tạo bởi bản trước (không mất tin nhắn): trả lời, chuyển tiếp, thu hồi, thời điểm đổi gần nhất
 {
@@ -40,7 +42,7 @@ function shape(rows, u, card) {
     const grp = []; mr.forEach(x => { const g = grp.find(y => y.emoji === x.emoji); if (g) g.users.push(x.user_id); else grp.push({ emoji: x.emoji, users: [x.user_id] }); });
     return { id: r.id, userId: r.user_id, kind: r.kind, body: rc ? '' : r.body, at: r.created_at, recalled: rc, fwd: !rc && !!r.fwd, pinned: pins.has(r.id),
       reply: rc || !r.reply_to ? null : { id: r.reply_to, userId: rp ? rp.user_id : null, body: rp ? snippet(rp) : RECALLED },
-      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}),
+      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(r.kind === 'ticket' || r.kind === 'fbres' ? { card: require('./feedback').card(r.ref_id, u, r.kind) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}),
       ...(r.kind === 'file' && !rc ? { file: (f => f ? { id: f.id, name: f.name, size: f.size, image: IMG.test(f.mime) } : { gone: true })(files.get(r.ref_id)) } : {}) };
   });
 }
@@ -98,7 +100,7 @@ function info(c, u, ppl) {
   const last = db.prepare('SELECT id, user_id, kind, body, created_at, recalled_at FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
   return { id: c.id, kind: c.kind, title: c.kind === 'direct' ? (other ? other.fullName : 'Người dùng đã xóa') : c.title, other: other || null,
     members: mem.length, admin: !!me.admin, pinnedAt: me.pinned_at || 0, lastAt: c.last_at, unread: db.prepare(unreadSql).get(c.id, me.last_read || 0, u.id).c,
-    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
+    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'ticket' || last.kind === 'fbres' ? '🎫 ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
 }
 
 /** Trả true nếu đã xử lý. u = người dùng đã đăng nhập. card(refId, u) = thẻ yêu cầu (requests.js) */
@@ -184,7 +186,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   if (!cm) return ok(404, { error: 'Không có API này' });
   const c = db.prepare('SELECT * FROM chats WHERE id = ?').get(+cm[1]), me = c && member(c.id, u.id), sub = cm[2];
   if (!c || !me) return ok(404, { error: 'Không tìm thấy cuộc trò chuyện' });
-  const group = c.kind === 'group', sys = c.kind === 'notice' || c.kind === 'approval';
+  const group = c.kind === 'group', sys = SYS_KINDS.includes(c.kind);
 
   if (sub === 'messages' && m === 'GET' && !cm[3]) {
     const after = +q.get('after') || 0, before = +q.get('before') || 0, since = +q.get('since') || 0, now = Date.now();
@@ -329,4 +331,4 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, notify, approval };
+module.exports = { handle, notify, approval, sysChat, post };

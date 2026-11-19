@@ -1,4 +1,5 @@
 // js/chat.js — trang "Tin nhắn" (messages.html): nhắn tin 1–1, nhóm; kênh hệ thống "Thông báo hệ thống" và "Yêu cầu cần phê duyệt"
+const BOT_AV_CHAT = { fb: 'bot-phan-anh', ticket: 'bot-ticket', approval: 'bot-tro-ly' };   // Lần 327: ảnh đại diện riêng từng bot (asset/bot-*.svg); Thông báo hệ thống giữ linh vật BIT
 // (thẻ yêu cầu xem lĩnh vực, duyệt / từ chối / thu hồi ngay trong tin nhắn). Server: Server/chat.js, Server/requests.js.
 // Không có kết nối giữ mở: hỏi tin mới định kỳ khi trang đang hiện (không tính là thao tác, không gia hạn phiên).
 // Lần 86, 88: bố cục kiểu HanoiWork (hàng lọc Tất cả / Chưa đọc / Nhóm dưới ô tìm kiếm, nút tròn tạo nhóm góc dưới trái), gửi ảnh / file (nút, dán ảnh, kéo thả — Server/chat.js /files), emoji, kênh hệ thống gắn tích xanh + "Bot".
@@ -49,6 +50,7 @@ class ChatPage {
   // ===== Danh sách cuộc trò chuyện =====
   icon(c, size = 40) {
     if (c.kind === 'direct' && c.other) return Account.avatar(c.other, size).outerHTML;
+    if (BOT_AV_CHAT[c.kind]) return `<span class="avatar chat-ic bot" style="width:${size}px;height:${size}px"><img src="asset/${BOT_AV_CHAT[c.kind]}.svg" alt="${c.title}" width="${size}" height="${size}"></span>`;
     if (c.kind === 'notice') return `<span class="avatar chat-ic notice" style="width:${size}px;height:${size}px"><img src="asset/logo-bit.svg" alt="BIT" width="${size}" height="${size}"></span>`;   // Lần 168: kênh Thông báo hệ thống = linh vật BIT
     const ic = { notice: 'fa-bell', approval: 'fa-clipboard-check', group: 'fa-user-group' }[c.kind] || 'fa-comment';
     return `<span class="avatar chat-ic ${c.kind}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .42)}px"><i class="fa-solid ${ic}"></i></span>`;
@@ -64,7 +66,7 @@ class ChatPage {
   renderList() {
     const e = Utils.esc, q = this.$('chatSearch').value.trim().toLowerCase();
     // kênh hệ thống luôn ở trên cùng
-    const rank = c => c.kind === 'approval' ? 0 : c.kind === 'notice' ? 1 : 2;
+    const rank = c => c.kind === 'approval' || c.kind === 'ticket' ? 0 : c.kind === 'notice' || c.kind === 'fb' ? 1 : 2;
     const f = this.filter, keep = c => f === 'all' || (f === 'unread' ? c.unread > 0 : c.kind === 'group');
     const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || (!!b.pinnedAt - !!a.pinnedAt) || (a.pinnedAt && b.pinnedAt ? b.pinnedAt - a.pinnedAt : b.lastAt - a.lastAt)).filter(c => (!q || c.title.toLowerCase().includes(q)) && keep(c));
     this.$('chatList').innerHTML = list.map(c => {
@@ -91,7 +93,7 @@ class ChatPage {
   renderThread(toBottom) {
     const c = this.cur, e = Utils.esc, main = this.$('chatMain');
     const sub = c.kind === 'direct' && c.other ? [c.other.position, c.other.dept].filter(Boolean).join(' · ')
-      : c.kind === 'group' ? `${this.members.length} thành viên` : c.kind === 'approval' ? 'Yêu cầu gửi tới bạn để duyệt' : 'Thông báo tự động từ hệ thống';
+      : c.kind === 'group' ? `${this.members.length} thành viên` : c.kind === 'approval' ? 'Yêu cầu gửi tới bạn để duyệt' : c.kind === 'ticket' ? 'Phiếu phản ánh ẩn danh gửi tới quản trị hệ thống' : c.kind === 'fb' ? 'Bot tiếp nhận và trả kết quả phản ánh của bạn' : 'Thông báo tự động từ hệ thống';
     main.innerHTML = `<div class="chat-head">
         <button type="button" class="icon-act chat-back" title="Quay lại danh sách" aria-label="Quay lại"><i class="fa-solid fa-arrow-left"></i></button>
         ${this.icon(c, 40)}<div class="ch-title"><b>${e(c.title)}${MiniChat.bot(c)}${c.kind === 'group' ? ' <button type="button" class="ch-gear" data-info title="Thành viên, đổi tên nhóm" aria-label="Cài đặt nhóm"><i class="fa-solid fa-gear"></i></button>' : ''}</b><small>${e(sub)}</small></div></div>
@@ -129,11 +131,12 @@ class ChatPage {
       if (day !== lastDay) { html += `<div class="chat-day"><span>${this.dayLabel(m.at)}</span></div>`; lastDay = day; prev = null; }
       const time = new Date(m.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
       if (m.kind === 'event') { html += `<div class="chat-event">${e(m.body)} · ${time}</div>`; prev = null; continue; }
+      if (m.kind === 'ticket' || m.kind === 'fbres') { html += `<div class="chat-row sys" data-mid="${m.id}"><span class="chat-av">${this.icon(this.cur, 30)}</span><div class="msg-wrap">${Ticket.card(m.card, m.body, m.kind)}<small class="chat-time">${time}</small></div></div>`; prev = null; continue; }   // Lần 322: phiếu phản ánh (root) / kết quả (người gửi)
       if (m.kind === 'request') { html += `<div class="chat-row sys" data-mid="${m.id}">${DutyReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div>`; prev = null; continue; }
       const mine = m.userId === this.me.id, sys = !m.userId, who = sys ? null : this.people.get(m.userId) || { fullName: 'Người dùng', username: '' };
       const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3, media = m.kind === 'file' && m.file && m.file.image && !m.recalled && !m.reply;
       html += `<div class="chat-row${mine ? ' mine' : ''}${sys ? ' sys' : ''}${cont ? ' cont' : ''}" data-mid="${m.id}">
-        ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? (this.cur.kind === 'notice' ? this.icon(this.cur, 30) : '<span class="avatar chat-ic notice" style="width:30px;height:30px;font-size:13px"><i class="fa-solid fa-bell"></i></span>') : Account.avatar(who, 30).outerHTML}</span>`}
+        ${mine ? '' : `<span class="chat-av">${cont ? '' : sys ? this.icon(this.cur, 30) : Account.avatar(who, 30).outerHTML}</span>`}
         <div class="msg-wrap">${sys && !cont ? `<b class="chat-who sys-who">${e(this.cur.title)}${MiniChat.bot(this.cur)}</b>` : ''}<div class="chat-bub${ChatMsg.isLike(m) ? ' like' : ''}${m.recalled ? ' recalled' : ''}${media ? ' media' : ''}">${group && !mine && !cont && who ? `<b class="chat-who">${e(who.fullName)}</b>` : ''}<div class="chat-text">${sys ? this.linkify(m.body) + (m.link ? ` <a href="${m.link}">${/^proposals/.test(m.link) ? 'Mở phiếu' : /^tasks/.test(m.link) ? 'Mở nhiệm vụ' : /^meetings/.test(m.link) ? 'Mở cuộc họp' : /^settings/.test(m.link) ? 'Mở Cài đặt' : 'Xem nhiệm vụ tới hạn'}</a>` : '') : ChatMsg.inner(m, this.view)}</div><small class="chat-time">${time}</small></div>${ChatMsg.reacts(m, this.view)}</div>
         ${sys ? '' : ChatMsg.tools(m)}</div>`;
       prev = m;
@@ -155,7 +158,7 @@ class ChatPage {
   async poll() {
     const c = this.cur; if (!c) return;
     try {
-      if (c.kind === 'approval') { // thẻ yêu cầu có thể đổi trạng thái (người duyệt khác vừa duyệt) → lấy lại cả trang tin
+      if (c.kind === 'approval' || c.kind === 'ticket') { // thẻ yêu cầu / phiếu phản ánh có thể đổi trạng thái (người duyệt khác vừa duyệt) → lấy lại cả trang tin
         const r = await this.quiet('GET', `/api/chat/${c.id}/messages`);
         if (this.cur !== c) return;
         const changed = JSON.stringify(r.messages) !== JSON.stringify(this.msgs.slice(-r.messages.length));
@@ -232,6 +235,17 @@ class ChatPage {
       this.msgs.forEach(m => { if (m.card && m.card.id === id) m.card = r; });
       this.drawMsgs(); Utils.showError('');
       Utils.toast(act === 'approve' ? 'Đã duyệt yêu cầu' : act === 'reject' ? 'Đã từ chối yêu cầu' : 'Đã thu hồi quyền xem');
+    } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
+  }
+
+  // ===== Phiếu phản ánh (Lần 322): Tiếp nhận / Từ chối (nhập lý do) / Trả kết quả (ghi chú + ảnh) ngay trong tin nhắn BIT - Ticket =====
+  async ticket(btn) {
+    const id = +btn.closest('[data-tid]').dataset.tid, act = btn.dataset.tk; btn.disabled = true;
+    try {
+      const card = await Ticket.act(btn); if (!card) { btn.disabled = false; return; }
+      this.msgs.forEach(m => { if (m.kind === 'ticket' && m.card && m.card.id === id) m.card = card; });
+      this.drawMsgs(); Utils.showError('');
+      Utils.toast(act === 'accept' ? 'Đã tiếp nhận — việc đã thêm vào Nhắc việc (danh mục Ticket)' : act === 'decline' ? 'Đã từ chối và báo cho người gửi' : 'Đã gửi kết quả cho người gửi');
     } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
   }
 
@@ -340,6 +354,7 @@ class ChatPage {
       if (pk) { const inp = this.$('chatFile'); inp.accept = pk.dataset.pick === 'image' ? 'image/png,image/jpeg,image/gif,image/webp' : ChatPage.ACCEPT; inp.value = ''; return inp.click(); }
       const em = ev.target.closest('[data-emoji]'); if (em) { ev.stopPropagation(); return this.emoji(em); }
       const rb = ev.target.closest('button[data-req]'); if (rb) return this.decide(rb);
+      const tk = ev.target.closest('button[data-tk]'); if (tk) return this.ticket(tk);
       if (ev.target.closest('[data-more]')) {
         try {
           const r = await this.quiet('GET', `/api/chat/${this.cur.id}/messages?before=${this.msgs[0].id}`);

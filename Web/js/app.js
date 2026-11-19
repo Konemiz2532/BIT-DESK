@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== (2) PHẦN TRANG =====
   function mount() {
     cur.dispose();
+    Api.watch((location.pathname.split('/').pop() || 'index.html').toLowerCase());   // Lần 316: nhớ các API trang này gọi lúc dựng → lần sau chạm vào menu là tải trước (api.js)
     if (typeof fillMeta === 'function') fillMeta();
     const ac = new AbortController(), sig = { signal: ac.signal }, timers = [], extra = [];
     const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
@@ -33,6 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Lần 315: CHỈ khi mở trang lần đầu (tải đầy đủ). Chuyển tab bằng SPA thì không chạy lại (trước đây mỗi lần đổi tab thẻ lại trồi lên lần lượt 2,6 giây + số đếm lại từ 0
     // → cảm giác nháy / chậm); chuyển tab đã có View Transition của spa.js mờ chuyển cả vùng nội dung một lượt như QLTS / QLHTTT / QLCT.
     const spaNav = window.__spaNav; window.__spaNav = false;
+    if (spaNav) Api.begin();   // Lần 318: chuyển tab bằng SPA → trong ~4 giây đầu, dữ liệu đã có bản nhớ thì hiện ngay (api.js)
     if (!spaNav && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.body.classList.add('mo-boot');
       const countUp = el => { // giữ đúng kiểu hiển thị gốc (có / không dấu chấm nghìn)
@@ -49,15 +51,17 @@ document.addEventListener('DOMContentLoaded', () => {
       later(() => { document.body.classList.remove('mo-boot'); mo.disconnect(); }, 2600);
       extra.push(() => { mo.disconnect(); document.body.classList.remove('mo-boot'); });
     }
-    const tracker = new TaskTracker(api);
+    // Lần 318: các trang DỮ LIỆU dùng bản api có swr = true (bản nhớ dữ liệu, api.js); trang riêng (Cài đặt, Quản trị, Tin nhắn, Tài khoản) vẫn dùng api gốc
+    const dapi = Object.create(api); dapi.swr = true;
+    const tracker = new TaskTracker(dapi);
     window.__tracker = tracker; // debug + sự kiện userchange
 
     const needTasks = $('kpiGrid') || $('taskTable') || $('soonTable');
-    const catalog = $('catTable') ? new CatalogPage(api, Catalogs[document.body.dataset.page]) : null; // trang danh mục
-    const pkgs = $('pkgTable') ? new PackagePage(api) : null; // trang Quản lý gói thầu
-    const props = $('propTable') ? new ProposalPage(api) : null; // trang Phiếu đề nghị
-    const meets = $('meetWeek') ? new MeetingPage(api) : null; // trang Lịch công tác (nền Lịch họp)
-    const rems = $('rmList') ? new ReminderPage(api) : null; // trang Nhắc việc (Lần 271)
+    const catalog = $('catTable') ? new CatalogPage(dapi, Catalogs[document.body.dataset.page]) : null; // trang danh mục
+    const pkgs = $('pkgTable') ? new PackagePage(dapi) : null; // trang Quản lý gói thầu
+    const props = $('propTable') ? new ProposalPage(dapi) : null; // trang Phiếu đề nghị
+    const meets = $('meetWeek') ? new MeetingPage(dapi) : null; // trang Lịch công tác (nền Lịch họp)
+    const rems = $('rmList') ? new ReminderPage(dapi) : null; // trang Nhắc việc (Lần 271)
     const loadAll = async () => {
       await Promise.all([needTasks && tracker.load(), catalog && catalog.load(), pkgs && pkgs.load(), props && props.load(), meets && meets.load(), rems && rems.load()]);
       if (cur.loadAll === loadAll) $('updatedAt').textContent = Utils.formatDate(new Date());   // đã sang trang khác thì thôi
@@ -190,8 +194,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Điện thoại: menu là thanh biểu tượng dưới đáy, cuộn ngang khi nhiều mục → đưa mục đang mở vào giữa
-  const nav = document.querySelector('.app-sidebar nav');
-  function centerActive() { const a = nav && nav.querySelector('a.active'); if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2; }
+  // Lần 316: menu cũ đã ẩn hẳn trên điện thoại (thay bằng .m-tabbar, layout.css) → không đo nữa (đo scrollWidth ép tính lại CSS cả trang mỗi lần mở / chuyển trang)
+  const nav = document.querySelector('.app-sidebar nav'), navMq = matchMedia('(max-width: 860px)');
+  function centerActive() { if (navMq.matches) return; const a = nav && nav.querySelector('a.active'); if (a && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2; }
   window.addEventListener('account-ready', centerActive); // mục Quản trị được thêm sau khi biết quyền
 
   // Điện thoại: đổi chỗ avatar (thanh tiêu đề) với nút Kích hoạt SIMPKI (thanh logo); về máy tính thì trả lại chỗ cũ

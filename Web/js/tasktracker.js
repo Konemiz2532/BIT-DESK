@@ -8,13 +8,14 @@ class TaskTracker {
   /** openId: nhiệm vụ cần lấy lại sau khi sửa (trang Nhiệm vụ: có thể không nằm trong trang đang xem) → this.opened */
   async load(openId) {
     try {
-      await this.api.loadFields(); // danh mục nhiệm vụ được thấy (mã, tên, màu)
+      // Lần 316: danh mục gọi SONG SONG với phần còn lại (trước: chờ danh mục xong mới gọi tiếp → thêm 1 lượt đi-về mạng, điện thoại qua 4G ~0,2 giây)
+      const fieldsP = this.api.loadFields(); // danh mục nhiệm vụ được thấy (mã, tên, màu)
       const onTasks = !!document.getElementById('taskTable'), due = !onTasks && !!document.getElementById('soonTable'), dash = !onTasks && !due && !!document.getElementById('kpiGrid');
       this.paged = onTasks && !CONFIG.DEMO; // trang Nhiệm vụ: server lọc, sắp xếp, phân trang — chỉ tải trang đang xem
       const want = onTasks && !this.taskOpened && +new URLSearchParams(location.search).get('task'); // đến từ thông báo
       // Tổng quan chỉ đếm / vẽ biểu đồ → bản gọn (vài KB); Tới hạn → chỉ nhiệm vụ sắp đến hạn / quá hạn; trang Nhiệm vụ → một trang
       const [raw, people, meta] = await Promise.all([this.paged ? this.fetchPage(openId || want) : dash ? this.api.getTaskSummary() : this.api.getTaskTracker(due),
-        this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null]);
+        this.api.taskPeople(), onTasks ? this.api.taskMeta().catch(() => null) : null, fieldsP]);
       this.people = new Map(people.map(p => [p.key, p]));
       if (onTasks) this.applyMeta(meta || { canCreate: false, assignees: [] });
       if (this.paged) {
@@ -181,7 +182,8 @@ class TaskTracker {
     const mk = (id, type, d, colors) => new Chart(document.getElementById(id), {
       type,
       data: { labels: Object.keys(d), datasets: [{ label: 'Số lượng', data: Object.values(d), backgroundColor: colors }] },
-      options: { responsive: true, maintainAspectRatio: false,
+      // Lần 316: điện thoại không chạy hiệu ứng "mọc" biểu đồ (Chart.js vẽ lại cả 3 biểu đồ mỗi khung hình suốt 1 giây → máy yếu giật ngay lúc vừa mở trang)
+      options: { responsive: true, maintainAspectRatio: false, animation: matchMedia('(max-width: 860px)').matches ? false : undefined,
         plugins: { legend: { display: type !== 'bar', labels: { boxWidth: 12, boxHeight: 12, padding: 8, font: { size: 11 } } } } }
     });
     // Danh mục nhiệm vụ: nhiều danh mục thì chú thích vỡ khung → chỉ vẽ 7 danh mục nhiều nhất, còn lại gộp (đủ số liệu ở bảng bên dưới)

@@ -1169,3 +1169,13 @@
 
 /** Giao diện (Lần 116): đổi Sáng / Tối / Theo máy ở Cài đặt (theme.js) */
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-theme-set]'); if (!b) return; Theme.set(b.dataset.themeSet, b); b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x === b)); });
+
+// Lần 326: nút Sáng / Tối trên thanh trên PC (huy hiệu BIT, cùng mã với QLCV app.js, QLTS ats.js, QLHTTT hts.js). Điện thoại ẩn bằng css/theme-icon.css; chọn chế độ ở Cài đặt.
+(() => {
+  const host = document.getElementById('fxThemeHost'); if (!host || !window.Theme) return;
+  const tb = document.createElement('button'); tb.type = 'button'; tb.id = 'btnTheme'; tb.className = 'hdr-icon as-ic';
+  tb.innerHTML = `<span class="bit-tg" aria-hidden="true"><span class="bit-knob"><svg viewBox="0 0 24 24"><path d="M12 3.5 L14.4 9.6 L20.5 12 L14.4 14.4 L12 20.5 L9.6 14.4 L3.5 12 L9.6 9.6 Z" fill="#FAF9F5"/></svg></span><span class="bit-bar"></span></span>`;
+  const paint = () => { const d = Theme.isDark(); tb.dataset.mode = d ? 'dark' : 'light'; tb.title = d ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; tb.setAttribute('aria-label', tb.title); };
+  tb.addEventListener('click', () => Theme.set(Theme.isDark() ? 'light' : 'dark', tb));
+  window.addEventListener('themechange', paint); paint(); host.replaceWith(tb);
+})();

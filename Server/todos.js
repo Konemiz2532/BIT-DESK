@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS todo_alerts (
 );
 CREATE INDEX IF NOT EXISTS todo_alerts_due ON todo_alerts (sent_at, fire_at);`);
 db.exec('PRAGMA foreign_keys = ON');
+// Lần 322: danh mục của việc (hiện chữ nhỏ cạnh tiêu đề). Hiện chỉ dùng 'Ticket' (việc tự tạo khi root tiếp nhận một phản ánh — feedback.js)
+if (!db.prepare('PRAGMA table_info(todos)').all().some(c => c.name === 'category')) db.exec("ALTER TABLE todos ADD COLUMN category TEXT NOT NULL DEFAULT ''");
 
 // Lần 273 (đợt D): cấu hình riêng từng người — giờ yên lặng (accounts.db, cạnh push_prefs)
 auth.adb.exec("CREATE TABLE IF NOT EXISTS todo_prefs (user_id INTEGER PRIMARY KEY, quiet_on INTEGER NOT NULL DEFAULT 0, quiet_from TEXT NOT NULL DEFAULT '22:00', quiet_to TEXT NOT NULL DEFAULT '07:00')");
@@ -49,7 +51,7 @@ function listOf(u, { status, from, to }) {
   return db.prepare(`SELECT * FROM todos WHERE ${w.join(' AND ')} ORDER BY ${order} LIMIT 600`).all(...a);
 }
 const view = (r, now = Date.now()) => ({
-  id: r.id, title: r.title, note: r.note, due_at: r.due_at, all_day: !!r.all_day, priority: r.priority, lead_minutes: JSON.parse(r.lead_minutes || '[0]'),
+  id: r.id, title: r.title, note: r.note, category: r.category || '', due_at: r.due_at, all_day: !!r.all_day, priority: r.priority, lead_minutes: JSON.parse(r.lead_minutes || '[0]'),
   repeat: r.repeat, rep_every: r.rep_every, rep_until: r.rep_until, status: r.status, done_at: r.done_at, task_id: r.task_id,
   overdue: r.status === 'open' && r.due_at != null && r.due_at < now, created_at: r.created_at, updated_at: r.updated_at
 });
@@ -292,4 +294,17 @@ function feedItems(uid, fromMs, toMs) {
 /** Tìm kiếm toàn cục: việc của người u (cả đã xong) khớp `match(title, note)` */
 const searchOf = (u, match) => (enabledFor(org.mine(u)) ? listOf(u, { status: 'all' }).filter(r => match(r.title, r.note)) : []);
 
-module.exports = { handle, start, tick, purge, nextDue, spawnNext, view, calendarEvents, feedItems, searchOf, occurrences, ALL_DAY_HOUR };
+/** Việc tự tạo cho người u (Lần 322: root tiếp nhận ticket phản ánh) — danh mục "Ticket", không hạn, không nhắc giờ. Trả id việc */
+function addAuto(u, title, note, category) {
+  const now = Date.now();
+  return db.prepare("INSERT INTO todos (user_id, org_id, title, note, category, due_at, all_day, priority, lead_minutes, repeat, rep_every, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 0, 'normal', '[0]', 'none', 1, 'open', ?, ?)")
+    .run(u.id, org.mine(u) ?? null, txt(title, 200), txt(note, 2000), category, now, now).lastInsertRowid;
+}
+/** Đánh dấu xong / mở lại việc tự tạo (ticket xử lý xong hoặc bị từ chối) */
+function setAutoDone(id, done) {
+  if (!id) return; const now = Date.now();
+  db.prepare('UPDATE todos SET status = ?, done_at = ?, updated_at = ? WHERE id = ?').run(done ? 'done' : 'open', done ? now : null, now, id);
+  db.prepare('DELETE FROM todo_alerts WHERE todo_id = ? AND sent_at IS NULL').run(id);
+}
+
+module.exports = { addAuto, setAutoDone, handle, start, tick, purge, nextDue, spawnNext, view, calendarEvents, feedItems, searchOf, occurrences, ALL_DAY_HOUR };

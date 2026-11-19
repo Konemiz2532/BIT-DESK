@@ -355,6 +355,15 @@ const Inbox = {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
     const btn = document.getElementById('btnNotice'), menu = document.getElementById('noticeMenu');
     if (!btn || !menu) return;
+    // Lần 320: bảng Thông báo / Đoạn chat mở ra TỪ nút của nó trên thanh trên (và đóng thu về đúng nút): đặt điểm gốc hiệu ứng (--mo-x / --mo-y) theo vị trí nút, đo lúc bấm (pha bắt — trước khi bảng đổi trạng thái)
+    const origin = (b, m) => {
+      if (!m) return; const br = b.getBoundingClientRect(), cx = br.left + br.width / 2, cy = br.top + br.height / 2, cs = getComputedStyle(m);
+      if (cs.position === 'fixed') { const L = parseFloat(cs.left) || 8, T = parseFloat(cs.top) || 56; m.style.setProperty('--mo-x', Math.round(cx - L) + 'px'); m.style.setProperty('--mo-y', Math.round(cy - T) + 'px'); return; }
+      let p = m.parentElement; while (p && p !== document.body && getComputedStyle(p).position === 'static') p = p.parentElement;   // khung chứa định vị (bảng đang ẩn nên không có offsetParent)
+      const pr = (p || document.body).getBoundingClientRect(), w = Math.min(parseFloat(cs.width) || 360, innerWidth - 24), top = pr.bottom + 10;   // bảng bám mép phải của khung chứa, cách đáy 10px
+      m.style.setProperty('--mo-x', Math.round(cx - (pr.right - w)) + 'px'); m.style.setProperty('--mo-y', Math.round(cy - top) + 'px');
+    };
+    ['btnNotice', 'btnChat'].forEach(id => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => origin(b, document.getElementById(id === 'btnNotice' ? 'noticeMenu' : 'chatMenu')), true); });
     btn.addEventListener('click', ev => {
       ev.stopPropagation();
       ['chatMenu', 'accountMenu'].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; }); window.Switcher && Switcher.close();
@@ -426,7 +435,7 @@ const Inbox = {
           <button type="button" role="tab" data-nt="all" aria-selected="true">Tất cả</button><button type="button" role="tab" data-nt="unread" aria-selected="false">Chưa đọc<i${n ? '' : ' hidden'}>${n}</i></button></div>
           <button type="button" class="nm-all"${n ? '' : ' disabled'}>Đánh dấu đã đọc</button></div>
         <div class="nm-list">${r.items.map(x => `<a class="nm-item${x.unread ? ' unread' : ''}" href="${x.link || 'messages.html#c=' + x.chatId}">
-          <span class="avatar chat-ic ${x.kind}">${x.kind === 'approval' ? '<i class="fa-solid fa-clipboard-check"></i>' : '<img src="asset/logo-bit.svg" alt="BIT" width="100%" height="100%">'}</span>
+          <span class="avatar chat-ic ${x.kind === 'approval' ? 'bot' : x.kind}">${x.kind === 'approval' ? '<img src="asset/bot-tro-ly.svg" alt="BIT - Trợ lý" width="100%" height="100%">' : '<img src="asset/logo-bit.svg" alt="BIT" width="100%" height="100%">'}</span>
           <span class="nm-main"><span class="nm-text">${e(x.body)}</span><small>${when(x.at)}${x.state && x.state !== 'gone' ? ' · ' + DutyReq.badge(x.state) : ''}</small></span><span class="nm-dot" aria-hidden="true"></span></a>`).join('')
           || `<div class="nm-empty">${Utils.empty({ icon: 'bell', title: 'Chưa có thông báo nào', text: 'Thông báo mới sẽ hiện ở đây.', compact: true })}</div>`}
           ${r.items.length ? `<div class="nm-empty nm-none" hidden>${Utils.empty({ icon: 'bell', title: 'Không có thông báo chưa đọc', compact: true })}</div>` : ''}</div>

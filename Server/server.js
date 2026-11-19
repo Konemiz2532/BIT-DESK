@@ -4,7 +4,8 @@ const cfg = require('./config-server'), sheet = require('./sheet');
 const { db, FIELDS, tx, setMeta } = require('./db');
 const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
-const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx'), todos = require('./todos'), legal = require('./legal'), hts = require('./hts');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
+const assets = require('./assets'), calendar = require('./calendar'), reports = require('./reports'), gsearch = require('./search'), taskx = require('./taskx'), todos = require('./todos'), feedback = require('./feedback'), legal = require('./legal'), hts = require('./hts');   // Lần 195: QLTS — bật (cfg.QLTS) thì chuyển bảng cts sang assets NGAY lúc nạp (trước org.migrate bên dưới)
+const FB_SEND = /^\/api\/feedback(\/\d+\/(files|send))?$/;   // Lần 322: nút Phản ánh — phần NGƯỜI GỬI (tạo nháp, ảnh, gửi): ai đăng nhập cũng được (kể cả chỉ QLCT, lãnh đạo cấp tỉnh)
 
 const org = require('./org'), orgcfg = require('./orgcfg'), features = require('./features'); org.migrate();   // Lần 139: cột org_id (tổ chức) cho bảng dữ liệu — SAU khi mọi module đã tạo bảng của mình
 const WEB = ['Web', 'web'].map(d => path.join(__dirname, '..', d)).find(d => fs.existsSync(d)) || path.join(__dirname, '..', 'Web');
@@ -567,7 +568,7 @@ const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đ�
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
 // đã tạo sẵn trong một phiên token thật (auth.js enrollLinks), không có mã đó thì mọi API /api/auth/device-enroll/* đều báo "hết hạn / không hợp lệ"
-const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/css/notfound.css' || rel === '/js/notfound.js' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
@@ -595,6 +596,12 @@ const FIN_ONLY_PAGES = ['/chitieu.html', '/change-password.html'];   // Lần 13
 const FIN_ONLY_DENY = { code: 'FIN_ONLY', error: 'Tài khoản này chỉ dùng Quản lý chi tiêu.' };
 const MUST_CHANGE_OK = ['/change-password.html', '/js/change-password.js'];   // phải đổi mật khẩu: chỉ mở được trang đổi mật khẩu và script của nó
 const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+// Lần 330: đường dẫn không có thật → trang 404 (kiểu trang) hoặc chữ thường (file js / css / ảnh)
+function notFound(req, res, page) {
+  if (!page) return plain(res, 404, 'Không tìm thấy trang');
+  try { const c = loadFile(path.join(WEB, 'index', '404.html')); return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding', 'Cache-Control': 'no-store' }, htmlOf(c), '.html', 404); }
+  catch { return plain(res, 404, 'Không tìm thấy trang'); }
+}
 const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
 
 function serveStatic(req, res, p) {
@@ -602,7 +609,7 @@ function serveStatic(req, res, p) {
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
-  if (/^\/(index|QLCT|QLTS|QLHTTT)\//i.test(rel) || rel === '/shell.html') return plain(res, 404, 'Không tìm thấy trang');
+  if (/^\/(index|QLCT|QLTS|QLHTTT)\//i.test(rel) || rel === '/shell.html') return notFound(req, res, !path.extname(rel) || path.extname(rel) === '.html');
   const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
@@ -627,9 +634,9 @@ function serveStatic(req, res, p) {
   if (rel === '/meetings.html') return redirect(res, '/calendar.html' + new URL(req.url, 'http://x').search);
   if (isView(rel)) {
     try { return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding, X-Requested-With', 'Cache-Control': 'no-store' }, viewHtml(rel.slice(1, -5), req.headers['x-requested-with'] === 'qlcv'), '.html'); }
-    catch { return plain(res, 404, 'Không tìm thấy trang'); }
+    catch { return notFound(req, res, true); }
   }
-  let c; try { c = loadFile(f); } catch { return plain(res, 404, 'Không tìm thấy trang'); }
+  let c; try { c = loadFile(f); } catch { return notFound(req, res, page); }
   const ext = path.extname(f), head = { 'Content-Type': MIME[ext] || 'application/octet-stream', Vary: 'Accept-Encoding' };
   if (ext === '.html') return sendPacked(req, res, { ...head, 'Cache-Control': 'no-store' }, htmlOf(c), ext);
   // Có ?v= (trang HTML tự gắn theo nội dung file) → giữ 1 năm; không có → hỏi lại mỗi lần, file không đổi thì 304 (không tải lại)
@@ -662,7 +669,7 @@ function htmlOf(c) {
   return c.html;
 }
 /** Gửi file (c = { data, enc }), nén nếu trình duyệt nhận và file là chữ; bản nén giữ lại cho lần sau */
-function sendPacked(req, res, head, c, ext) {
+function sendPacked(req, res, head, c, ext, code = 200) {
   const ae = String(req.headers['accept-encoding'] || ''), enc = !PACK.has(ext) || c.data.length < 1024 ? null : /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
   let body = c.data;
   if (enc) {
@@ -670,7 +677,7 @@ function sendPacked(req, res, head, c, ext) {
       : zlib.gzipSync(c.data, { level: c.data.length > 400000 ? 6 : 9 });
     head['Content-Encoding'] = enc;
   }
-  res.writeHead(200, { ...head, 'Content-Length': body.length });
+  res.writeHead(code, { ...head, 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
@@ -702,12 +709,12 @@ http.createServer(async (req, res) => {
     if (user.mustChange) return send(res, 403, { error: 'Bạn cần đổi mật khẩu trước khi tiếp tục.', code: 'MUST_CHANGE_PASSWORD' });
     req.user = user; push.seen(user.sid); // thiết bị đang mở app → không đẩy thông báo tới nó (push.js)
     // Quản trị viên phiên OTP (hạn chế): chỉ các API trong danh sách cho phép (tier.js) — chặn TRƯỚC khi đụng dữ liệu
-    if (user.finOnly && !p.startsWith('/api/fin/')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
+    if (user.finOnly && !p.startsWith('/api/fin/') && !(FB_SEND.test(p) && req.method === 'POST')) return send(res, 403, FIN_ONLY_DENY);   // Lần 135: mặc định TỪ CHỐI mọi API ngoài /api/fin/* (/api/auth/* đã xử lý ở trên)
     if (!tier.allowed(user, req.method, p, TIER_CTX)) { auth.audit(user, 'tier_block', `${req.method} ${p}`, req); return send(res, 403, tier.NEED_TOKEN); }
     if (auth.isProvLead(user)) {   // Lần 159: lãnh đạo cấp tỉnh CHỈ XEM (nhiệm vụ, họp, đấu thầu) — mặc định từ chối; chỉ cho đổi tổ chức đang xem + chức năng cá nhân (QLCT, thông báo)
       const hit = l => l.some(a => p === a || p.startsWith(a.endsWith('/') ? a : a + '/'));
       if (p === '/api/chat/unread' && req.method === 'GET') return send(res, 200, { total: 0, notice: 0, approval: 0 });   // chuông thông báo của trang vẫn gọi: trả 0 (lãnh đạo cấp tỉnh không dùng Tin nhắn)
-      if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'GET' && hit(['/api/calendar', '/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
+      if (!(hit(['/api/org/active', '/api/fin/', '/api/push/']) || (req.method === 'POST' && FB_SEND.test(p)) || (req.method === 'GET' && hit(['/api/calendar', '/api/tasks', '/api/duties', '/api/fields', '/api/meetings', '/api/meeting-rooms', '/api/packages', '/api/org/']))))
         return send(res, 403, { error: 'Tài khoản lãnh đạo cấp tỉnh chỉ được xem nhiệm vụ, lịch họp và gói thầu.', code: 'PROV_READONLY' });
     }
     if (user.role !== 'root') {   // Lần 155: chức năng bị root tắt cho tổ chức của người này → 403 (menu chỉ là ẩn cho gọn)
@@ -742,6 +749,7 @@ http.createServer(async (req, res) => {
     if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;
     if (await hts.handle(req, res, p, user, { readBody, readRaw, send })) return;   // Lần 288: Quản lý hệ thống thông tin
     if (await calendar.handle(req, res, p, user, { send, visibleTasks, readBody })) return;
+    if (await feedback.handle(req, res, p, user, { send, readBody, readRaw })) return;   // Lần 321: nút Phản ánh (góp ý / báo lỗi / đề xuất chức năng) — ai cũng gửi, root xem
     if (await todos.handle(req, res, p, user, { send, readBody })) return;   // Lần 270: nhắc việc cá nhân (riêng tư tuyệt đối, chỉ chủ)
     if (await gsearch.handle(req, res, p, user, { send, visibleTasks })) return;
     if (/^\/api\/(tasks\/\d+\/checklist|task-templates)/.test(p) && await taskx.handle(req, res, p, user, { send, readBody, authed: () => auth.canWrite(user), visibleTasks, getTask, nextWebStt, isAdmin, ownerOf })) return;   // Lần 207: checklist con + mẫu / lặp lại   // Lần 206: tìm kiếm toàn cục

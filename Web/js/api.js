@@ -7,7 +7,15 @@ class Api {
     // X-Requested-With: server dùng để chặn yêu cầu giả mạo từ trang web khác (CSRF). Đăng nhập bằng cookie phiên (HttpOnly), không còn mật khẩu quản trị
     const headers = { 'Content-Type': bin ? 'application/octet-stream' : 'application/json', 'X-Requested-With': 'qlcv' };
     if (typeof SessionGuard !== 'undefined' && SessionGuard.active()) headers['X-Activity'] = '1'; // vừa thao tác → server gia hạn phiên (tự làm mới định kỳ thì không)
-    const res = await fetch(CONFIG.API_BASE + url, { method, headers, cache: 'no-store', body: bin ? body : body ? JSON.stringify(body) : undefined });
+    // Lần 318: chỉ các trang DỮ LIỆU (app.js đưa cho chúng bản api có swr = true) mới dùng bản nhớ; trang Cài đặt / Quản trị / Tin nhắn… gọi như cũ
+    const swr = method === 'GET' && !raw && !!this.swr && Api.cacheable(url);
+    if (method === 'GET') { if (this.swr) Api.note(url); } else Api.clear();   // ghi / sửa dữ liệu: bỏ mọi bản tải trước + bản nhớ (có thể đã cũ)
+    if (swr) {   // đã có bản nhớ: trang dựng NGAY bằng dữ liệu lần trước, bản mới hỏi ngầm; có khác thì trang tự làm mới (xem Api.revalidate)
+      const h = Api.hit(url);
+      if (h) { if (h.stale) Api.revalidate(url, document.body.dataset.page); try { return JSON.parse(h.text); } catch { /* bản nhớ hỏng: hỏi lại bên dưới */ } }
+    }
+    const res = await (method === 'GET' && Api.take(url) || fetch(CONFIG.API_BASE + url, { method, headers, cache: 'no-store', body: bin ? body : body ? JSON.stringify(body) : undefined }));
+    if (method !== 'GET') Api.clear();   // xong thao tác ghi: bỏ lần nữa (một yêu cầu GET chạy song song lúc đang ghi có thể vừa nhớ dữ liệu cũ)
     if (res.status === 401) return this.toLogin('login.html?expired=1'); // hết phiên / chưa đăng nhập: đăng nhập lại thì về Tổng quan
     if (res.status === 403) { // tài khoản đang phải đổi mật khẩu → chuyển sang trang đổi; các 403 khác (không đủ quyền) hiện lỗi như bình thường
       const d = await res.clone().json().catch(() => ({}));
@@ -18,9 +26,92 @@ class Api {
       }
     }
     if (res.ok && raw) return res; // tải file (biên bản .docx)
-    const data = await res.json().catch(() => ({}));
+    const text = await res.text().catch(() => ''); let data = {}; try { data = JSON.parse(text); } catch { /* không phải JSON: như cũ → {} */ }
+    if (swr && res.ok) Api.store(url, text);
     if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (${res.status})`);
     return data;
+  }
+
+  // ===== Lần 316: TẢI TRƯỚC dữ liệu khi chuyển trang (SPA) =====
+  // Mỗi trang QLCV nhớ các API GET nó gọi trong ~2 giây đầu sau khi dựng (Api.watch — app.js gọi lúc mount). Lần sau ngón tay vừa CHẠM xuống mục menu / thanh tab của trang đó,
+  // spa.js gọi Api.prefetch(trang) → các API đó được hỏi ngay, trước cả lúc nhả tay; trang mới dựng xong gọi đúng địa chỉ đó thì dùng luôn kết quả đang về (Api.take).
+  // Kết quả tải trước chỉ dùng MỘT lần và trong 8 giây (không phải bộ nhớ đệm dữ liệu); có thao tác ghi (POST / PATCH / DELETE) thì bỏ hết. Không tải trước tin nhắn (/api/chat/).
+  static pre = new Map();          // url → { at, p: Promise<Response> }
+  static learned = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem('qlcv_api_learn')) || {})); } catch { return new Map(); } })();   // trang → [url] (nhớ cả qua các lần mở app)
+  static rec = null;               // { page, until, list }
+  static HDR = { 'Content-Type': 'application/json', 'X-Requested-With': 'qlcv' };
+  static note(url) {
+    const r = Api.rec; if (r && performance.now() < r.until && Api.cacheable(url) && !r.list.includes(url)) r.list.push(url);
+  }
+  static watch(page) {
+    const r = Api.rec = { page, until: performance.now() + 2000, list: [] };
+    setTimeout(() => { if (!r.list.length) return; Api.learned.set(r.page, r.list.slice(0, 8)); try { localStorage.setItem('qlcv_api_learn', JSON.stringify(Object.fromEntries(Api.learned))); } catch { /* chế độ riêng tư: bỏ qua */ } }, 2100);
+  }
+  static take(url) { const x = Api.pre.get(url); if (!x) return null; Api.pre.delete(url); return performance.now() - x.at < 8000 ? x.p : null; }
+  static prefetch(page) {   // chạm xuống mục menu / tab: hỏi trước dữ liệu trang đó (kết quả dùng đúng 1 lần, xem take)
+    if (CONFIG.DEMO) return;
+    Api.urls(page).forEach(url => {
+      const x = Api.pre.get(url); if (x && performance.now() - x.at < 3000) return;
+      const p = fetch(CONFIG.API_BASE + url, { headers: Api.HDR, cache: 'no-store' });
+      p.catch(() => {}); Api.pre.set(url, { at: performance.now(), p });
+    });
+  }
+
+  // ===== Lần 318: BẢN NHỚ DỮ LIỆU — chuyển tab hiện NGAY dữ liệu lần trước, bản mới hỏi ngầm (như app gốc; QLTS / QLCT / QLHTTT vốn một trang nên không phải hỏi lại) =====
+  // Chỉ các trang dữ liệu (nhiệm vụ, tổng quan, tới hạn, lịch, nhắc việc, gói thầu, phiếu, danh mục) và chỉ trong ~4 giây đầu sau khi chuyển tab bằng SPA (Api.begin, app.js):
+  // yêu cầu GET nào đã có bản nhớ (dưới 10 phút) → trả luôn bản nhớ, đồng thời hỏi bản mới; bản mới KHÁC thì phát làm mới trang (PageMount.refresh) — trang dựng bằng code bình thường nên mọi nút
+  // vẫn chạy đúng, không có khối giao diện "đông cứng". Mỗi địa chỉ chỉ được trả bản cũ MỘT lần mỗi lần chuyển tab; lần mở trang đầy đủ, tự làm mới định kỳ, nút Làm mới → luôn hỏi mới.
+  // Bản nhớ chỉ nằm trong bộ nhớ của tab (đóng / tải lại là mất); không lưu tin nhắn / tài khoản; có thao tác ghi (POST / PATCH / DELETE) thì xóa sạch.
+  static cache = new Map();        // url → { at, text }
+  static swrUntil = 0; static swrSeen = new Set(); static dirty = false; static dirtyT = 0;
+  static cacheable(url) { return !/^\/api\/(chat|auth)\//.test(url); }
+  static begin() { Api.swrUntil = performance.now() + 4000; Api.swrSeen = new Set(); }   // app.js: vừa dựng trang bằng SPA
+  static clear() { Api.cache.clear(); Api.pre.clear(); Api.dirty = false; }
+  static store(url, text) {
+    if (!Api.cacheable(url)) return;
+    Api.cache.delete(url); Api.cache.set(url, { at: performance.now(), text });
+    if (Api.cache.size > 80) Api.cache.delete(Api.cache.keys().next().value);
+  }
+  /** { text, stale } hoặc null. Dưới 1,5 giây = vừa lấy xong (không hỏi lại); cũ hơn: chỉ trả trong cửa sổ chuyển tab, 1 lần / địa chỉ */
+  static hit(url) {
+    const c = Api.cache.get(url); if (!c) return null;
+    const age = performance.now() - c.at;
+    if (age < 1500) return { text: c.text, stale: false };
+    if (performance.now() < Api.swrUntil && !Api.swrSeen.has(url) && age < 600000) { Api.swrSeen.add(url); return { text: c.text, stale: true }; }
+    return null;
+  }
+  /** Hỏi bản mới ngầm; khác bản nhớ thì (sau 150 ms gom các địa chỉ cùng về) làm mới trang đang mở — nếu người dùng chưa sang trang khác */
+  static async revalidate(url, page) {
+    try {
+      const res = await (Api.take(url) || fetch(CONFIG.API_BASE + url, { headers: Api.HDR, cache: 'no-store' }));
+      if (!res.ok) return;
+      const text = await res.text(), old = Api.cache.get(url);
+      Api.store(url, text);
+      if (old && old.text === text) return;
+      Api.dirty = true; clearTimeout(Api.dirtyT);
+      Api.dirtyT = setTimeout(() => { if (!Api.dirty) return; Api.dirty = false; if (document.body.dataset.page === page && window.PageMount) window.PageMount.refresh(); }, 150);
+    } catch { /* mất mạng: trang đã hiện bản nhớ, lần tự làm mới sau sẽ cập nhật */ }
+  }
+  /** Địa chỉ API của một trang: đã học (lần mở trước) hoặc mặc định cho 3 trang dùng TaskTracker — để lần đầu mở app cũng tải sẵn được */
+  static urls(page) {
+    const l = Api.learned.get(page); if (l && l.length) return l;
+    let s = {}; try { s = JSON.parse(sessionStorage.getItem('taskScope')) || {}; } catch { /* mặc định */ }
+    const base = ['/api/fields', '/api/tasks/people'];
+    if (page === 'index.html') return [...base, '/api/tasks/summary'];
+    if (page === 'soon.html') return [...base, '/api/tasks/due'];
+    if (page === 'tasks.html') {
+      const qs = new URLSearchParams(Object.entries({ page: 1, size: typeof Utils !== 'undefined' ? Utils.pageSize() : 20, dept: s.dept || '', owner: s.owner || '' }).filter(([, v]) => v !== '' && v != null)).toString();
+      return [...base, '/api/tasks/page?' + qs, '/api/tasks/meta'];
+    }
+    return [];
+  }
+  /** Lúc rảnh: tải sẵn dữ liệu của các trang khác vào bản nhớ → lần đầu bấm sang cũng hiện ngay (spa.js gọi sau khi mở trang ~3 giây, và khi quay lại app) */
+  static warm(page) {
+    if (CONFIG.DEMO) return;
+    Api.urls(page).forEach(url => {
+      const c = Api.cache.get(url); if (c && performance.now() - c.at < 20000) return;
+      fetch(CONFIG.API_BASE + url, { headers: Api.HDR, cache: 'no-store' }).then(r => r.ok ? r.text() : null).then(t => { if (t != null) Api.store(url, t); }).catch(() => {});
+    });
   }
 
   /** Chuyển sang trang đăng nhập / đổi mật khẩu rồi dừng thao tác đang làm */

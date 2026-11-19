@@ -23,6 +23,8 @@ const ALLOW = [
   // Tin nhắn, thông báo: đầy đủ; thông báo đẩy trên thiết bị (Lần 83)
   ['*', /^\/api\/chat\//],
   ['*', /^\/api\/push\//],
+  // Phản ánh (Lần 321): gửi; root xem / xử lý
+  ['POST', /^\/api\/feedback(\/\d+\/(files|send|accept|decline|resolve))?$/], ['GET', /^\/api\/feedback$/],
   // Cây tổ chức (Lần 136): chỉ xem phần mình được nhìn thấy
   ['GET', /^\/api\/org\/(tree|list)$/], ['POST', /^\/api\/org\/active$/],
   // Quản lý chi tiêu cá nhân (Lần 92): dữ liệu riêng của chính người đăng nhập + root duyệt quyền

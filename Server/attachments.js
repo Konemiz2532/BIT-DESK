@@ -36,7 +36,7 @@ const TYPES = {
   gif: ['image/gif', b => b.subarray(0, 4).toString('latin1') === 'GIF8'],
   webp: ['image/webp', b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP']
 };
-const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''], chat: [''], hts: [''] };
+const SLOTS = { task: ['note', 'result'], proposal: [''], meeting: [''], chat: [''], hts: [''], feedback: ['', 'result'] };   // feedback (Lần 322): '' = ảnh người gửi đính kèm, 'result' = ảnh root gửi kèm kết quả
 const rules = {}; // kind → { canView(u, id), canEdit(u, id), label(id) }
 /** Đăng ký loại đối tượng có file đính kèm */
 const register = (kind, r) => { rules[kind] = r; };
@@ -63,6 +63,7 @@ async function upload(req, u, kind, ownerId, readRaw, opts = {}) {
   if (!(SLOTS[kind] || []).includes(slot)) throw fail('Vị trí đính kèm không hợp lệ');
   const ext = path.extname(name).slice(1).toLowerCase(), t = TYPES[ext];
   if (!name || !t) throw fail(`File "${name || '?'}" không được nhận. Chỉ nhận Word, Excel, PDF, zip và ảnh (không nhận PowerPoint).`);
+  if (opts.imagesOnly && !/^image\//.test(t[0])) throw fail(`"${name}" không phải ảnh. Chỉ nhận ảnh JPG, PNG, GIF, WebP.`);
   if (+req.headers['content-length'] > MAX_MB * 1048576) throw fail(`File "${name}" lớn hơn ${MAX_MB} MB.`, 413);
   if (!opts.noLimit && db.prepare('SELECT COUNT(*) AS c FROM files WHERE kind = ? AND owner_id = ? AND slot = ?').get(kind, ownerId, slot).c >= MAX_PER_SLOT)
     throw fail(`Mỗi mục đính kèm tối đa ${MAX_PER_SLOT} file.`);

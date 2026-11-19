@@ -42,7 +42,7 @@ class ChatPeek {
   open(row) {
     const c = this.p.chats.find(x => x.id === +row.dataset.id); if (!c) return;
     this.cur = c; this.msgs = [];
-    const e = Utils.esc, sys = c.kind === 'notice' || c.kind === 'approval';
+    const e = Utils.esc, sys = ['notice', 'approval', 'fb', 'ticket'].includes(c.kind);
     this.card.querySelector('.cp-ch').innerHTML = `${this.p.icon(c, 34)}<b>${e(c.title)}</b>`;
     this.card.querySelector('.cp-th').innerHTML = c.last ? `<span class="cp-m">${e(c.last.body)}</span>` : '<span class="cp-ev">Chưa có tin nhắn</span>';
     const act = (k, icon, label) => `<button type="button" class="cp-ac" data-k="${k}" role="menuitem"><span>${label}</span><i class="fa-solid ${icon}" aria-hidden="true"></i></button>`;
@@ -64,7 +64,7 @@ class ChatPeek {
     try {
       const r = await this.p.quiet('GET', `/api/chat/${c.id}/messages`); if (!this.cur || this.cur.id !== c.id) return;
       this.msgs = r.messages || []; const e = Utils.esc, me = this.p.me.id;
-      const txt = m => m.recalled ? 'Tin nhắn đã thu hồi' : m.kind === 'file' ? '📎 ' + m.body : m.kind === 'request' ? '📋 ' + m.body : m.body;
+      const txt = m => m.recalled ? 'Tin nhắn đã thu hồi' : m.kind === 'file' ? '📎 ' + m.body : m.kind === 'request' ? '📋 ' + m.body : m.kind === 'ticket' || m.kind === 'fbres' ? '🎫 ' + m.body : m.body;
       const last = this.msgs.slice(-4);
       this.card.querySelector('.cp-th').innerHTML = last.length ? last.map(m => m.kind === 'event' ? `<span class="cp-ev">${e(m.body)}</span>` : `<span class="cp-m${m.userId === me ? ' me' : ''}">${e(txt(m))}</span>`).join('') : '<span class="cp-ev">Chưa có tin nhắn</span>';
     } catch { /* giữ dòng tin cuối đã có */ }

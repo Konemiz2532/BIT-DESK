@@ -160,6 +160,19 @@ body:has(.m-fab-wrap.d-fab) .chat-dock{right:110px}   /* chừa chỗ cho nút c
 ::view-transition-group(app-topbar), ::view-transition-group(app-sidebar) { animation-duration: .25s; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(6px); } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(12px); } }
+/* Lần 316 — ĐIỆN THOẠI: thanh tab dưới, nền + bong bóng (.bt-layer), nút cộng nổi có tên riêng → nằm TRÊN vùng nội dung lúc chuyển (trước: trang mới vẽ đè lên thanh tab) và hiện "sống"
+   (bong bóng đang trượt vẫn thấy chạy); tên trang ở thanh logo mờ đổi riêng (không chồng "TỔNG QUAN" lên "NHIỆM VỤ"); vùng nội dung đổi TỨC THÌ như tab của app gốc
+   (trước: nội dung cũ biến mất ngay, trang mới mờ vào 0,28 giây → thấy một nhịp trống = "nháy") */
+.m-tabbar { view-transition-name: m-tabbar; } .bt-layer { view-transition-name: m-tabbg; } .m-fab-wrap { view-transition-name: m-fab; }
+.app-sidebar .brand .m-title { view-transition-name: m-title; }
+::view-transition-group(m-tabbar), ::view-transition-group(m-tabbg), ::view-transition-group(m-fab), ::view-transition-new(m-tabbar), ::view-transition-new(m-tabbg), ::view-transition-new(m-fab) { animation: none; }
+::view-transition-old(m-tabbar), ::view-transition-old(m-tabbg), ::view-transition-old(m-fab) { animation: none; opacity: 0; }
+::view-transition-group(m-title) { animation: none; } ::view-transition-old(m-title) { animation: vt-fade-out .08s ease-in both; } ::view-transition-new(m-title) { animation: vt-fade-in .16s ease-out .05s both; }
+@media (max-width: 860px) {
+  ::view-transition-new(app-main), ::view-transition-group(app-main), ::view-transition-group(app-sidebar), ::view-transition-new(app-sidebar) { animation: none; }
+  ::view-transition-old(app-sidebar) { animation: none; opacity: 0; }
+  ::view-transition-group(nav-active), ::view-transition-group(app-topbar), ::view-transition-group(app-footer), ::view-transition-group(app-title) { animation: none; }   /* phần ẩn trên điện thoại: không kéo dài chuyển cảnh (lúc chuyển cảnh không chạm được) */
+}
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 
 /* Lần 184: số trang ở chân bảng không bị dãn ra hai đầu (quy tắc `.pager { justify-content: space-between }` ở cuối layout.css dành cho thanh phân trang khác đè lên bản của chân bảng) */

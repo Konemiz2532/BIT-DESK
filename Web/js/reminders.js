@@ -6,13 +6,13 @@ const RM_DOW = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ nă
 const RM_LEADS = [[0, 'Đúng giờ'], [10, '10 phút'], [30, '30 phút'], [60, '1 giờ'], [120, '2 giờ'], [1440, '1 ngày'], [2880, '2 ngày'], [10080, '1 tuần']];
 const RM_REPEAT = [['none', 'Không lặp'], ['daily', 'Hằng ngày'], ['weekdays', 'Các ngày làm việc'], ['weekly', 'Hằng tuần'], ['monthly', 'Hằng tháng'], ['yearly', 'Hằng năm']];
 const RM_UNIT = { daily: 'ngày', weekly: 'tuần', monthly: 'tháng', yearly: 'năm' };
-const RM_FILTERS = [['all', 'Tất cả', 'inbox'], ['today', 'Hôm nay', 'sun'], ['soon', 'Sắp tới', 'calendar-days'], ['overdue', 'Quá hạn', 'triangle-exclamation'], ['none', 'Không hạn', 'infinity'], ['done', 'Đã xong', 'circle-check']];
+const RM_FILTERS = [['open', 'Chưa xong', 'list-check'], ['all', 'Tất cả', 'inbox'], ['today', 'Hôm nay', 'sun'], ['soon', 'Sắp tới', 'calendar-days'], ['overdue', 'Quá hạn', 'triangle-exclamation'], ['none', 'Không hạn', 'infinity'], ['done', 'Đã xong', 'circle-check']];
 
 class ReminderPage {
   constructor(api) {
     this.api = api; this.items = []; this.meta = null; this.bound = false; this.dead = false; this.q = ''; this.showDone = false; this.flash = null;
-    let f = 'all'; try { f = localStorage.getItem('rmFilter') || 'all'; } catch { /* bỏ qua */ }
-    this.filter = RM_FILTERS.some(x => x[0] === f) ? f : 'all';
+    let f = 'open'; try { f = localStorage.getItem('rmFilter') || 'open'; } catch { /* bỏ qua */ }
+    this.filter = RM_FILTERS.some(x => x[0] === f) ? f : 'open';
   }
   /** Rời trang: dừng bộ đếm, đóng menu (không vẽ vào trang khác) */
   dispose() { this.dead = true; clearInterval(this._iv); clearTimeout(this._flt); this.closeMenu(); }
@@ -57,33 +57,54 @@ class ReminderPage {
     if (!this._addDone && new URLSearchParams(location.search).get('add')) { this._addDone = true; try { history.replaceState(null, '', location.pathname); } catch { /* bỏ qua */ } this.openForm(null); }   // nút "+" nổi ở trang khác
     if (!this._iv) this._iv = setInterval(() => { if (!this._menu && !document.getElementById('rmForm').open) this.render(); }, 60000);   // việc tự chuyển nhóm theo thời gian
   }
-  counts() { const c = { all: 0, today: 0, soon: 0, overdue: 0, none: 0, done: 0 }; this.items.forEach(it => { const g = ReminderPage.group(it); c[g]++; if (g !== 'done') c.all++; }); return c; }
+  counts() { const c = { all: this.items.length, open: 0, today: 0, soon: 0, overdue: 0, none: 0, done: 0 }; this.items.forEach(it => { const g = ReminderPage.group(it); c[g]++; if (g !== 'done') c.open++; }); return c; }
+  /** Nhãn ngày của một mục: "Hôm nay · Thứ năm 19/11", "Ngày mai · …", "Hôm qua · …", "Thứ sáu 20/11", "03/02/2027" */
+  static dayLabel(ms) {
+    const d = new Date(ms), now = new Date(), p = ReminderPage.p2, diff = Math.round((ReminderPage.day0(d) - ReminderPage.day0(now)) / 864e5), dm = `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+    const full = `${RM_DOW[d.getDay()]} ${dm}${d.getFullYear() === now.getFullYear() ? '' : '/' + d.getFullYear()}`;
+    return diff === 0 ? `Hôm nay · ${full}` : diff === 1 ? `Ngày mai · ${full}` : diff === -1 ? `Hôm qua · ${full}` : full;
+  }
+  /** Đầu trang (mẫu #014): "Hôm nay" + vòng tiến độ xong / tổng số việc của HÔM NAY; xong hết thì chữ đổi sang "Xong hết việc hôm nay" */
+  head() {
+    const el = document.getElementById('rmHead'); if (!el) return;
+    const today = ReminderPage.day0(new Date()).getTime(), mine = this.items.filter(it => it.due_at != null && ReminderPage.day0(new Date(it.due_at)).getTime() === today);
+    const n = mine.filter(it => it.status === 'done').length, m = mine.length, all = m > 0 && n === m, late = this.items.filter(it => ReminderPage.group(it) === 'overdue').length;
+    const dt = new Date(), p = ReminderPage.p2, date = `${RM_DOW[dt.getDay()]}, ${p(dt.getDate())}/${p(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+    const sub2 = m ? (all ? 'Xong hết việc hôm nay' : `Còn ${m - n} việc hôm nay`) : 'Hôm nay chưa có việc nào';
+    const first = !el.firstChild; if (first) el.innerHTML = `<div class="rm-h-t"><b>Hôm nay</b><span class="rm-h-sub" aria-live="polite"><span class="s1"></span><span class="s2"></span></span><em class="rm-h-late" hidden></em></div>
+      <div class="rm-ring" aria-hidden="true"><svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="20"/><circle class="fg" cx="24" cy="24" r="20"/></svg><span class="rm-num"></span><span class="rm-done"><svg viewBox="0 0 16 16"><path d="M3.5 8.4l3 3 6-6.4"/></svg></span></div>`;
+    el.classList.toggle('is-all', all); el.classList.toggle('is-empty', !m); el.style.setProperty('--p', m ? (n / m).toFixed(3) : '0');
+    el.querySelector('.s1').textContent = date; el.querySelector('.s2').textContent = sub2; el.querySelector('.rm-num').textContent = m ? n + '/' + m : '';
+    const lt = el.querySelector('.rm-h-late'); lt.hidden = !late; lt.textContent = late ? `${late} việc quá hạn` : '';
+  }
   render() {
     const $ = id => document.getElementById(id), c = this.counts(), q = Utils.fold(this.q.trim());
     $('rmFilters').innerHTML = RM_FILTERS.map(([k, t, ic]) => `<button type="button" class="rm-f${this.filter === k ? ' on' : ''}${k === 'overdue' && c.overdue ? ' warn' : ''}" data-f="${k}" aria-pressed="${this.filter === k}"><i class="fa-solid fa-${ic}" aria-hidden="true"></i><span>${t}</span><b>${c[k]}</b></button>`).join('');
-    const hit = it => !q || Utils.fold(`${it.title} ${it.note || ''}`).includes(q);
-    const by = g => this.items.filter(it => ReminderPage.group(it) === g && hit(it)), sort = (g, l) => (g === 'done' ? l.sort((a, b) => b.done_at - a.done_at) : l);
-    const sect = (g, title, cls = '') => { const l = sort(g, by(g)); return l.length ? `<section class="rm-grp ${cls}" aria-label="${title}"><h3>${title} <span>${l.length}</span></h3><ul>${l.map(x => this.row(x)).join('')}</ul></section>` : ''; };
-    let html;
-    if (this.filter === 'all') {
-      html = sect('overdue', 'Quá hạn', 'late') + sect('today', 'Hôm nay') + sect('soon', 'Sắp tới') + sect('none', 'Không có hạn');
-      const dn = by('done');
-      if (dn.length) html += `<section class="rm-grp done"><button type="button" class="rm-tog" data-togdone aria-expanded="${this.showDone || !!q}"><i class="fa-solid fa-chevron-${this.showDone || q ? 'down' : 'right'}" aria-hidden="true"></i> Đã xong <span>${dn.length}</span></button>${this.showDone || q ? `<ul>${sort('done', dn).map(x => this.row(x)).join('')}</ul>` : ''}</section>`;
-    } else html = sect(this.filter, RM_FILTERS.find(x => x[0] === this.filter)[1], this.filter === 'overdue' ? 'late' : '');
+    this.head();
+    const hit = it => !q || Utils.fold(`${it.title} ${it.note || ''}`).includes(q), f = this.filter;
+    const list = this.items.filter(it => hit(it) && (f === 'all' || (f === 'open' ? it.status !== 'done' : ReminderPage.group(it) === f)));
+    // Xếp theo NGÀY (việc đã xong / chưa xong nằm lẫn trong cùng ngày, theo giờ); không hạn ở cuối. "Đã xong": theo ngày hoàn thành, mới nhất trước.
+    const doneView = f === 'done', when = it => (doneView ? it.done_at : it.due_at), days = new Map();
+    list.forEach(it => { const t = when(it), k = t == null ? 'none' : ReminderPage.day0(new Date(t)).getTime(); (days.get(k) || days.set(k, []).get(k)).push(it); });
+    const keys = [...days.keys()].sort((x, y) => (x === 'none') - (y === 'none') || (doneView ? y - x : x - y)), today = ReminderPage.day0(new Date()).getTime();
+    keys.forEach(k => days.get(k).sort((x, y) => (doneView ? y.done_at - x.done_at : (x.due_at ?? 1e15) - (y.due_at ?? 1e15) || x.id - y.id)));
+    const html = keys.map(k => { const l = days.get(k), late = l.some(x => ReminderPage.group(x) === 'overdue'), title = k === 'none' ? 'Không có hạn' : ReminderPage.dayLabel(k);
+      return `<section class="rm-grp${late ? ' late' : ''}${k === today ? ' today' : ''}" aria-label="${title}"><h3>${title} <span>${l.length}</span></h3><ul>${l.map(x => this.row(x)).join('')}</ul></section>`; }).join('');
     const empty = (ic, t, p, cta) => `<div class="rm-empty"><span class="rm-empty-ic"><i class="fa-solid fa-${ic}" aria-hidden="true"></i></span><b>${t}</b><p>${p}</p>${cta ? '<button type="button" class="btn" data-add><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm nhắc việc</button>' : ''}</div>`;
     $('rmList').innerHTML = html || (q ? empty('magnifying-glass', 'Không tìm thấy nhắc việc nào', 'Thử từ khóa khác hoặc xóa ô tìm kiếm.', false)
-      : this.filter === 'all' ? empty('bell', 'Chưa có nhắc việc nào', 'Ghi lại việc cần nhớ, đặt giờ, hệ thống sẽ nhắc bạn đúng lúc.', true)
-      : empty(this.filter === 'done' ? 'circle-check' : 'check-double', 'Không có việc trong nhóm này', 'Chọn nhóm khác hoặc thêm nhắc việc mới.', true));
+      : !this.items.length ? empty('bell', 'Chưa có nhắc việc nào', 'Ghi lại việc cần nhớ, đặt giờ, hệ thống sẽ nhắc bạn đúng lúc.', true)
+      : f === 'open' ? empty('check-double', 'Bạn đã xong hết việc', 'Không còn việc nào chưa xong. Chọn "Tất cả" để xem lại hoặc thêm nhắc việc mới.', true)
+      : empty(f === 'done' ? 'circle-check' : 'check-double', 'Không có việc trong nhóm này', 'Chọn nhóm khác hoặc thêm nhắc việc mới.', true));
     if (this._fl) { const li = document.querySelector(`#rmList .rm-item[data-id="${this._fl}"]`); if (li) li.classList.add('flash'); }   // đang nháy sáng: giữ hiệu ứng qua lần vẽ lại
   }
   row(it) {
     const e = Utils.esc, done = it.status === 'done', g = ReminderPage.group(it), rep = it.repeat !== 'none';
-    const meta = [it.due_at != null ? `<span class="rm-when${g === 'overdue' ? ' late' : ''}"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${e(ReminderPage.when(it))}${g === 'overdue' ? ` · quá hạn ${ReminderPage.late(it)}` : ''}</span>` : '',
+    const meta = [it.category ? `<span class="rm-tag cat" title="Danh mục"><i class="fa-solid fa-ticket" aria-hidden="true"></i> ${e(it.category)}</span>` : '', it.due_at != null ? `<span class="rm-when${g === 'overdue' ? ' late' : ''}"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${e(ReminderPage.when(it))}${g === 'overdue' ? ` · quá hạn ${ReminderPage.late(it)}` : ''}</span>` : '',
       rep ? `<span class="rm-tag" title="Lặp lại"><i class="fa-solid fa-repeat" aria-hidden="true"></i> ${e((RM_REPEAT.find(x => x[0] === it.repeat) || [])[1] || '')}${it.rep_every > 1 && RM_UNIT[it.repeat] ? ` (mỗi ${it.rep_every} ${RM_UNIT[it.repeat]})` : ''}</span>` : '',
       it.priority === 'high' ? '<span class="rm-tag hi"><i class="fa-solid fa-flag" aria-hidden="true"></i> Ưu tiên cao</span>' : '',
       it.task_id ? `<a class="rm-tag lnk" href="tasks.html?task=${it.task_id}"><i class="fa-solid fa-link" aria-hidden="true"></i> Đã chuyển thành nhiệm vụ</a>` : ''].filter(Boolean).join('');
     return `<li class="rm-item${done ? ' is-done' : ''}${g === 'overdue' ? ' is-late' : ''}${it.priority === 'high' ? ' is-high' : ''}" data-id="${it.id}">
-      <button type="button" class="rm-check" data-check role="checkbox" aria-checked="${done}" aria-label="${done ? 'Mở lại' : 'Đánh dấu xong'}: ${e(it.title)}"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
+      <button type="button" class="rm-check" data-check role="checkbox" aria-checked="${done}" aria-label="${done ? 'Mở lại' : 'Đánh dấu xong'}: ${e(it.title)}"><span class="rm-box" aria-hidden="true"><svg viewBox="0 0 26 26"><path d="M7.5 13.5l3.8 3.8 7.4-8"/></svg></span></button>
       <div class="rm-body"><div class="rm-title">${e(it.title)}</div>${it.note ? `<div class="rm-note">${e(it.note)}</div>` : ''}${meta ? `<div class="rm-meta">${meta}</div>` : ''}</div>
       <div class="rm-acts">${!done && !rep && !it.task_id && this.meta && this.meta.canCreate ? `<button type="button" data-conv aria-label="Chuyển thành nhiệm vụ: ${e(it.title)}" title="Chuyển thành nhiệm vụ"><i class="fa-solid fa-list-check" aria-hidden="true"></i></button>` : ''}${done ? '' : `<button type="button" data-snooze aria-haspopup="menu" aria-label="Hoãn nhắc: ${e(it.title)}" title="Hoãn nhắc"><i class="fa-regular fa-bell-slash" aria-hidden="true"></i></button>`}
         <button type="button" data-edit aria-label="Sửa: ${e(it.title)}" title="Sửa"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
@@ -98,7 +119,6 @@ class ReminderPage {
     $('rmSearch').oninput = ev => { this.q = ev.target.value; this.render(); };
     $('rmList').onclick = async ev => {
       if (ev.target.closest('[data-add]')) return this.openForm(null);
-      if (ev.target.closest('[data-togdone]')) { this.showDone = !this.showDone; return this.render(); }
       const li = ev.target.closest('.rm-item'); if (!li) return; const id = +li.dataset.id, it = this.items.find(x => x.id === id); if (!it) return;
       if (ev.target.closest('[data-check]')) return this.toggle(it);
       if (ev.target.closest('[data-edit]')) return this.openForm(it);
@@ -113,9 +133,14 @@ class ReminderPage {
   async refresh() { this.items = await this.api.req('GET', '/api/todos?status=all'); if (this.dead) return; this.render(); if (this.flash) { this.flashRow(this.flash); this.flash = null; } }
   async toggle(it) {
     try {
-      const r = await this.api.req('POST', `/api/todos/${it.id}/${it.status === 'done' ? 'reopen' : 'done'}`, {}); await this.refresh();
-      Utils.toast(it.status === 'done' ? 'Đã mở lại việc' : r.next ? `Đã xong · lần kế tiếp: ${ReminderPage.when(r.next)}` : 'Đã xong');
-    } catch (err) { Dlg.alert(err.message); }
+      const li = document.querySelector(`#rmList .rm-item[data-id="${it.id}"]`), was = it.status === 'done';
+      if (li) { li.classList.toggle('is-done', !was); const b = li.querySelector('[data-check]'); if (b) b.setAttribute('aria-checked', String(!was)); }   // đổi hình ngay: ô tick vẽ nét, gạch ngang chạy
+      it.status = was ? 'open' : 'done'; this.head();
+      const r = await this.api.req('POST', `/api/todos/${it.id}/${was ? 'reopen' : 'done'}`, {});
+      if (li && !matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise(ok => setTimeout(ok, 650));   // cho hiệu ứng chạy hết rồi mới vẽ lại (việc xong biến mất khỏi "Chưa xong")
+      await this.refresh();
+      Utils.toast(was ? 'Đã mở lại việc' : r.next ? `Đã xong · lần kế tiếp: ${ReminderPage.when(r.next)}` : 'Đã xong');
+    } catch (err) { this.refresh().catch(() => {}); Dlg.alert(err.message); }
   }
   flashRow(id) {
     const li = document.querySelector(`#rmList .rm-item[data-id="${id}"]`); if (!li) return;
@@ -126,7 +151,7 @@ class ReminderPage {
   deepLink() {
     if (this._deep) return; this._deep = true; const id = +new URLSearchParams(location.search).get('id'); if (!id) return;
     const it = this.items.find(x => x.id === id); if (!it) return Utils.toast('Không tìm thấy việc này (có thể đã xóa).', 'err');
-    this.filter = 'all'; if (it.status === 'done') this.showDone = true; this.render(); this.flashRow(id);
+    this.filter = 'all'; this.render(); this.flashRow(id);
   }
 
   // ===== Menu hoãn nhắc (hộp riêng, không dùng <select>) =====

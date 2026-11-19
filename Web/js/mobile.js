@@ -64,7 +64,7 @@ const Mobile = {
     const out = [];
     document.querySelectorAll('.app-sidebar nav a[href]').forEach(a => {
       const href = a.getAttribute('href');
-      if (fixed.includes(href) || href === 'taisan.html' || !this.dutyOk(a)) return;   // Lần 244: Tài sản vào bằng nút chuyển chức năng (lưới 9 chấm)
+      if (fixed.includes(href) || href === 'taisan.html' || /qlvb/.test(href) || !this.dutyOk(a)) return;   // Lần 322: bỏ nút Quản lý văn bản khỏi giao diện điện thoại   // Lần 244: Tài sản vào bằng nút chuyển chức năng (lưới 9 chấm)
       out.push({ href, label: this.LABEL[href] || a.textContent.trim(), icon: this.iconOf(a), ext: a.target === '_blank' });
     });
     if (document.body.classList.contains('is-admin') && !out.some(x => x.href === 'admin.html')) out.push({ href: 'admin.html', label: 'Quản trị', icon: 'fa-solid fa-screwdriver-wrench' });
@@ -112,15 +112,19 @@ const Mobile = {
   /** Bảng → thẻ: gắn data-label (tên cột) cho từng ô để CSS điện thoại hiện "Tên cột: giá trị". Theo dõi bảng vẽ lại (MutationObserver) */
   cards() {
     // Ô tiêu đề thẻ (m-head): cột đầu tiên đang hiện, bỏ cột STT / ô chọn; ô thao tác (m-acts): cột "Thao tác" hoặc chỉ chứa nút
-    const SKIP = /^(STT|TT|#|)$/;
+    const SKIP = /^(STT|TT|#|)$/, hc = new Map();
+    // Lần 316: ĐỌC trước (cột tiêu đề thẻ: xét kiểu hiển thị của dòng đầu, một lần cho cả bảng) rồi mới GHI nhãn / lớp cho mọi dòng. Trước đây getComputedStyle nằm xen giữa các lần ghi
+    // → trình duyệt tính lại bố cục liên tục (đo trên điện thoại giả lập: ~0,55 giây CPU mỗi lần mở Tổng quan)
     const label = table => {
       const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
       if (!heads.length) return;
-      let headCol = -1;
-      table.querySelectorAll('tbody tr').forEach(tr => {
-        if (tr.children.length < 2) return;                                         // dòng gộp (trống, tiêu đề nhóm)
-        if (headCol < 0 && this.mq.matches)
-          headCol = [...tr.children].findIndex((td, i) => !SKIP.test(heads[i] || '') && getComputedStyle(td).display !== 'none' && !td.querySelector('input[type="checkbox"]'));
+      const rows = [...table.querySelectorAll('tbody tr')].filter(tr => tr.children.length >= 2);   // bỏ dòng gộp (trống, tiêu đề nhóm)
+      if (!rows.length) return;
+      // nhớ theo bảng (mã bảng + dòng tiêu đề): vẽ lại / quay lại trang bằng SPA không phải đo lại (mỗi lần đo ép tính lại CSS cả trang); đổi khổ màn hình thì xóa (all bên dưới)
+      const hk = (table.id || '') + '|' + heads.join('|');
+      let headCol = hc.get(hk);
+      if (headCol === undefined) { headCol = [...rows[0].children].findIndex((td, i) => !SKIP.test(heads[i] || '') && !td.querySelector('input[type="checkbox"]') && getComputedStyle(td).display !== 'none'); if (table.id) hc.set(hk, headCol); }
+      rows.forEach(tr => {
         let c = 0;
         [...tr.children].forEach((td, i) => {
           const h = heads[c] || ''; if (td.dataset.label !== h) td.dataset.label = h;
@@ -139,10 +143,21 @@ const Mobile = {
     });
     // Chỉ làm khi đang ở khổ điện thoại (máy tính không cần nhãn); xoay / kéo cửa sổ qua ngưỡng 860px thì gắn lại
     const all = () => { if (this.mq.matches) document.querySelectorAll('.table-wrap table').forEach(label); };
-    all(); this.mq.addEventListener('change', all);
-    let pend = false;
-    new MutationObserver(() => { if (pend || !this.mq.matches) return; pend = true; requestAnimationFrame(() => { pend = false; all(); }); })
-      .observe(document.querySelector('main') || document.body, { childList: true, subtree: true });
+    all(); this.mq.addEventListener('change', () => { hc.clear(); all(); });
+    addEventListener('orientationchange', () => hc.clear());
+    // Lần 316: chỉ gắn lại nhãn cho BẢNG VỪA ĐỔI (trước: mọi thay đổi trong <main> — kể cả số đếm chạy ở Tổng quan, mỗi khung hình — đều gắn lại toàn bộ các bảng).
+    // Làm ngay trong lượt theo dõi (không chờ requestAnimationFrame): lúc chuyển trang SPA trình duyệt ngừng vẽ, chờ khung hình thì thẻ trang mới hiện ra thiếu nhãn rồi mới "nhảy"
+    const TB = '.table-wrap table';
+    new MutationObserver(ms => {
+      if (!this.mq.matches) return;
+      const dirty = new Set();
+      for (const m of ms) {
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement, t = el && el.closest(TB);
+        if (t) { dirty.add(t); continue; }
+        m.addedNodes.forEach(n => { if (n.nodeType !== 1) return; if (n.matches(TB)) dirty.add(n); else n.querySelectorAll(TB).forEach(x => dirty.add(x)); });
+      }
+      dirty.forEach(t => { if (t.isConnected) label(t); });
+    }).observe(document.querySelector('main') || document.body, { childList: true, subtree: true });
   },
 
   /** Nút tròn dấu cộng trôi nổi góc dưới phải (kiểu NinhbinhWork): bấm → bung "Thêm nhiệm vụ" (trên) và "Nhắn tin cho…" (dưới), dấu cộng xoay thành X;

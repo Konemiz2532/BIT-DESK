@@ -20,6 +20,7 @@
           <button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button>
           <button type="button" data-tab="features" class="need-full root-only"><i class="fa-solid fa-toggle-on"></i> Chức năng theo tổ chức</button>
           <button type="button" data-tab="orgcfg" class="need-full so-admin-only"><i class="fa-solid fa-gear"></i> Cấu hình tổ chức</button>
+          <button type="button" data-tab="feedback" class="root-only"><i class="fa-solid fa-bullhorn"></i> Phản ánh <span class="count" id="cFb"></span></button>
           <button type="button" data-tab="system" class="root-only"><i class="fa-solid fa-server"></i> Hệ thống</button>
         </nav>
 
@@ -142,6 +143,16 @@
             Tổ chức nào cũng phải tự tải file mẫu của mình (có thông tin bên giao, tên tổ chức, tên tỉnh). Trong file Word dùng chỗ điền: <code>{{MA_BIEN_BAN}}</code> (bắt buộc), <code>{{DON_VI}}</code>, <code>{{NGAY}}</code>, <code>{{THANG}}</code>, <code>{{NAM}}</code>, <code>{{TEN_SO}}</code>, <code>{{TEN_SO_HOA}}</code>;
             bảng danh sách thiết bị có ô đầu tiên là <b>TT</b>, kèm một dòng mẫu bên dưới dòng tiêu đề.</p>
           <div id="ocBody"></div>
+        </div>
+
+        <div class="tab-pane" data-pane="feedback" hidden>
+          <div class="toolbar">
+            <select id="fbStatus" aria-label="Lọc theo trạng thái"><option value="">Tất cả trạng thái</option><option value="new">Chờ tiếp nhận</option><option value="doing">Đang xử lý</option><option value="done">Đã trả kết quả</option><option value="declined">Đã từ chối</option></select>
+            <select id="fbKind" aria-label="Lọc theo loại"><option value="">Tất cả loại</option><option value="idea">Góp ý</option><option value="bug">Báo lỗi</option><option value="feature">Đề xuất chức năng</option></select>
+          </div>
+          <div class="table-wrap"><table id="fbTable">
+            <thead><tr><th>Phiếu</th><th>Loại</th><th>Nội dung (ẩn danh)</th><th>Trang / phiên bản</th><th>Trạng thái</th><th>Kết quả / lý do từ chối</th></tr></thead>
+            <tbody></tbody></table></div>
         </div>
 
         <div class="tab-pane" data-pane="system" hidden>
