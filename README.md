@@ -1,4 +1,4 @@
-# Project-91 — BIT Desk
+# BIT DESK by BIT DX STUDIO
 
 **BIT Desk** là hệ sinh thái dùng chung một tài khoản và một tên miền, gồm bốn chức năng lớn (mỗi chức năng một giao diện riêng, cùng một phong cách, khác màu chủ đạo):
 
