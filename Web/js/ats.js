@@ -969,7 +969,7 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
   let busy = 0;
   async function renderAccount() {
     if (SettingsEmbed.mounted() && view.dataset.v === 'account') return;   // chỉ đổi mục bên trong (#account/notify…): trang Cài đặt tự xử lý
-    $('fxTitle').textContent = TITLES.account; document.title = TITLES.account + ' · Quản lý tài sản';
+    $('fxTitle').textContent = SettingsEmbed.title(); document.title = SettingsEmbed.title() + ' · Quản lý tài sản';
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.remove('on')); $('fxNav').classList.remove('ind');   // không mục nào được chọn: ẩn vạch đang chọn
     const my = ++busy; view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>'; view.dataset.v = 'account';
     try { await SettingsEmbed.mount(view, () => my === busy); if (my === busy) { view.classList.remove('fx-enter'); if (!UI.REDUCE) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = 0; } }
@@ -977,7 +977,7 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
   }
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
-    if (window.SettingsEmbed) { if (v === 'account') return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
+    if (window.SettingsEmbed) { if (SettingsEmbed.isRoute(v0)) return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
     if (v0 === 'asset' && sub) return openByCode(decodeURIComponent(sub));   // mã QR trên nhãn: taisan.html#asset/<mã>
     if (['cks', 'device', 'other'].includes(v) && !A.groups[v]) v = 'overview';
     if (v === 'units' && !A.groups.cks) v = 'overview'; if (v === 'access' && !A.canAssign) v = 'overview'; if (['stock', 'depr'].includes(v) && !(A.groups.device || A.groups.other)) v = 'overview';

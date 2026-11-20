@@ -5,7 +5,7 @@ const scrypt = promisify(crypto.scrypt);
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
 
 fs.mkdirSync(path.dirname(cfg.ACCOUNTS_DB), { recursive: true });
-const adb = open(cfg.ACCOUNTS_DB);
+const adb = open(cfg.ACCOUNTS_DB, 'snapshot-accounts.sql');
 adb.exec('PRAGMA foreign_keys = ON');
 adb.exec(fs.readFileSync(path.join(__dirname, 'accounts.sql'), 'utf8'));
 // Nâng cấp CSDL tài khoản tạo bởi bản cũ: thêm cột hồ sơ, admin_key, mở khóa phiên
@@ -993,7 +993,7 @@ async function handle(req, res, p, readBody, send) {
 
   const user = sessionUser(req, res);
   if (p === '/api/auth/ping' && m === 'POST') return user ? send(res, 200, { session: user.session }) : send(res, 401, { error: 'Phiên đăng nhập đã hết hạn' }), true; // web báo đang thao tác / hỏi giờ hết phiên
-  if (p === '/api/auth/me' && m === 'GET') return user ? send(res, 200, { user: { ...(({ sid, ...u }) => u)(user), fin: require('./finance').allowed(user), qlts: require('./assets').anyAccess(user), qltsOn: !!require('./config-server').QLTS, hts: require('./hts').pageOk(user) } }) : send(res, 401, { error: 'Chưa đăng nhập' }), true; // fin: có nút Quản lý chi tiêu (Lần 92)
+  if (p === '/api/auth/me' && m === 'GET') return user ? send(res, 200, { user: { ...(({ sid, ...u }) => u)(user), fin: require('./finance').allowed(user), qlts: require('./assets').anyAccess(user), qltsOn: !!require('./config-server').QLTS, hts: require('./hts').pageOk(user), hr: require('./hr').pageOk(user) } }) : send(res, 401, { error: 'Chưa đăng nhập' }), true; // fin: có nút Quản lý chi tiêu (Lần 92)
   if (!user) return send(res, 401, { error: 'Chưa đăng nhập', code: 'UNAUTHENTICATED' }), true;
 
   if (p === '/api/auth/password' && m === 'POST') {

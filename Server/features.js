@@ -11,6 +11,10 @@ const FEATURES = [
   { key: 'meetings', label: 'Lịch họp (đặt họp, phòng họp trên Lịch công tác)', def: true, pages: [], api: ['/api/meetings'] },
   { key: 'todo', label: 'Nhắc việc cá nhân', def: true, pages: ['reminders.html'], api: ['/api/todos'] },
   { key: 'qlhttt', label: 'Quản lý hệ thống thông tin (HTTT, sự cố)', def: false, pages: ['qlhttt.html'], api: ['/api/hts'] },
+  // Lần 354: QLNS (chức năng lớn thứ 5) — 3 phần bật riêng: hồ sơ + đơn từ (hr), chấm công (hr_att), tiền lương (hr_pay). Mặc định tắt
+  { key: 'hr', label: 'Quản lý nhân sự: hồ sơ, hợp đồng, ngày lễ (đơn từ sắp có)', def: false, strict: true, pages: ['nhansu.html'], api: ['/api/hr'] },
+  { key: 'hr_att', label: 'Quản lý nhân sự: chấm công, bảng công (sắp có)', def: false, strict: true, pages: [], api: [] },
+  { key: 'hr_pay', label: 'Quản lý nhân sự: tiền lương (sắp có)', def: false, strict: true, pages: [], api: [] },
   { key: 'propsign', label: 'Ký số phiếu đề nghị (người trình + trưởng phòng, token VGCA)', def: false, pages: [], api: [] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },
   // Lần 195: bật QLTS (cfg.QLTS) → "Chứng thư số" thay bằng "Quản lý tài sản" (migrate-qlts.js chép bật / tắt của từng tổ chức từ cts sang qlts)
@@ -25,6 +29,7 @@ function on(orgId, key, defId) {
   const f = byKey[key]; if (!f) return true;
   const r = orgId == null ? null : db.prepare('SELECT enabled FROM org_features WHERE org_id = ? AND feature = ?').get(orgId, key);
   if (r) return !!r.enabled;
+  if (f.strict) return orgId == null ? true : f.def;   // Lần 354: chức năng mới (QLNS) KHÔNG tự bật cho tổ chức mặc định — root bật từng tổ chức
   return orgId == null || orgId === defId ? true : f.def;
 }
 /** { key: true/false } cho một tổ chức */

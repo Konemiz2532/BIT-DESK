@@ -21,6 +21,12 @@ CREATE INDEX IF NOT EXISTS hts_inc_sys ON hts_incidents (system_id); CREATE INDE
 
 try { db.exec('ALTER TABLE hts_systems ADD COLUMN maint_every INTEGER NOT NULL DEFAULT 0'); } catch { /* đã có */ }   // Lần 290: bảo trì định kỳ (số tháng; 0 = không)
 try { db.exec("ALTER TABLE hts_systems ADD COLUMN maint_next TEXT NOT NULL DEFAULT ''"); } catch { /* đã có */ }
+// Lần 351: hình thức có hệ thống (phần lớn phần mềm là THUÊ dịch vụ) + nhà cung cấp chính, nhập ngay ở phần đầu hộp (bảng hts_vendors vẫn giữ cho hợp đồng chi tiết)
+try { db.exec("ALTER TABLE hts_systems ADD COLUMN supply TEXT NOT NULL DEFAULT ''"); } catch { /* đã có */ }
+try { db.exec("ALTER TABLE hts_systems ADD COLUMN supplier TEXT NOT NULL DEFAULT ''"); } catch { /* đã có */ }
+// Lần 352: danh sách gợi ý TỰ NHỚ theo cơ quan pháp nhân (nhà cung cấp, nơi đặt): gõ tên mới một lần, lần sau tự hiện trong gợi ý (kể cả khi hệ thống đó bị xoá)
+db.exec('CREATE TABLE IF NOT EXISTS hts_lists (legal_id INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS hts_lists_u ON hts_lists (legal_id, kind, name COLLATE NOCASE)');
 db.exec(`
 CREATE TABLE IF NOT EXISTS hts_events (id INTEGER PRIMARY KEY AUTOINCREMENT, system_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Khác', text TEXT NOT NULL DEFAULT '', user_id INTEGER, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS hts_links (id INTEGER PRIMARY KEY AUTOINCREMENT, from_system_id INTEGER NOT NULL, to_system_id INTEGER, to_external TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'API', direction TEXT NOT NULL DEFAULT 'Cung cấp', data TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Đang hoạt động', note TEXT NOT NULL DEFAULT '', created_by INTEGER, created_at INTEGER NOT NULL);
@@ -29,11 +35,12 @@ CREATE INDEX IF NOT EXISTS hts_ev_sys ON hts_events (system_id); CREATE INDEX IF
 const KINDS = ['Phần mềm', 'Cổng / trang thông tin', 'Cơ sở dữ liệu', 'Nền tảng số', 'Ứng dụng nội bộ', 'Dịch vụ công trực tuyến', 'Khác'];
 const STATUS = ['Kế hoạch', 'Đang xây dựng', 'Vận hành thử', 'Vận hành', 'Đang nâng cấp', 'Tạm dừng', 'Ngừng vận hành'];
 const HOSTING = ['Trung tâm dữ liệu tỉnh', 'Tại đơn vị', 'Thuê dịch vụ đám mây', 'Nhà cung cấp', 'Khác'];
-const SCOPES = ['Nội bộ', 'Liên thông', 'Người dân – doanh nghiệp'];
+const SCOPES = ['Nội bộ', 'Nội tỉnh', 'Liên thông', 'Công cộng', 'Người dân – doanh nghiệp'];
+const SUPPLY = ['Thuê dịch vụ', 'Đầu tư / mua sắm', 'Tự xây dựng', 'Được cấp / dùng chung'];
 const IN_KINDS = ['Mất kết nối', 'Lỗi chức năng', 'Chậm / quá tải', 'Mất dữ liệu', 'Tấn công / mã độc', 'Khác'];
 const IN_LEVEL = ['Thấp', 'Trung bình', 'Cao', 'Nghiêm trọng'], IN_STATUS = ['Mới', 'Đang xử lý', 'Đã khắc phục', 'Đóng'];
 const EV_KINDS = ['Triển khai', 'Nâng cấp', 'Bảo trì', 'Chuyển hạ tầng', 'Tạm dừng', 'Ngừng vận hành', 'Khác'], LINK_KINDS = ['API', 'LGSP', 'NDXP', 'Đồng bộ CSDL', 'Tệp', 'Khác'], LINK_DIR = ['Cung cấp', 'Sử dụng', 'Hai chiều'], LINK_ST = ['Đang hoạt động', 'Đang xây dựng', 'Tạm ngừng', 'Đã ngừng'], MAINT = [0, 1, 3, 6, 12];
-const PEOPLE_ROLES = ['Phụ trách chính', 'Quản trị kỹ thuật', 'Đầu mối hỗ trợ'], VENDOR_ROLES = ['Phát triển', 'Bảo trì', 'Hạ tầng', 'Khác'];
+const PEOPLE_ROLES = ['Phụ trách chính', 'Quản trị kỹ thuật', 'Đầu mối hỗ trợ'], VENDOR_ROLES = ['Cho thuê dịch vụ', 'Phát triển', 'Bảo trì', 'Hạ tầng', 'Khác'];
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const txt = (v, max = 500) => String(v ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim().slice(0, max);
 const pick = (v, list, def) => list.includes(v) ? v : def;
@@ -88,7 +95,7 @@ const incView = (r, sys) => ({ ...r, system_name: sys ? sys.name : '', system_co
 const NAMES = () => new Map(adb.prepare('SELECT id, full_name, username FROM users').all().map(x => [x.id, x.full_name || x.username]));
 
 function detail(u, s, p) {
-  const names = NAMES(), out = { ...sysRow(s, p), short_name: s.short_name, purpose: s.purpose, hosting: s.hosting, users_scope: s.users_scope, go_live: s.go_live, retired: s.retired, note: p.full ? s.note : '', created_by: names.get(s.created_by) || '', created_at: s.created_at, updated_at: s.updated_at, can: { manage: p.manage, full: p.full } };
+  const names = NAMES(), out = { ...sysRow(s, p), short_name: s.short_name, purpose: s.purpose, hosting: s.hosting, users_scope: s.users_scope, supply: s.supply, supplier: s.supplier, go_live: s.go_live, retired: s.retired, note: p.full ? s.note : '', created_by: names.get(s.created_by) || '', created_at: s.created_at, updated_at: s.updated_at, can: { manage: p.manage, full: p.full } };
   out.people = db.prepare('SELECT * FROM hts_people WHERE system_id = ? ORDER BY id').all(s.id).map(x => ({ id: x.id, user_id: x.user_id, name: x.user_id ? names.get(x.user_id) || x.name : x.name, role: x.role, phone: x.phone }));
   out.maint_every = s.maint_every; out.maint_next = s.maint_next;
   if (p.full) {
@@ -111,12 +118,24 @@ function visibleSystems(u) {
 }
 
 // ===== Ghi dữ liệu hệ thống =====
+// Lần 352: nhớ tên nhà cung cấp / nơi đặt đã gõ (theo cơ quan pháp nhân của người nhập) để gợi ý lần sau
+const legalKey = u => { const h = home(u); return h ? (legal.legalOf(h.id) || h).id : 0; };
+function remember(u, kind, name) { name = txt(name, 200); if (!name) return; try { db.prepare('INSERT OR IGNORE INTO hts_lists (legal_id, kind, name, created_at) VALUES (?,?,?,?)').run(legalKey(u), kind, name, Date.now()); } catch { /* bỏ qua */ } }
+/** Gợi ý theo loại: mặc định + đã nhớ + đang dùng ở các hệ thống người này thấy (n = số hệ thống đang dùng) */
+function lookup(u, kind, defaults = []) {
+  const m = new Map(), add = (n, c) => { n = String(n || '').trim(); if (!n) return; const k = n.toLowerCase(), x = m.get(k); if (x) x.n += c; else m.set(k, { name: n, n: c }); };
+  defaults.forEach(n => add(n, 0));
+  db.prepare('SELECT name FROM hts_lists WHERE legal_id = ? AND kind = ?').all(legalKey(u), kind).forEach(r => add(r.name, 0));
+  for (const [s] of visibleSystems(u)) { add(kind === 'supplier' ? s.supplier : s.hosting, 1); if (kind === 'supplier') for (const v of db.prepare('SELECT name FROM hts_vendors WHERE system_id = ?').all(s.id)) add(v.name, 1); }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'vi')).slice(0, 300);
+}
 const ownerOk = (u, id) => legal.ownerChoices(u).some(n => n.id === +id);
 const nodeInScope = (u, id) => u.role === 'root' ? !!adb.prepare('SELECT 1 FROM departments WHERE id = ?').get(+id) : legal.sees(legal.scope(u), +id);
 function cleanSys(u, d, cur) {
   const v = {
     name: txt(d.name, 200), short_name: txt(d.short_name, 60), kind: pick(d.kind, KINDS, cur ? cur.kind : KINDS[0]), purpose: txt(d.purpose, 1000), url: txt(d.url, 500), status: pick(d.status, STATUS, cur ? cur.status : 'Vận hành'),
-    go_live: day(d.go_live), retired: day(d.retired), hosting: pick(d.hosting, HOSTING, ''), users_scope: pick(d.users_scope, SCOPES, ''), note: txt(d.note, 2000) };
+    go_live: day(d.go_live), retired: day(d.retired), hosting: d.hosting !== undefined ? txt(d.hosting, 100) : (cur ? cur.hosting : ''), users_scope: pick(d.users_scope, SCOPES, ''), note: txt(d.note, 2000),
+    supply: d.supply !== undefined ? pick(d.supply, SUPPLY, '') : (cur ? cur.supply : ''), supplier: d.supplier !== undefined ? txt(d.supplier, 200) : (cur ? cur.supplier : '') };
   if (!v.name) throw fail('Hãy nhập tên hệ thống.');
   v.maint_every = d.maint_every !== undefined ? (MAINT.includes(+d.maint_every) ? +d.maint_every : 0) : (cur ? cur.maint_every : 0);
   v.maint_next = v.maint_every ? (day(d.maint_next) || (cur && cur.maint_next) || addMonths(todayIso(), v.maint_every)) : '';
@@ -126,7 +145,7 @@ function cleanSys(u, d, cur) {
   if (!cur || v.operator_node_id !== cur.operator_node_id) if (!nodeInScope(u, v.operator_node_id)) throw fail('Đơn vị vận hành không thuộc phạm vi của bạn.');
   return v;
 }
-const SYS_COLS = ['maint_every', 'maint_next', 'name', 'short_name', 'kind', 'purpose', 'url', 'status', 'go_live', 'retired', 'hosting', 'users_scope', 'note', 'owner_node_id', 'operator_node_id'];
+const SYS_COLS = ['supply', 'supplier', 'maint_every', 'maint_next', 'name', 'short_name', 'kind', 'purpose', 'url', 'status', 'go_live', 'retired', 'hosting', 'users_scope', 'note', 'owner_node_id', 'operator_node_id'];
 function savePeople(id, list) {
   db.prepare('DELETE FROM hts_people WHERE system_id = ?').run(id);
   for (const x of (Array.isArray(list) ? list : []).slice(0, 30)) { const uid = +x.user_id || null; if (!uid && !txt(x.name)) continue; db.prepare('INSERT INTO hts_people (system_id, user_id, name, role, phone) VALUES (?,?,?,?,?)').run(id, uid, txt(x.name, 120), pick(x.role, PEOPLE_ROLES, PEOPLE_ROLES[0]), txt(x.phone, 30)); }
@@ -185,18 +204,18 @@ function cleanLink(u, d, s, sc, cur) {
   return v;
 }
 // Nhập Excel
-const IMP_HEAD = ['Tên hệ thống *', 'Tên viết tắt', 'Loại', 'Chức năng chính', 'Địa chỉ truy cập', 'Trạng thái', 'Nơi đặt', 'Đối tượng sử dụng', 'Ngày đưa vào vận hành (dd/mm/yyyy)', 'Ghi chú'];
+const IMP_HEAD = ['Tên hệ thống *', 'Tên viết tắt', 'Loại', 'Chức năng chính', 'Địa chỉ truy cập', 'Trạng thái', 'Nơi đặt', 'Đối tượng sử dụng', 'Ngày đưa vào vận hành (dd/mm/yyyy)', 'Ghi chú', 'Hình thức', 'Nhà cung cấp'];
 const impDay = s => { const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(String(s || '').trim()); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : DAY.test(String(s || '').trim()) ? String(s).trim() : ''; };
 function parseImport(u, rows) {
   const h = home(u), L = legal.legalOf(h.id) || h, ready = [], skipped = [], seen = new Set(db.prepare('SELECT name, operator_node_id FROM hts_systems WHERE deleted_at IS NULL').all().map(r => r.name.toLowerCase() + '|' + r.operator_node_id));
   const body = rows.slice(1).map((r, i) => [i + 2, r]).filter(([, r]) => r.some(c => String(c).trim())).slice(0, 500);
   for (const [line, r] of body) {
-    const [name, short, kind, purpose, url, status, hosting, usersScope, golive, note] = r.map(c => String(c ?? '').trim());
+    const [name, short, kind, purpose, url, status, hosting, usersScope, golive, note, supply = '', supplier = ''] = r.map(c => String(c ?? '').trim());
     if (!name) { skipped.push({ line, reason: 'Thiếu tên hệ thống' }); continue; }
     const bad = (val, list, label) => val && !list.includes(val) ? `${label} "${val}" không có trong danh mục` : '';
-    const err = bad(kind, KINDS, 'Loại') || bad(status, STATUS, 'Trạng thái') || bad(hosting, HOSTING, 'Nơi đặt') || bad(usersScope, SCOPES, 'Đối tượng'); if (err) { skipped.push({ line, name, reason: err }); continue; }
+    const err = bad(kind, KINDS, 'Loại') || bad(status, STATUS, 'Trạng thái') || bad(usersScope, SCOPES, 'Đối tượng') || bad(supply, SUPPLY, 'Hình thức'); if (err) { skipped.push({ line, name, reason: err }); continue; }
     const key = name.toLowerCase() + '|' + h.id; if (seen.has(key)) { skipped.push({ line, name, reason: 'Đã có hệ thống cùng tên ở đơn vị này' }); continue; } seen.add(key);
-    ready.push({ line, v: { name: name.slice(0, 200), short_name: short.slice(0, 60), kind: kind || KINDS[0], purpose: purpose.slice(0, 1000), url: url.slice(0, 500), status: status || 'Vận hành', go_live: impDay(golive), retired: '', hosting, users_scope: usersScope, note: note.slice(0, 2000), maint_every: 0, maint_next: '', owner_node_id: L.id, operator_node_id: h.id } });
+    ready.push({ line, v: { name: name.slice(0, 200), short_name: short.slice(0, 60), kind: kind || KINDS[0], purpose: purpose.slice(0, 1000), url: url.slice(0, 500), status: status || 'Vận hành', go_live: impDay(golive), retired: '', hosting, users_scope: usersScope, note: note.slice(0, 2000), supply, supplier: supplier.slice(0, 200), maint_every: 0, maint_next: '', owner_node_id: L.id, operator_node_id: h.id } });
   }
   return { ready, skipped, total: body.length };
 }
@@ -265,8 +284,10 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     if (p === '/api/hts/meta' && m === 'GET') {
       const ms = mgmtSet(u, sc), nodes = u.role === 'root' ? adb.prepare('SELECT id, name, level FROM departments ORDER BY level, sort_order, id').all() : [...sc.see].map(i => ({ id: i, name: nameOfNode(i), level: (adb.prepare('SELECT level FROM departments WHERE id = ?').get(i) || {}).level })).filter(n => n.name);
       const users = adb.prepare('SELECT id, full_name, username, department_id, org_id FROM users WHERE active = 1 ORDER BY full_name').all().filter(r => u.role === 'root' || legal.sees(sc, r.department_id ?? r.org_id)).map(r => ({ id: r.id, name: r.full_name || r.username, username: r.username }));
-      return ok(200, { kinds: KINDS, statuses: STATUS, hosting: HOSTING, scopes: SCOPES, atStatuses: AT_STATUS, auditKinds: AUDIT_KINDS, auditResults: AUDIT_RESULTS, vSources: V_SOURCES, vStatuses: V_STATUS, cycles: cycles(), canConfig: u.role === 'root', inKinds: IN_KINDS, evKinds: EV_KINDS, linkKinds: LINK_KINDS, linkDirs: LINK_DIR, linkStatuses: LINK_ST, maintOptions: MAINT, inLevels: IN_LEVEL, inStatuses: IN_STATUS, peopleRoles: PEOPLE_ROLES, vendorRoles: VENDOR_ROLES,
-        canCreate: canCreate(u, sc), isManager: !!(u.role === 'root' || (ms && ms.size)), canGrant: u.role === 'root' || u.role === 'admin', owners: legal.ownerChoices(u), nodes, users, home: (home(u) || {}).id || null, homeName: (home(u) || {}).name || '',
+      const upOf = id => { const r = adb.prepare('SELECT parent_id FROM departments WHERE id = ?').get(id); return r && r.parent_id ? nameOfNode(r.parent_id) : ''; }, withUp = list => list.map(n => ({ ...n, up: upOf(n.id) }));
+      const suppliers = lookup(u, 'supplier'), hostings = lookup(u, 'hosting', HOSTING);
+      return ok(200, { supplies: SUPPLY, suppliers, hostings, kinds: KINDS, statuses: STATUS, hosting: HOSTING, scopes: SCOPES, atStatuses: AT_STATUS, auditKinds: AUDIT_KINDS, auditResults: AUDIT_RESULTS, vSources: V_SOURCES, vStatuses: V_STATUS, cycles: cycles(), canConfig: u.role === 'root', inKinds: IN_KINDS, evKinds: EV_KINDS, linkKinds: LINK_KINDS, linkDirs: LINK_DIR, linkStatuses: LINK_ST, maintOptions: MAINT, inLevels: IN_LEVEL, inStatuses: IN_STATUS, peopleRoles: PEOPLE_ROLES, vendorRoles: VENDOR_ROLES,
+        canCreate: canCreate(u, sc), isManager: !!(u.role === 'root' || (ms && ms.size)), canGrant: u.role === 'root' || u.role === 'admin', owners: withUp(legal.ownerChoices(u)), nodes: withUp(nodes), users, home: (home(u) || {}).id || null, homeName: (home(u) || {}).name || '',
         legalName: u.role === 'root' ? 'Toàn hệ thống' : (sc.legal ? sc.legal.name : '') });
     }
     if (p === '/api/hts/summary' && m === 'GET') return ok(200, summary(u));
@@ -283,6 +304,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
         id = Number(db.prepare(`INSERT INTO hts_systems (code, ${SYS_COLS.join(', ')}, created_by, created_at, updated_at) VALUES (?, ${SYS_COLS.map(() => '?').join(', ')}, ?, ?, ?)`).run(nextCode('hts_systems', 'HT'), ...SYS_COLS.map(c => v[c]), u.id, now, now).lastInsertRowid);
         savePeople(id, d.people); saveVendors(id, d.vendors); saveAssets(u, id, d.assets); db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
+      remember(u, 'supplier', v.supplier); remember(u, 'hosting', v.hosting);
       const s = getSys(id); if (s.owner_node_id !== s.operator_node_id && !legal.subtree(s.operator_node_id).includes(s.owner_node_id)) tellOwner(s, u);
       auth.audit(u, 'hts_create', `${s.code} ${s.name}`, req); return ok(201, detail(u, s, permOf(u, s)));
     }
@@ -301,6 +323,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
         const d = await readBody(req), v = cleanSys(u, d, s); db.exec('BEGIN');
         try { db.prepare(`UPDATE hts_systems SET ${SYS_COLS.map(c => c + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`).run(...SYS_COLS.map(c => v[c]), Date.now(), s.id);
           if (Array.isArray(d.people)) savePeople(s.id, d.people); if (Array.isArray(d.vendors)) saveVendors(s.id, d.vendors); if (Array.isArray(d.assets)) saveAssets(u, s.id, d.assets); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+        remember(u, 'supplier', v.supplier); remember(u, 'hosting', v.hosting);
         const n = getSys(s.id); if (n.owner_node_id !== s.owner_node_id) tellOwner(n, u);
         if (n.status !== s.status) db.prepare('INSERT INTO hts_events (system_id, day, kind, text, user_id, created_at) VALUES (?,?,?,?,?,?)').run(s.id, todayIso(), { 'Tạm dừng': 'Tạm dừng', 'Ngừng vận hành': 'Ngừng vận hành', 'Đang nâng cấp': 'Nâng cấp', 'Vận hành': 'Triển khai' }[n.status] || 'Khác', `Đổi trạng thái: ${s.status} → ${n.status}`, u.id, Date.now());
         auth.audit(u, 'hts_update', `${n.code} ${n.name}`, req); return ok(200, detail(u, n, permOf(u, n)));
@@ -342,14 +365,14 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     }
     // Nhập Excel: GET mẫu · POST /api/hts/import (thân = file .xlsx) → xem trước; ?apply=1 → ghi các dòng hợp lệ
     if (p === '/api/hts/import/template' && m === 'GET') {
-      const buf = require('./xlsx-write').writeXlsx({ name: 'Hệ thống', head: IMP_HEAD, widths: [34, 16, 22, 36, 36, 16, 24, 22, 16, 30], rows: [['Cổng thông tin điện tử Sở', 'CTTĐT', 'Cổng / trang thông tin', 'Đăng tải tin tức, thủ tục', 'https://example.gov.vn', 'Vận hành', 'Trung tâm dữ liệu tỉnh', 'Người dân – doanh nghiệp', '01/01/2024', 'Mật khẩu quản trị cất ở két phòng CĐS (không ghi mật khẩu vào đây)']] });
+      const buf = require('./xlsx-write').writeXlsx({ name: 'Hệ thống', head: IMP_HEAD, widths: [34, 16, 22, 36, 36, 16, 24, 22, 16, 30, 20, 30], rows: [['Cổng thông tin điện tử Sở', 'CTTĐT', 'Cổng / trang thông tin', 'Đăng tải tin tức, thủ tục', 'https://example.gov.vn', 'Vận hành', 'Trung tâm dữ liệu tỉnh', 'Người dân – doanh nghiệp', '01/01/2024', 'Mật khẩu quản trị cất ở két phòng CĐS (không ghi mật khẩu vào đây)', 'Thuê dịch vụ', 'Công ty Cổ phần ABC']] });
       res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Mau-nhap-he-thong-thong-tin.xlsx"', 'Cache-Control': 'no-store' }); res.end(buf); return true;
     }
     if (p === '/api/hts/import' && m === 'POST') {
       if (!canCreate(u, sc)) return ok(403, { error: 'Bạn chưa được giao quản lý hệ thống thông tin.' });
       let rows; try { rows = require('./xlsx-read').readXlsx(await readRaw(req, 8 * 1048576)); } catch { return ok(400, { error: 'Không đọc được file. Hãy dùng file .xlsx theo mẫu.' }); }
       const r = parseImport(u, rows), apply = q.get('apply') === '1';
-      if (apply) { const now = Date.now(); db.exec('BEGIN'); try { for (const x of r.ready) db.prepare(`INSERT INTO hts_systems (code, ${SYS_COLS.join(', ')}, created_by, created_at, updated_at) VALUES (?, ${SYS_COLS.map(() => '?').join(', ')}, ?, ?, ?)`).run(nextCode('hts_systems', 'HT'), ...SYS_COLS.map(c => x.v[c]), u.id, now, now); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } auth.audit(u, 'hts_import', `${r.ready.length} hệ thống`, req); }
+      if (apply) { for (const x of r.ready) { remember(u, 'supplier', x.v.supplier); remember(u, 'hosting', x.v.hosting); } const now = Date.now(); db.exec('BEGIN'); try { for (const x of r.ready) db.prepare(`INSERT INTO hts_systems (code, ${SYS_COLS.join(', ')}, created_by, created_at, updated_at) VALUES (?, ${SYS_COLS.map(() => '?').join(', ')}, ?, ?, ?)`).run(nextCode('hts_systems', 'HT'), ...SYS_COLS.map(c => x.v[c]), u.id, now, now); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } auth.audit(u, 'hts_import', `${r.ready.length} hệ thống`, req); }
       return ok(200, { applied: apply, ready: r.ready.map(x => ({ line: x.line, name: x.v.name, kind: x.v.kind, status: x.v.status, owner: nameOfNode(x.v.owner_node_id), operator: nameOfNode(x.v.operator_node_id) })), skipped: r.skipped, total: r.total });
     }
     // ----- An toàn thông tin theo cấp độ (Lần 291, đợt 3) -----

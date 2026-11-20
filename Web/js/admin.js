@@ -66,7 +66,7 @@ window.PageInit = api => {
     $('ocBody').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => { if (!await Dlg.confirm('Xóa file mẫu riêng của tổ chức? (Tổ chức mặc định quay về mẫu chung; tổ chức khác sẽ chưa xuất được biên bản.)')) return; try { await api.req('DELETE', '/api/admin/org-config/template/' + b.closest('tr').dataset.key); await loadOrgCfg(); } catch (err) { Dlg.alert(err.message); } }; });
   }
   /** Lần 155: chức năng theo tổ chức (chỉ root). Lần 293: bố cục lại — mỗi tổ chức một thẻ, mỗi chức năng một nút bật / tắt có biểu tượng + tên ngắn (tên đầy đủ ở chú giải + khi rê chuột), có ô tìm tổ chức */
-  const FEAT_UI = { proposals: ['fa-file-pen', 'Phiếu đề nghị'], meetings: ['fa-calendar-days', 'Lịch họp'], todo: ['fa-bell', 'Nhắc việc'], qlhttt: ['fa-server', 'QL hệ thống thông tin'], propsign: ['fa-signature', 'Ký số phiếu'], pkg: ['fa-gavel', 'Đấu thầu'], qlts: ['fa-boxes-stacked', 'QL tài sản'], cts: ['fa-certificate', 'Chứng thư số'] };
+  const FEAT_UI = { proposals: ['fa-file-pen', 'Phiếu đề nghị'], meetings: ['fa-calendar-days', 'Lịch họp'], todo: ['fa-bell', 'Nhắc việc'], qlhttt: ['fa-server', 'QL hệ thống thông tin'], hr: ['fa-user-group', 'QL nhân sự: hồ sơ'], hr_att: ['fa-fingerprint', 'QL nhân sự: chấm công'], hr_pay: ['fa-money-check-dollar', 'QL nhân sự: tiền lương'], propsign: ['fa-signature', 'Ký số phiếu'], pkg: ['fa-gavel', 'Đấu thầu'], qlts: ['fa-boxes-stacked', 'QL tài sản'], cts: ['fa-certificate', 'Chứng thư số'] };
   const foldVn = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
   async function loadFeatures() {
     let c; try { c = await api.req('GET', '/api/admin/org-features'); } catch (err) { $('featBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
@@ -90,7 +90,7 @@ window.PageInit = api => {
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     tabSel.value = tab;
     document.querySelectorAll('.tab-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
-    history.replaceState(null, '', '#' + tab);
+    history.replaceState(null, '', window.SET_BASE === 'admin' ? '#admin/' + tab : '#' + tab);
     LOADERS[tab]().catch(fail);
   };
   // Điện thoại: hàng thẻ gom thành một ô chọn (tên + số đếm lấy theo nút thẻ, tự cập nhật khi số đếm đổi)
@@ -1100,6 +1100,6 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
   });
 
   window.addEventListener('account-ready', () => { if (S.users.length) { renderUsers(); renderKeys(); } }); // đánh dấu "bạn" khi đã biết tài khoản đang dùng
-  const start = location.hash.slice(1);
+  const start = window.SET_BASE === 'admin' ? (location.hash.slice(1).split('/')[1] || '') : location.hash.slice(1);
   show(LOADERS[start] && !(['tokens', 'system', 'feedback'].includes(start) && document.body.classList.contains('is-admin') && !isRoot()) ? start : 'users');
 };

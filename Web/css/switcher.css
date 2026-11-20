@@ -6,6 +6,7 @@
   --sw-ic-qlcv: #2f66d9; --sw-ti-qlcv: #dce7ff;
   --sw-ic-qlct: #0f9b8c; --sw-ti-qlct: #cdf3ee;
   --sw-ic-qlhttt: #7c5cd6; --sw-ti-qlhttt: #e8e1fa;
+  --sw-ic-qlns: #e5484d; --sw-ti-qlns: #fde8e9;   /* Quản lý nhân sự (Lần 354): đỏ tươi, dịu, sáng; màu đồng hành đào / san hô #ff9a8b */
   --sw-pbg: #ffffff; --sw-pline: #e5e7eb; --sw-ink: #1f2937; --sw-mut: #6b7280; --sw-hov: #f3f4f6; --sw-sel: #eef2f7; --sw-shadow: 0 12px 32px rgba(15, 23, 42, .18);
 }
 html[data-theme="dark"], .sw-dk {
@@ -13,6 +14,7 @@ html[data-theme="dark"], .sw-dk {
   --sw-ic-qlcv: #6d9bff; --sw-ti-qlcv: #22335c;
   --sw-ic-qlct: #2dd4bf; --sw-ti-qlct: #16393b;
   --sw-ic-qlhttt: #a78bfa; --sw-ti-qlhttt: #2a2347;
+  --sw-ic-qlns: #ff6b72; --sw-ti-qlns: #3a1a1e;
   --sw-ink: #f6efe9; --sw-mut: #b8aea5; --sw-hov: rgba(255, 255, 255, .06); --sw-shadow: 0 12px 32px rgba(0, 0, 0, .45);
 }
 html[data-theme="dark"] { --sw-pbg: #1d1715; --sw-pline: #3d2f27; --sw-sel: #2c211c; }
@@ -27,6 +29,8 @@ html[data-theme="dark"] .sw-a[data-cur="qlct"], html[data-theme="dark"] .sw-b-po
 .sw-f-qlcv { --c: var(--sw-ic-qlcv); --t: var(--sw-ti-qlcv); }
 .sw-f-qlct { --c: var(--sw-ic-qlct); --t: var(--sw-ti-qlct); }
 .sw-f-qlhttt { --c: var(--sw-ic-qlhttt); --t: var(--sw-ti-qlhttt); }
+.sw-f-qlns { --c: var(--sw-ic-qlns); --t: var(--sw-ti-qlns); }
+html[data-theme="dark"] .sw-a[data-cur="qlns"], html[data-theme="dark"] .sw-b-pop[data-cur="qlns"], html[data-theme="dark"] .sw-big[data-cur="qlns"], .sw-dk[data-cur="qlns"] { --sw-pbg: #231416; --sw-pline: #4a2a2e; --sw-sel: #3a1a1e; }
 .sw-tile { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--t); color: var(--c); }
 .sw-tile svg { width: 18px; height: 18px; }
 
@@ -109,3 +113,5 @@ a.sw-big-it:focus-visible { box-shadow: inset 0 0 0 2px var(--c); }
 
 @media (min-width: 861px) { .sw-brand-off { display: none !important; } }
 
+
+body .sw-big-s input:focus-visible { outline: 0; box-shadow: none; }   /* khung ngoài .sw-big-s đã đổi viền khi focus; không vẽ thêm khung đỏ quanh ô gõ */

@@ -5,7 +5,19 @@
 // với tiền tố địa chỉ SET_BASE; rời màn hình thì gỡ mọi sự kiện / bộ đếm giờ của trang (giống app.js của QLCV).
 window.SettingsEmbed = (() => {
   'use strict';
-  const BASE = 'account', loaded = {};
+  // Lần 358: ngoài Cài đặt (#account), Trang cá nhân (#profile), Quản trị (#admin) và Tin nhắn (#messages) cũng mở ngay trong khung chức năng đang xem, không nhảy về QLCV.
+  const PAGES = {
+    account: { file: 'settings.html', pre: ['js/qrcode.js', 'js/webauthn.js', 'js/twofa-ui.js'], main: 'js/settings.js', title: 'Cài đặt' },
+    profile: { file: 'profile.html', pre: [], main: 'js/profile.js', title: 'Tài khoản' },
+    admin: { file: 'admin.html', pre: ['js/vgca.js'], main: 'js/admin.js', title: 'Quản trị' },
+    messages: { file: 'messages.html', pre: ['js/chat-peek.js'], main: 'js/chat.js', title: 'Tin nhắn' }
+  };
+  const inits = {}, loaded = {};
+  const baseOf = h => String(h == null ? location.hash.slice(1) : h).split('/')[0];
+  const curBase = () => PAGES[baseOf()] ? baseOf() : 'account';
+  const inFrame = () => !document.querySelector('.app-sidebar');   // khung QLCV có thanh bên .app-sidebar; QLCT / QLTS / QLHTTT / QLNS thì không
+  // chat.js đã nạp sẵn cùng trang (hộp chat nhỏ) và đặt window.PageInit của Tin nhắn → giữ lại cho màn hình Tin nhắn
+  document.addEventListener('DOMContentLoaded', () => { if (window.PageInit) { inits.messages = window.PageInit; window.PageInit = undefined; } });
   const scope = { on: false, undo: [] };
   let patched = false, cur = null;
 
@@ -24,27 +36,28 @@ window.SettingsEmbed = (() => {
     window.setInterval = function (...a) { const id = sI.apply(window, a); if (scope.on) scope.undo.push(() => clearInterval(id)); return id; };
   }
 
-  const mounted = () => !!cur;
+  const mounted = () => !!cur && cur.key === curBase();   // đúng màn hình đang ở địa chỉ (chỉ đổi mục bên trong thì không dựng lại)
+  const title = () => PAGES[curBase()].title;
 
   /** Hiện trang Cài đặt vào phần tử host */
   async function mount(host, alive = () => true) {   // alive(): người dùng đã bấm sang màn hình khác trong lúc tải thì bỏ
     dispose(); patch();
-    const res = await fetch('settings.html', { headers: { 'X-Requested-With': 'qlcv' }, cache: 'no-store' });
+    const key = curBase(), P = PAGES[key], BASE = key;
+    const res = await fetch(P.file, { headers: { 'X-Requested-With': 'qlcv' }, cache: 'no-store' });
     if (res.status === 401) { location.href = 'login.html?expired=1'; return; }
-    if (!res.ok) throw new Error('Không mở được trang Cài đặt (' + res.status + ')');
+    if (!res.ok) throw new Error('Không mở được trang ' + P.title + ' (' + res.status + ')');
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html'), main = doc.querySelector('main');
-    if (!main) throw new Error('Trang Cài đặt không hợp lệ');
+    if (!main) throw new Error('Trang ' + P.title + ' không hợp lệ');
     if (!alive()) return;
     host.innerHTML = main.innerHTML; host.classList.add('set-embed');
     // liên kết nội bộ #mục → #account/mục (nút quay lại "#" → #account); liên kết đổi mật khẩu quay về đúng màn hình này
     host.querySelectorAll('a[href^="#"]').forEach(a => { const h = a.getAttribute('href').slice(1); a.setAttribute('href', '#' + BASE + (h ? '/' + h : '')); });
     host.querySelectorAll('a[href^="change-password.html"]').forEach(a => { a.setAttribute('href', 'change-password.html?next=' + encodeURIComponent((location.pathname.split('/').pop() || 'index.html') + '#' + BASE)); });
     window.SET_BASE = BASE;
-    await Promise.all(['js/qrcode.js', 'js/webauthn.js', 'js/twofa-ui.js'].map(loadScript));
-    window.PageInit = undefined; await loadScript('js/settings.js');   // lần đầu: script đặt window.PageInit; lần sau script đã nạp nên dùng bản đã nhớ
-    if (window.PageInit) { mount.init = window.PageInit; window.PageInit = undefined; }
+    await Promise.all(P.pre.map(loadScript));
+    if (!inits[key]) { window.PageInit = undefined; await loadScript(P.main); if (window.PageInit) { inits[key] = window.PageInit; window.PageInit = undefined; } }   // lần đầu: script đặt window.PageInit; lần sau dùng bản đã nhớ
     if (!alive()) return;
-    const init = mount.init; if (!init) throw new Error('Không khởi động được trang Cài đặt');
+    const init = inits[key]; if (!init) throw new Error('Không khởi động được trang ' + P.title);
     const undo = []; scope.undo = undo; scope.on = true;
     let res2; try { res2 = init(new Api()); } catch (e) { console.error(e); }
     const stop = () => { if (scope.undo === undo) scope.on = false; };
@@ -52,11 +65,24 @@ window.SettingsEmbed = (() => {
     window.dispatchEvent(new Event('spa:page'));   // ô chọn Sáng / Tối / Theo máy tự vẽ
     document.querySelectorAll('.app-version').forEach(x => { x.textContent = 'v' + CONFIG.VERSION; }); document.querySelectorAll('.author').forEach(x => { x.textContent = CONFIG.AUTHOR; });
     document.body.classList.add('set-acct');   // CSS: ẩn nút + nổi / nút Thêm của chức năng (không có nghĩa ở trang Cài đặt)
-    cur = { host, dispose() { document.body.classList.remove('set-acct'); scope.on = false; undo.forEach(f => { try { f(); } catch { /* đã gỡ */ } }); document.body.classList.remove('set-home'); host.classList.remove('set-embed'); } };
+    cur = { host, key, dispose() { document.body.classList.remove('set-acct'); scope.on = false; undo.forEach(f => { try { f(); } catch { /* đã gỡ */ } }); document.body.classList.remove('set-home'); host.classList.remove('set-embed'); } };
   }
   function dispose() { if (cur) { const c = cur; cur = null; c.dispose(); } }
   /** Địa chỉ có thuộc màn hình Cài đặt tài khoản không (#account hoặc #account/…) */
-  const isRoute = h => h === BASE || String(h).startsWith(BASE + '/');
+  const isRoute = h => !!PAGES[baseOf(h)];
 
-  return { mount, dispose, mounted, isRoute, BASE };
+  /** Mở Tin nhắn (cuộc trò chuyện id): trong khung chức năng thì ngay tại chỗ, ở QLCV thì sang messages.html */
+  const goMessages = id => { if (inFrame()) location.hash = '#messages' + (id ? '/c=' + id : ''); else location.assign('messages.html' + (id ? '#c=' + id : '')); };
+  // Liên kết tới trang riêng của QLCV (menu tài khoản, thông báo...) → mở ngay trong khung đang xem
+  const LINK = { 'profile.html': 'profile', 'admin.html': 'admin', 'settings.html': 'account', 'messages.html': 'messages' };
+  document.addEventListener('click', ev => {
+    if (ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || !inFrame()) return;
+    const a = ev.target.closest && ev.target.closest('a[href]'); if (!a || a.target === '_blank') return;
+    const m = /^(profile|admin|settings|messages)\.html(?:#(.*))?$/.exec(a.getAttribute('href') || ''); if (!m) return;
+    ev.preventDefault(); const k = LINK[m[1] + '.html'], c = /^c=(\d+)$/.exec(m[2] || '');
+    if (k === 'messages') return goMessages(c ? +c[1] : 0);
+    location.hash = '#' + k + (m[2] ? '/' + m[2] : '');
+  });
+  window.goMessages = goMessages;
+  return { mount, dispose, mounted, isRoute, title, BASE: 'account' };
 })();

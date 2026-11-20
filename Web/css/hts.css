@@ -135,3 +135,11 @@ div.hts-stat { cursor: default; } div.hts-stat:hover { transform: none; }
 @media (max-width: 860px) { body:has(.hts-more.open) .hts-fab { opacity: 0; pointer-events: none; transition: opacity .15s; } }
 
 /* Lần 311: hộp chat nhỏ chừa chỗ cho nút cộng nổi (thêm nhanh) của QLHTTT */
+/* Lần 351: gợi ý chủ quản / đơn vị vận hành — tên đầy đủ (xuống dòng) + dòng phụ là đơn vị cha hoặc cấp */
+.hts-form .fx-combo-m button { align-items: flex-start; }
+.hts-form .fx-combo-m button > i { margin-top: 3px; }
+.hts-form .fx-combo-m button span { white-space: normal; overflow: visible; line-height: 1.35; }
+.hts-form .fx-combo-m .cm-sub { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 500; color: var(--mute); }
+/* Lần 353: cột STT đầu danh sách hệ thống (điện thoại: thẻ không hiện STT) */
+.as-table th.hts-stt, .as-table td.hts-stt { width: 56px; text-align: center; color: var(--sk-mut); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .as-table.as-cards td.hts-stt { display: none; } }

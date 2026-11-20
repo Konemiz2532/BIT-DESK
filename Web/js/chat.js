@@ -30,7 +30,7 @@ class ChatPage {
     this.me = await this.api.me();
     await Promise.all([this.loadPeople(), this.loadList()]);
     const qs = new URLSearchParams(location.search), to = +qs.get('to'), hash = +(/c=(\d+)/.exec(location.hash) || [])[1];
-    if (to) { history.replaceState(null, '', 'messages.html'); this.direct(to); }
+    if (to && window.SET_BASE !== 'messages') { history.replaceState(null, '', 'messages.html'); this.direct(to); }
     else if (qs.get('new')) { history.replaceState(null, '', 'messages.html'); this.newChat(); }
     else if (hash && this.chats.some(c => c.id === hash)) this.open(hash);
     else if (!Utils.isMobile()) { const first = this.chats.find(c => c.unread) || this.chats[0]; if (first) this.open(first.id); }
@@ -85,7 +85,7 @@ class ChatPage {
     try {
       const r = await this.quiet('GET', `/api/chat/${id}/messages?full=1`);
       this.cur = { ...r.chat, sys: r.sys }; this.msgs = r.messages; this.more = r.more; this.members = r.members; this.pins = r.pins; this.since = r.now; this.reply = null;
-      history.replaceState(null, '', '#c=' + id);
+      history.replaceState(null, '', window.SET_BASE === 'messages' ? '#messages/c=' + id : '#c=' + id);
       this.renderThread(true); this.renderList(); this.markRead();
       this.$('chatApp').classList.add('open-thread');
     } catch (err) { Utils.showError(err.message); }

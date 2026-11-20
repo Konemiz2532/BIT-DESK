@@ -563,7 +563,8 @@ const TIER_CTX = {
 };
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
-const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS', '/qlhttt.html': 'QLHTTT' }; // trang không nằm trong Web/index/
+require('./hr');   // Lần 354: nạp Quản lý nhân sự ngay khi khởi động (tạo Data/hr.db nếu chưa có)
+const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS', '/qlhttt.html': 'QLHTTT', '/nhansu.html': 'QLNS' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
@@ -614,7 +615,7 @@ function serveStatic(req, res, p) {
   // Trang HTML nằm trong Web/index/ (Lần 63) nhưng địa chỉ giữ nguyên /tasks.html… (link, js/, css/ tương đối vẫn đúng).
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
-  if (/^\/(index|QLCT|QLTS|QLHTTT)\//i.test(rel) || rel === '/shell.html') return notFound(req, res, !path.extname(rel) || path.extname(rel) === '.html');
+  if (/^\/(index|QLCT|QLTS|QLHTTT|QLNS)\//i.test(rel) || rel === '/shell.html') return notFound(req, res, !path.extname(rel) || path.extname(rel) === '.html');
   let f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
@@ -636,6 +637,7 @@ function serveStatic(req, res, p) {
     if (cfg.QLTS && QLTS_MOVED[rel]) return redirect(res, QLTS_MOVED[rel]);   // Lần 196: trang chứng thư cũ → Quản lý tài sản
     if (rel === '/taisan.html' && !assets.anyAccess(user)) return forbidden(req, res);   // chưa bật QLTS / chưa được phân nhóm nào
     if (!cfg.QLTS && rel === '/taisan.html') return redirect(res, '/');
+    if (rel === '/nhansu.html' && !require('./hr').pageOk(user)) return forbidden(req, res);   // Lần 354: QLNS — tổ chức chưa bật / người dùng chưa thuộc đơn vị
     if (rel === '/qlhttt.html' && !hts.pageOk(user)) return forbidden(req, res);   // Lần 288: QLHTTT — tổ chức chưa bật / chưa có phạm vi
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return forbidden(req, res);
     if (rel === '/packages.html' && !packages.pkgOk(user)) return forbidden(req, res);
@@ -759,6 +761,7 @@ http.createServer(async (req, res) => {
     if (await requests.handle(req, res, p, user, { readBody, send })) return;   // /api/duty-requests/*: xin quyền xem tạm thời
     if (await finance.handle(req, res, p, user, { readBody, send })) return;
     if (await assets.handle(req, res, p, user, { readBody, readRaw, send })) return;
+    if (await require('./hr').handle(req, res, p, user, { readBody, readRaw, send })) return;   // Lần 354: Quản lý nhân sự
     if (await hts.handle(req, res, p, user, { readBody, readRaw, send })) return;   // Lần 288: Quản lý hệ thống thông tin
     if (await calendar.handle(req, res, p, user, { send, visibleTasks, readBody })) return;
     if (await feedback.handle(req, res, p, user, { send, readBody, readRaw })) return;   // Lần 321: nút Phản ánh (góp ý / báo lỗi / đề xuất chức năng) — ai cũng gửi, root xem

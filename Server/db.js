@@ -13,7 +13,7 @@ if (!fs.existsSync(file) && fs.existsSync(legacy)) {
 const ctsSql = path.join(DATA_DIR, 'cts-data.sql'), ctsSqlOld = path.join(__dirname, 'cts-data.sql');
 if (!fs.existsSync(ctsSql) && fs.existsSync(ctsSqlOld)) fs.renameSync(ctsSqlOld, ctsSql);
 const open = require('./opendb');
-const db = open(file);
+const db = open(file, 'snapshot-data.sql');
 // Nâng cấp CSDL tạo bởi bản cũ (không mất dữ liệu chứng thư)
 const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 if (cols('tasks').includes('web_owned')) db.exec('ALTER TABLE tasks DROP COLUMN web_owned'); // cột của bản trước, nay không dùng (giữ nguyên dữ liệu đã sửa trên web)

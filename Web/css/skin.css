@@ -301,3 +301,147 @@ html[data-theme="dark"] .fx-btn.pri,html[data-theme="dark"] .fx-tabs button.on{c
 body.ats.hts{--sk-page:#ECE9F5;--sk-zebra:#F6F4FB;--sk-line:#DDD8EC;--sk-acc:#6D4FC7;--sk-accd:#5A3FB0;--sk-acct:#EAE3FA;--sk-blob1:#C9B8F2;--sk-blob2:#BFD0F6;--sk-shadow:0 6px 24px #2a1f5214;--pri:#6D4FC7;--pri-d:#5A3FB0;--pri-l:#EAE3FA;--pri-ink:#3F2A8A}
 html[data-theme="dark"] body.ats.hts{--sk-page:#13111c;--sk-card:#221f30cc;--sk-solid:#26233a;--sk-zebra:#2d2a42;--sk-line:#3b3657;--sk-acc:#A78BFA;--sk-accd:#BCA6FB;--sk-acct:#34285e;--sk-blob1:#4a3a8a;--sk-blob2:#2c3f7a;--pri:#A78BFA;--pri-d:#BCA6FB;--pri-l:#34285e;--pri-ink:#DCD0FD}
 html[data-theme="dark"] body.ats.hts :is(.fx-btn.pri,.fx-tabs button.on,.fx-me .av,.as-chip.on){color:#170f33}
+
+/* Lần 359: Trang cá nhân / Quản trị / Tin nhắn / Cài đặt nhúng trong khung chức năng (js/settings-embed.js) dùng bộ màu xanh của QLCV (--t-/--b-/--l-hex) → đổi các màu xanh thành màu chủ đạo của chức năng đang mở (chỉ xanh rõ; xám xanh của chữ thường giữ nguyên). */
+.set-embed {
+  --t-102a64: var(--sk-accd);
+  --b-f4f7fc: var(--sk-acct);
+  --t-0f2557: var(--sk-accd);
+  --t-0f2a55: var(--sk-accd);
+  --t-12305a: var(--sk-accd);
+  --t-12306b: var(--sk-accd);
+  --t-1a3a6b: var(--sk-accd);
+  --t-1d4ed8: var(--sk-accd);
+  --t-1d9bf0: var(--sk-accd);
+  --t-1e3a8a: var(--sk-accd);
+  --t-2563eb: var(--sk-accd);
+  --t-3730a3: var(--sk-accd);
+  --t-3b82f6: var(--sk-accd);
+  --t-3c78d8: var(--sk-accd);
+  --t-4338ca: var(--sk-accd);
+  --t-5b21b6: var(--sk-accd);
+  --t-6d28d9: var(--sk-accd);
+  --t-9fb3d1: var(--sk-acc);
+  --t-afc4e8: var(--sk-acc);
+  --t-c9d4e6: var(--sk-acc);
+  --t-cbd5e1: var(--sk-acc);
+  --t-e2e8f0: var(--sk-acc);
+  --t-e3ecfa: var(--sk-acc);
+  --b-081b33: var(--sk-acc);
+  --b-0a1a4a: var(--sk-acc);
+  --b-0f2e55: var(--sk-acc);
+  --b-12305a: var(--sk-acc);
+  --b-1a3a6b: var(--sk-acc);
+  --b-1d4ed8: var(--sk-acc);
+  --b-1e40af: var(--sk-acc);
+  --b-2563eb: var(--sk-acc);
+  --b-3c78d8: var(--sk-acc);
+  --b-93c5fd: var(--sk-acct);
+  --b-a9bfef: var(--sk-acct);
+  --b-bfdbfe: var(--sk-acct);
+  --b-c9daf5: var(--sk-acct);
+  --b-cbd5e1: var(--sk-acct);
+  --b-cddcf3: var(--sk-acct);
+  --b-cfe0ff: var(--sk-acct);
+  --b-d5deec: var(--sk-acct);
+  --b-d6e5ff: var(--sk-acct);
+  --b-dbe7ff: var(--sk-acct);
+  --b-dbeafe: var(--sk-acct);
+  --b-dce7f7: var(--sk-acct);
+  --b-dfe4ea: var(--sk-acct);
+  --b-e0e7ff: var(--sk-acct);
+  --b-e0ecff: var(--sk-acct);
+  --b-e0efff: var(--sk-acct);
+  --b-e2e8f0: var(--sk-acct);
+  --b-e6ebf2: var(--sk-acct);
+  --b-e8edf5: var(--sk-acct);
+  --b-e8effc: var(--sk-acct);
+  --b-e8efff: var(--sk-acct);
+  --b-e8f0ff: var(--sk-acct);
+  --b-e9f0fa: var(--sk-acct);
+  --b-eaf1ff: var(--sk-acct);
+  --b-ede9fe: var(--sk-acct);
+  --b-eef1f5: var(--sk-acct);
+  --b-eef1f6: var(--sk-acct);
+  --b-eef2ff: var(--sk-acct);
+  --b-eef3fa: var(--sk-acct);
+  --b-eef3fb: var(--sk-acct);
+  --b-eef4ff: var(--sk-acct);
+  --b-eff6ff: var(--sk-acct);
+  --b-f1f5f9: var(--sk-acct);
+  --b-f3f5f9: var(--sk-acct);
+  --b-f4f6fa: var(--sk-acct);
+  --b-f5f7fb: var(--sk-acct);
+  --b-f5f8ff: var(--sk-acct);
+  --b-f6f8fb: var(--sk-acct);
+  --b-f8fafc: var(--sk-acct);
+  --b-f9fbff: var(--sk-acct);
+  --b-fafbfc: var(--sk-acct);
+  --b-fbfcfe: var(--sk-acct);
+  --b-fcfcfd: var(--sk-acct);
+  --l-1a3a6b: var(--sk-acc);
+  --l-1d4ed8: var(--sk-acc);
+  --l-2563eb: var(--sk-acc);
+  --l-3b82f6: var(--sk-acc);
+  --l-3c78d8: var(--sk-acc);
+  --l-60a5fa: var(--sk-acc);
+  --l-93b4e8: var(--sk-line);
+  --l-93b4f5: var(--sk-line);
+  --l-93c5fd: var(--sk-line);
+  --l-a9c0e8: var(--sk-line);
+  --l-b8c4d6: var(--sk-line);
+  --l-bfdbfe: var(--sk-line);
+  --l-c7d2e3: var(--sk-line);
+  --l-c8d1de: var(--sk-line);
+  --l-cbd5e1: var(--sk-line);
+  --l-dbe4f3: var(--sk-line);
+  --l-dfe4ea: var(--sk-line);
+  --l-e2e8f0: var(--sk-line);
+  --l-e5e9ef: var(--sk-line);
+  --l-eef1f5: var(--sk-line);
+  --l-eef1f6: var(--sk-line);
+  --l-f1f5f9: var(--sk-line);
+  --l-f4f6fa: var(--sk-line);
+}
+/* khung nhúng: vùng nội dung (.fx-body) đã nằm giữa đáy thanh trên và đỉnh chân trang, rộng bằng thanh trên → Tin nhắn chỉ việc giãn đầy vùng đó */
+@media (min-width: 861px) { .set-embed { display: flex; flex-direction: column; } .set-embed > * { flex: none; } .set-embed > .chat { flex: 1 1 auto; min-height: 0; } }
+@media (max-width: 860px) { .set-embed > .chat { min-height: 70dvh; } }
+/* Quản trị nhúng: thanh tab dính đầu vùng cuộn. QLCV dính ở top:-16px bù lề âm của <main>; khung nhúng có đệm trên riêng (--emb-pt) → dính ở -đệm và kéo thanh lên đúng khoảng đệm đó (như QLCV: thanh không nhảy khi dính, nội dung cuộn không lọt qua khe phía trên), nền = màu nền trang (tối hơn dải đỏ) cho giống QLCV. */
+.set-embed { --emb-pt: 18px; }
+@media (max-width: 860px) { .set-embed { --emb-pt: 4px; } }
+.set-embed #page-admin .tabs { top: calc(-1 * var(--emb-pt)); margin: calc(-1 * var(--emb-pt)) 0 16px; padding: var(--emb-pt) 0 0; background: var(--sk-page); }
+.set-embed #page-admin .tab-select { top: calc(78px + env(safe-area-inset-top)); background: var(--sk-page); box-shadow: 0 0 0 6px var(--sk-page); }
+
+/* Lần 361: khung nhúng thiếu nền chung của QLCV (css/style.css: reset margin/padding, bảng rộng 100%, ô 8px 10px, thanh tab xuống dòng, ô tìm...) vì QLCT / QLTS / QLHTTT / QLNS không nạp style.css (nạp sẽ phủ cả khung). Chép lại, giới hạn trong .set-embed và để trong @layer → luôn thua mọi luật thường (layout.css, ats.css...), đúng như khi style.css nạp trước. */
+@layer embed-base {
+  :where(.set-embed) *, :where(.set-embed) *::before, :where(.set-embed) *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  .set-embed .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .set-embed .tab { background: var(--b-ffffff); border: 1px solid var(--l-dfe4ea); border-radius: 8px 8px 0 0; padding: 8px 18px; cursor: pointer; font-weight: 600; color: var(--t-57606f); }
+  .set-embed .tab.active { background: var(--b-1a3a6b); color: var(--t-ffffff); border-color: var(--l-1a3a6b); }
+  .set-embed .tab-content { display: none; }
+  .set-embed .tab-content.active { display: block; }
+  .set-embed table { width: 100%; border-collapse: collapse; background: var(--b-ffffff); border-radius: 10px; overflow: hidden; }
+  .set-embed th, .set-embed td { padding: 8px 10px; text-align: left; font-size: 13px; border-bottom: 1px solid var(--l-eef1f6); }
+  .set-embed th { background: var(--b-eef1f6); font-weight: 600; color: var(--t-34495e); }
+  .set-embed tbody tr:hover { background: var(--b-f9fbff); }
+  .set-embed .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+  .set-embed .badge.priority-very-high { background:#c0392b1a; color:var(--t-c0392b); }
+  .set-embed .badge.priority-high { background:#e67e221a; color:var(--t-e67e22); }
+  .set-embed .badge.priority-normal { background:#3c78d81a; color:var(--t-3c78d8); }
+  .set-embed .badge.priority-low { background:#95a5a61a; color: var(--t-667476); }
+  .set-embed .badge.status-open { background:#3c78d81a; color:var(--t-3c78d8); }
+  .set-embed .badge.status-done { background:#27ae601a; color:var(--t-15803d); }
+  .set-embed .badge.status-late { background:#c0392b1a; color:var(--t-c0392b); }
+  .set-embed .badge.status-review { background:#d977061a; color:var(--t-b45309); }
+  .set-embed .badge.status-donelate { background:#27ae601a; color:var(--t-a16207); }
+  .set-embed .badge.status-sched { background:#8e44ad1a; color:var(--t-8e44ad); }
+  .set-embed .badge.status-freq { background:#16a0851a; color:var(--t-16a085); }
+  .set-embed .progress { width: 80px; height: 6px; background: var(--b-eef1f6); border-radius: 3px; overflow: hidden; }
+  .set-embed .progress > div { height: 100%; background: var(--b-3c78d8); }
+  .set-embed .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .set-embed .toolbar input, .set-embed .toolbar select { padding: 8px 12px; border: 1px solid var(--l-dfe4ea); border-radius: 6px; font-size: 13px; background: var(--b-ffffff); }
+  .set-embed .toolbar input { flex: 1; min-width: 220px; }
+  .set-embed .empty { text-align: center; color: var(--t-667476); padding: 20px !important; }
+  .set-embed .placeholder { color: var(--t-667476); font-style: italic; }
+}
+.set-embed { font-size: 16px; font-family: 'Segoe UI', Tahoma, sans-serif; }

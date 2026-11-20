@@ -80,9 +80,9 @@
   const sysFilters = () => `<div class="hts-bar"><label class="fx-search hts-q"><i class="fa-solid fa-magnifying-glass"></i><input class="fx-in" id="sysQ" type="search" value="${e(SYS.q)}" placeholder="Tìm tên, mã, chức năng…" aria-label="Tìm hệ thống" autocomplete="off"></label>
     <select class="fx-in" id="sysSt" aria-label="Trạng thái">${opts(M.statuses, SYS.status, 'Mọi trạng thái')}</select><select class="fx-in" id="sysKd" aria-label="Loại hệ thống">${opts(M.kinds, SYS.kind, 'Mọi loại')}</select>
     ${M.canCreate ? '<button type="button" class="fx-btn pri" data-new><i class="fa-solid fa-plus"></i> Thêm hệ thống</button>' : ''}</div>`;
-  const sysTable = d => d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Mã</th><th>Hệ thống</th><th>Trạng thái</th><th>Chủ quản</th><th>Đơn vị vận hành</th><th>Sự cố mở</th></tr></thead><tbody>${d.items.map(s => `<tr data-sys="${s.id}" tabindex="0">
-      <td data-label="Mã"><span class="as-code">${e(s.code)}</span></td><td data-label="Hệ thống"><b>${e(s.name)}</b><small class="hts-sub">${e(s.kind)}${s.short_name ? ' · ' + e(s.short_name) : ''}</small></td><td data-label="Trạng thái">${st(s.status)}</td>
-      <td data-label="Chủ quản">${e(s.owner)}</td><td data-label="Vận hành">${e(s.operator)}</td><td data-label="Sự cố mở">${s.open ? chip(String(s.open), 'warn') : '<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table></div>`
+  const sysTable = d => d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th class="hts-stt">STT</th><th>Mã</th><th>Hệ thống</th><th>Trạng thái</th><th>Chủ quản</th><th>Sự cố mở</th></tr></thead><tbody>${d.items.map((s, i) => `<tr data-sys="${s.id}" tabindex="0">
+      <td class="hts-stt" data-label="STT">${i + 1}</td><td data-label="Mã"><span class="as-code">${e(s.code)}</span></td><td data-label="Hệ thống"><b>${e(s.name)}</b><small class="hts-sub">${e(s.kind)}${s.short_name ? ' · ' + e(s.short_name) : ''}</small></td><td data-label="Trạng thái">${st(s.status)}</td>
+      <td data-label="Chủ quản">${e(s.owner)}</td><td data-label="Sự cố mở">${s.open ? chip(String(s.open), 'warn') : '<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table></div>`
     : empty('server', SYS.q || SYS.status || SYS.kind ? 'Không có hệ thống nào khớp' : 'Chưa có hệ thống nào', M.canCreate ? 'Bấm "Thêm hệ thống" để thêm hệ thống đầu tiên.' : '');
   async function drawSystems() {
     const qs = new URLSearchParams({ q: SYS.q, status: SYS.status, kind: SYS.kind }), d = await req('GET', '/api/hts/systems?' + qs); const box = $('sysList'); if (box) { box.innerHTML = sysTable(d); $('sysCount').textContent = `${num(d.total)} hệ thống`; }
@@ -100,10 +100,10 @@
     let h = `<div class="hts-head"><a class="fx-btn sm" href="#systems"><i class="fa-solid fa-chevron-left"></i> Danh mục</a><span class="as-code">${e(s.code)}</span>${st(s.status)}</div>
       <div class="hts-title"><h2>${e(s.name)}</h2><div class="hts-acts" data-sid="${s.id}">${acts}</div></div>
       <section class="fx-card"><h2 class="as-h2">Thông tin chung</h2><dl class="hts-dl">${dl('Loại', e(s.kind))}${dl('Tên viết tắt', e(s.short_name))}${dl('Chức năng chính', e(s.purpose))}${dl('Địa chỉ truy cập', s.url.split(/\s+/).filter(Boolean).map(link).join('<br>'))}
-        ${dl('Chủ quản', e(s.owner))}${dl('Đơn vị vận hành', e(s.operator))}${dl('Nơi đặt', e(s.hosting))}${dl('Đối tượng sử dụng', e(s.users_scope))}${dl('Đưa vào vận hành', vn(s.go_live))}${dl('Ngừng vận hành', vn(s.retired))}${dl('Ghi chú', e(s.note).replace(/\n/g, '<br>'))}</dl></section>
+        ${dl('Chủ quản', e(s.owner))}${dl('Hình thức', e(s.supply))}${dl('Nhà cung cấp', e(s.supplier))}${dl('Nơi đặt', e(s.hosting))}${dl('Đối tượng sử dụng', e(s.users_scope))}${dl('Đưa vào vận hành', vn(s.go_live))}${dl('Ngừng vận hành', vn(s.retired))}${dl('Ghi chú', e(s.note).replace(/\n/g, '<br>'))}</dl></section>
       <section class="fx-card"><h2 class="as-h2">Cán bộ phụ trách / đầu mối</h2>${people}</section>`;
     if (c.full) {
-      h += `<section class="fx-card"><h2 class="as-h2">Nhà cung cấp</h2>${s.vendors.length ? `<div class="as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Đơn vị</th><th>Vai trò</th><th>Hợp đồng</th><th>Hạn</th><th>Đầu mối</th></tr></thead><tbody>${s.vendors.map(v => `<tr><td data-label="Đơn vị"><b>${e(v.name)}</b></td><td data-label="Vai trò">${e(v.role)}</td><td data-label="Hợp đồng">${e(v.contract_no)}</td><td data-label="Hạn">${v.contract_end ? chip(vn(v.contract_end), v.contract_end < new Date().toISOString().slice(0, 10) ? 'bad' : 'grey') : '—'}</td><td data-label="Đầu mối">${e(v.contact)}${v.phone ? ' · ' + e(v.phone) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Chưa ghi nhà cung cấp.</p>'}</section>
+      h += `<section class="fx-card"><h2 class="as-h2">Hợp đồng nhà cung cấp</h2>${s.vendors.length ? `<div class="as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Đơn vị</th><th>Vai trò</th><th>Hợp đồng</th><th>Hạn</th><th>Đầu mối</th></tr></thead><tbody>${s.vendors.map(v => `<tr><td data-label="Đơn vị"><b>${e(v.name)}</b></td><td data-label="Vai trò">${e(v.role)}</td><td data-label="Hợp đồng">${e(v.contract_no)}</td><td data-label="Hạn">${v.contract_end ? chip(vn(v.contract_end), v.contract_end < new Date().toISOString().slice(0, 10) ? 'bad' : 'grey') : '—'}</td><td data-label="Đầu mối">${e(v.contact)}${v.phone ? ' · ' + e(v.phone) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Chưa ghi nhà cung cấp.</p>'}</section>
         <section class="fx-card"><h2 class="as-h2">Chạy trên tài sản (Quản lý tài sản)</h2>${s.assets.length ? `<div class="hts-chips">${s.assets.map(a => `<a class="hts-ch" href="taisan.html#asset/${encodeURIComponent(a.code)}"><i class="fa-solid ${a.group_key === 'device' ? 'fa-laptop' : 'fa-chair'}"></i> ${e(a.code)} · ${e(a.name)}</a>`).join('')}</div>` : '<p class="mut">Chưa liên kết tài sản nào.</p>'}</section>
         <section class="fx-card"><h2 class="as-h2">Tệp đính kèm</h2>${s.files.length ? `<ul class="hts-ul">${s.files.map(f => `<li><a href="/api/files/${f.id}" download><i class="fa-solid fa-paperclip"></i> ${e(f.name)}</a> <small>${Math.round(f.size / 1024)} KB · ${e(f.uploaded_by_name)}</small>${c.manage ? ` <button type="button" class="fx-ibtn" data-fdel="${f.id}" aria-label="Xóa tệp"><i class="fa-solid fa-xmark"></i></button>` : ''}</li>`).join('')}</ul>` : '<p class="mut">Chưa có tệp.</p>'}
           ${c.manage ? '<label class="fx-btn sm hts-up"><i class="fa-solid fa-upload"></i> Tải tệp lên<input type="file" id="htsFile" hidden></label><small class="mut"> Word, Excel, PDF, zip, ảnh; ≤ 20 MB. Không đính kèm mật khẩu hay tài khoản quản trị.</small>' : ''}</section>`;
@@ -314,10 +314,52 @@
     }, true);
   })();
 
+  // ============ Ô gõ + gợi ý xổ xuống (Lần 351, cùng kiểu ô "Nơi mua" của QLCT: css .fx-combo trong fin.css) ============
+  // strict: chỉ nhận mục trong danh sách (chủ quản, đơn vị vận hành) — id nằm ở ô ẩn; gõ dở rồi rời ô thì trả lại mục đã chọn trước đó.
+  // không strict: gõ tự do, danh sách chỉ là gợi ý (nhà cung cấp).
+  const foldC = x => String(x ?? '').normalize('NFC').split('').map(c => c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().charAt(0) || c).join('');
+  const markC = (name, q) => {
+    const n = String(name).normalize('NFC'), fl = foldC(n), toks = foldC(q).split(/\s+/).filter(Boolean), on = new Array(n.length).fill(false);
+    if (fl.length !== n.length || !toks.length) return e(n);
+    toks.forEach(t => { for (let i = fl.indexOf(t); i >= 0; i = fl.indexOf(t, i + t.length)) for (let k = i; k < i + t.length; k++) on[k] = true; });
+    let h = '', i = 0; while (i < n.length) { let j = i; while (j < n.length && on[j] === on[i]) j++; h += on[i] ? `<mark>${e(n.slice(i, j))}</mark>` : e(n.slice(i, j)); i = j; } return h;
+  };
+  function combo(inp, m, getList, o = {}) {
+    let items = [], cur = -1; const hid = o.hidden;
+    const hide = () => { m.hidden = true; cur = -1; inp.setAttribute('aria-expanded', 'false'); };
+    const show = (open, all) => {
+      const key = all ? '' : foldC(inp.value).replace(/\s+/g, ' ').trim(), toks = key.split(' ').filter(Boolean), out = [];
+      getList().forEach((x, i) => { const fl = x._f || (x._f = foldC(x.name + ' ' + (x.up || ''))), fn = x._n || (x._n = foldC(x.name)); if (!toks.every(t => fl.includes(t))) return; out.push({ x, i, r: fn.startsWith(key) ? 0 : (' ' + fn).includes(' ' + key) ? 1 : 2 }); });
+      items = out.sort((a, b) => a.r - b.r || a.i - b.i).map(z => z.x).filter(x => o.strict || foldC(x.name) !== key).slice(0, o.strict ? 80 : 8);
+      if (!items.length) { if (o.strict && key) { m.innerHTML = '<small class="mut" style="display:block;padding:10px 12px">Không có đơn vị nào khớp.</small>'; m.hidden = false; } else hide(); return; }
+      const selId = hid ? +hid.value : 0;
+      m.innerHTML = items.map((x, i) => `<button type="button" role="option" data-i="${i}"${i === cur || (cur < 0 && selId && x.id === selId) ? ' class="on"' : ''}><i class="fa-solid fa-${o.icon || 'building'}"></i><span>${markC(x.name, all ? '' : inp.value)}${o.strict ? `<small class="cm-sub">${x.up ? e(x.up) : (x.level ? 'Cấp ' + x.level : '')}</small>` : ''}</span>${o.strict ? '' : `<small>${x.n ? x.n + ' hệ thống' : 'đã lưu'}</small>`}</button>`).join('');
+      m.hidden = false; inp.setAttribute('aria-expanded', 'true'); if (open) m.scrollIntoView({ block: 'nearest' });
+      const sel = m.querySelector('.on'); if (sel && all) sel.scrollIntoView({ block: 'nearest' });
+    };
+    const pick = i => { const x = items[i]; inp.value = x.name; if (hid) { hid.value = x.id; inp.dataset.lastId = x.id; inp.dataset.lastName = x.name; } hide(); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+    inp.addEventListener('focus', () => { cur = -1; if (o.strict) inp.select(); show(true, o.strict); });
+    inp.addEventListener('input', () => { cur = -1; if (hid) hid.value = ''; show(true); });
+    inp.addEventListener('blur', () => {
+      hide(); if (!hid || hid.value) return;
+      const k = foldC(inp.value).replace(/\s+/g, ' ').trim(), hit = k && getList().filter(x => foldC(x.name) === k);
+      if (hit && hit.length === 1) { inp.value = hit[0].name; hid.value = hit[0].id; inp.dataset.lastId = hit[0].id; inp.dataset.lastName = hit[0].name; }
+      else { inp.value = inp.dataset.lastName || ''; hid.value = inp.dataset.lastId || ''; }   // gõ dở / không khớp → giữ mục đã chọn trước
+    });
+    inp.addEventListener('keydown', ev => {
+      if (m.hidden) { if (ev.key === 'ArrowDown') { ev.preventDefault(); show(true, o.strict); } return; }
+      if (!items.length) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hide(); } return; }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); const was = m.querySelector('.on'); cur = cur < 0 && was ? +was.dataset.i : cur; cur = (cur + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; m.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === cur)); m.querySelector('.on').scrollIntoView({ block: 'nearest' }); }
+      else if (ev.key === 'Enter') { const on = m.querySelector('.on'); if (on) { ev.preventDefault(); pick(+on.dataset.i); } }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hide(); }
+    });
+    m.addEventListener('mousedown', ev => { ev.preventDefault(); const x = ev.target.closest('button[data-i]'); if (x) pick(+x.dataset.i); });
+  }
+
   // ============ Hộp thêm / sửa hệ thống ============
   function sysForm(row) {
     const v = row || {}, ownerList = [...M.owners]; if (row && !ownerList.some(o => o.id === v.owner_node_id)) ownerList.push({ id: v.owner_node_id, name: v.owner, level: 0 });
-    const nodeOpts = (cur, list) => list.map(n => `<option value="${n.id}"${n.id === cur ? ' selected' : ''}>${e(n.name)}</option>`).join('');
+    const nodeBox = (name, cur, list, label) => { const c = list.find(n => n.id === cur) || {}; return `<div class="as-f"><span class="fx-lbl">${label}</span><div class="fx-combo"><input class="fx-in" data-nc="${name}" value="${e(c.name || '')}" data-last-id="${c.id || ''}" data-last-name="${e(c.name || '')}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Gõ tên đơn vị để tìm…"><input type="hidden" name="${name}" value="${c.id || ''}"><div class="fx-combo-m" role="listbox" hidden></div></div></div>`; };
     const pRow = p => `<div class="hts-prow">${userPick('p_user', p && p.user_id, 'Người trong hệ thống: gõ tên…')}
       <input class="fx-in" name="p_name" placeholder="Tên (nếu ngoài hệ thống)" value="${e(p && !p.user_id ? p.name : '')}" maxlength="120"><select class="fx-in" name="p_role" aria-label="Vai trò">${opts(M.peopleRoles, p && p.role)}</select><input class="fx-in" name="p_phone" placeholder="Điện thoại" value="${e(p ? p.phone : '')}" maxlength="30"><button type="button" class="fx-ibtn" data-rm aria-label="Bỏ dòng"><i class="fa-solid fa-xmark"></i></button></div>`;
     const vRow = x => `<div class="hts-prow v"><input class="fx-in" name="v_name" placeholder="Tên đơn vị *" value="${e(x ? x.name : '')}" maxlength="200"><select class="fx-in" name="v_role" aria-label="Vai trò">${opts(M.vendorRoles, x && x.role)}</select><input class="fx-in" name="v_no" placeholder="Số hợp đồng" value="${e(x ? x.contract_no : '')}" maxlength="80">
@@ -327,10 +369,11 @@
       <label class="as-f"><span class="fx-lbl">Tên viết tắt</span><input class="fx-in" name="short_name" maxlength="60" value="${e(v.short_name || '')}"></label>
       <label class="as-f"><span class="fx-lbl">Loại hệ thống</span><select class="fx-in" name="kind">${opts(M.kinds, v.kind)}</select></label>
       <label class="as-f"><span class="fx-lbl">Trạng thái</span><select class="fx-in" name="status">${opts(M.statuses, v.status || 'Vận hành')}</select></label>
-      <label class="as-f"><span class="fx-lbl">Nơi đặt</span><select class="fx-in" name="hosting">${opts(M.hosting, v.hosting, '— Chưa chọn —')}</select></label>
-      <label class="as-f"><span class="fx-lbl">Chủ quản <i class="fa-solid fa-circle-info" title="Cơ quan pháp nhân chủ sở hữu hệ thống. Chọn cấp trên nếu muốn gán cho cấp trên."></i></span><select class="fx-in" name="owner_node_id">${nodeOpts(v.owner_node_id || (M.owners.find(o => o.id === M.home) || M.owners[M.owners.length - 1] || {}).id, ownerList)}</select></label>
-      <label class="as-f"><span class="fx-lbl">Đơn vị vận hành</span><select class="fx-in" name="operator_node_id">${nodeOpts(v.operator_node_id || M.home, M.nodes)}</select></label>
       <label class="as-f"><span class="fx-lbl">Đối tượng sử dụng</span><select class="fx-in" name="users_scope">${opts(M.scopes, v.users_scope, '— Chưa chọn —')}</select></label>
+      ${nodeBox('owner_node_id', v.owner_node_id || (M.owners.find(o => o.id === M.home) || M.owners[M.owners.length - 1] || {}).id, ownerList, 'Chủ quản <i class="fa-solid fa-circle-info" title="Cơ quan pháp nhân chủ sở hữu và vận hành hệ thống. Chọn cấp trên nếu muốn gán cho cấp trên."></i>')}
+      <label class="as-f"><span class="fx-lbl">Hình thức</span><select class="fx-in" name="supply">${opts(M.supplies || [], v.supply, '— Chưa chọn —')}</select></label>
+      <div class="as-f"><span class="fx-lbl">Nhà cung cấp</span><div class="fx-combo"><input class="fx-in" name="supplier" maxlength="200" autocomplete="off" value="${e(v.supplier || '')}" placeholder="VD: VNPT Ninh Bình — gõ mới sẽ được nhớ"><div class="fx-combo-m" role="listbox" hidden></div></div></div>
+      <div class="as-f"><span class="fx-lbl">Nơi đặt</span><div class="fx-combo"><input class="fx-in" name="hosting" maxlength="100" autocomplete="off" value="${e(v.hosting || '')}" placeholder="VD: Trung tâm dữ liệu tỉnh — gõ mới sẽ được nhớ"><div class="fx-combo-m" role="listbox" hidden></div></div></div>
       ${dateField('go_live', v.go_live, 'Đưa vào vận hành')}${dateField('retired', v.retired, 'Ngừng vận hành')}
       <label class="as-f"><span class="fx-lbl">Bảo trì định kỳ</span><select class="fx-in" name="maint_every">${M.maintOptions.map(n => `<option value="${n}"${n === (v.maint_every || 0) ? ' selected' : ''}>${n ? 'Mỗi ' + n + ' tháng' : 'Không định kỳ'}</option>`).join('')}</select></label>${dateField('maint_next', v.maint_next, 'Lần bảo trì tới')}
       <label class="as-f wide"><span class="fx-lbl">Chức năng chính</span><textarea class="fx-in as-ta" name="purpose" rows="2" maxlength="1000">${e(v.purpose || '')}</textarea></label>
@@ -338,13 +381,16 @@
       <label class="as-f wide"><span class="fx-lbl">Ghi chú</span><textarea class="fx-in as-ta" name="note" rows="2" maxlength="2000" placeholder="VD: mật khẩu quản trị cất ở két phòng CĐS">${e(v.note || '')}</textarea></label>
       <p class="as-hint wide"><i class="fa-solid fa-shield-halved"></i> Không nhập mật khẩu hay tài khoản quản trị vào đây — chỉ ghi nơi cất giữ.</p>
       <fieldset class="hts-set wide"><legend>Cán bộ phụ trách / đầu mối</legend><div id="pBox">${(v.people || []).map(pRow).join('')}</div><button type="button" class="fx-btn sm" data-add-p><i class="fa-solid fa-plus"></i> Thêm người</button></fieldset>
-      <fieldset class="hts-set wide"><legend>Nhà cung cấp</legend><div id="vBox">${(v.vendors || []).map(vRow).join('')}</div><button type="button" class="fx-btn sm" data-add-v><i class="fa-solid fa-plus"></i> Thêm nhà cung cấp</button></fieldset>
+      <fieldset class="hts-set wide"><legend>Hợp đồng với nhà cung cấp (chi tiết, nếu cần)</legend><div id="vBox">${(v.vendors || []).map(vRow).join('')}</div><button type="button" class="fx-btn sm" data-add-v><i class="fa-solid fa-plus"></i> Thêm nhà cung cấp</button></fieldset>
       <fieldset class="hts-set wide"><legend>Chạy trên tài sản (Quản lý tài sản)</legend><div class="hts-chips" id="aBox"></div><input class="fx-in" id="aQ" placeholder="Gõ mã hoặc tên tài sản để tìm…" autocomplete="off"><div class="hts-pick" id="aList" hidden></div></fieldset>
       <div class="fx-err wide" id="sysErr" role="alert"></div>
       <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
     const assets = new Map((v.assets || []).map(a => [a.id, a])), box = b.querySelector('#aBox'), paintA = () => { box.innerHTML = [...assets.values()].map(a => `<span class="hts-ch">${e(a.code)} · ${e(a.name)} <button type="button" class="fx-ibtn" data-arm="${a.id}" aria-label="Bỏ"><i class="fa-solid fa-xmark"></i></button></span>`).join('') || '<small class="mut">Chưa liên kết.</small>'; }; paintA();
     const dtInit = () => dateInit(b);   // ô ngày mới thêm (hạn hợp đồng của dòng nhà cung cấp) cũng được dựng lịch
     dtInit(); b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    b.querySelectorAll('[data-nc]').forEach(inp => combo(inp, inp.parentNode.querySelector('.fx-combo-m'), () => inp.dataset.nc === 'owner_node_id' ? ownerList : M.nodes, { strict: true, icon: 'building', hidden: inp.parentNode.querySelector('input[type=hidden]') }));
+    { const sp = b.querySelector('[name=supplier]'); combo(sp, sp.parentNode.querySelector('.fx-combo-m'), () => M.suppliers || [], { icon: 'handshake' }); }
+    { const hp = b.querySelector('[name=hosting]'); combo(hp, hp.parentNode.querySelector('.fx-combo-m'), () => M.hostings || [], { icon: 'server' }); }
     b.addEventListener('click', ev => {
       const t = ev.target.closest('button'); if (!t) return;
       if (t.matches('[data-add-p]')) { b.querySelector('#pBox').insertAdjacentHTML('beforeend', pRow(null)); enhance(b.querySelector('#pBox')); }
@@ -357,11 +403,12 @@
       try { const r = await req('GET', '/api/hts/asset-pick?q=' + encodeURIComponent(q)); l.innerHTML = r.length ? r.map(a => `<button type="button" data-pick='${e(JSON.stringify(a))}'><b>${e(a.code)}</b> ${e(a.name)}</button>`).join('') : '<small class="mut">Không có tài sản khớp (hoặc bạn chưa được phân nhóm tài sản).</small>'; l.hidden = false; } catch { l.hidden = true; } }, 250); });
     b.querySelector('form').onsubmit = async ev => {
       ev.preventDefault(); const f = ev.target, go = f.querySelector('.pri'), err = b.querySelector('#sysErr'); err.textContent = '';
+      if (!f.elements.owner_node_id.value) { err.textContent = 'Hãy chọn chủ quản trong danh sách gợi ý.'; f.querySelector('[data-nc="owner_node_id"]').focus(); return; }
       const data = Object.fromEntries([...new FormData(f)].filter(([k]) => !/^(p|v)_/.test(k))); readDates(f, data);
       data.people = [...f.querySelectorAll('.hts-prow:not(.v)')].map(r => ({ user_id: +r.querySelector('[name=p_user]').value || null, name: r.querySelector('[name=p_name]').value, role: r.querySelector('[name=p_role]').value, phone: r.querySelector('[name=p_phone]').value }));
       data.vendors = [...f.querySelectorAll('.hts-prow.v')].map(r => { const o = readDates(r, {}); return { name: r.querySelector('[name=v_name]').value, role: r.querySelector('[name=v_role]').value, contract_no: r.querySelector('[name=v_no]').value, contract_end: o.v_end || '', contact: r.querySelector('[name=v_contact]').value, phone: r.querySelector('[name=v_phone]').value }; });
       data.assets = [...assets.keys()];
-      try { go.disabled = true; const r = row ? await req('PATCH', '/api/hts/systems/' + row.id, data) : await req('POST', '/api/hts/systems', data); dlg.close(); toast(row ? 'Đã lưu hệ thống' : 'Đã thêm hệ thống'); location.hash = 'system/' + r.id; if (row) render(true); }
+      try { go.disabled = true; const r = row ? await req('PATCH', '/api/hts/systems/' + row.id, data) : await req('POST', '/api/hts/systems', data); dlg.close(); toast(row ? 'Đã lưu hệ thống' : 'Đã thêm hệ thống'); try { const m2 = await req('GET', '/api/hts/meta'); M.suppliers = m2.suppliers; M.hostings = m2.hostings; } catch { /* gợi ý cũ vẫn dùng được */ } location.hash = 'system/' + r.id; if (row) render(true); }
       catch (x) { err.textContent = x.message; go.disabled = false; }
     };
   }
@@ -489,7 +536,7 @@
   let busy = 0;
   async function renderAccount() {
     if (SettingsEmbed.mounted() && view.dataset.v === 'account') return;   // chỉ đổi mục bên trong (#account/notify…): trang Cài đặt tự xử lý
-    $('fxTitle').textContent = TITLES.account; document.title = TITLES.account + ' · Quản lý hệ thống thông tin';
+    $('fxTitle').textContent = SettingsEmbed.title(); document.title = SettingsEmbed.title() + ' · Quản lý hệ thống thông tin';
     document.querySelectorAll('#fxNav a, #fxBnav a, #htsMore a').forEach(a => a.classList.remove('on')); const mb = $('htsMoreB'); if (mb) mb.classList.remove('on'); $('fxNav').classList.remove('ind');   // không mục nào được chọn: ẩn vạch đang chọn
     const my = ++busy; view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>'; view.dataset.v = 'account';
     try { await SettingsEmbed.mount(view, () => my === busy); if (my === busy) { view.classList.remove('fx-enter'); if (!UI.REDUCE) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = 0; } }
@@ -497,7 +544,7 @@
   }
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
-    if (window.SettingsEmbed) { if (v === 'account') return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
+    if (window.SettingsEmbed) { if (SettingsEmbed.isRoute(v0)) return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
     if (v === 'access' && !M.canGrant) v = 'overview'; if (v === 'import' && !M.canCreate) v = 'overview';
     if (v === 'new') { history.replaceState(null, '', '#systems'); v = 'systems'; if (M.canCreate) setTimeout(() => sysForm(null), 0); }
     if (v === 'incident-new') { history.replaceState(null, '', '#incidents'); v = 'incidents'; setTimeout(() => incNew(0), 0); }

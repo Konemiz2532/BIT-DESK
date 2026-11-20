@@ -160,12 +160,16 @@
       const b = document.createElement('button'); b.type = 'button'; b.innerHTML = label; b.title = 'Góp ý, báo lỗi, đề xuất chức năng';
       if (fx) { b.className = 'fx-back fb-open'; fx.before(b); }
       else { b.className = 'sidebar-cta fb-open'; const ft = cv.querySelector('.sidebar-footer'); ft ? ft.before(b) : cv.appendChild(b); }
-      b.addEventListener('click', () => open());
+      // Root nhận phản ánh chứ không gửi (gửi là gửi cho chính mình) → nút thành "Quản trị"
+      const isRoot = () => document.body.classList.contains('is-root');
+      const paint = () => { const r = isRoot(); b.innerHTML = r ? '<i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Quản trị' : label; b.title = r ? 'Quản trị hệ thống' : 'Góp ý, báo lỗi, đề xuất chức năng'; };
+      paint(); window.addEventListener('account-ready', paint); window.addEventListener('userchange', paint); setTimeout(paint, 1500);
+      b.addEventListener('click', () => { if (!isRoot()) return open(); if (window.SettingsEmbed && !document.querySelector('.app-sidebar')) location.hash = '#admin'; else location.assign('admin.html'); });
     }
     const am = document.getElementById('accountMenu');
     if (am) {
       const add = () => {
-        if (am.querySelector('.fb-acc') || !am.querySelector('.acc-item')) return;
+        if (am.querySelector('.fb-acc') || !am.querySelector('.acc-item') || document.body.classList.contains('is-root')) return;   // root đã có mục Quản trị
         const a = document.createElement('button'); a.type = 'button'; a.className = 'acc-item fb-acc'; a.innerHTML = label;
         a.addEventListener('click', () => { am.hidden = true; open(); });
         const seps = am.querySelectorAll('hr.acc-sep'), last = seps[seps.length - 1]; last ? last.before(a) : am.appendChild(a);

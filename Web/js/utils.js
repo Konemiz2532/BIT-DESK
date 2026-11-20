@@ -186,6 +186,7 @@ const Utils = {
 
   showError(msg) {
     const b = document.getElementById('errBanner');
+    if (!b) { if (msg && Utils.toast) Utils.toast(msg, 'err'); return; }   // khung chức năng riêng (QLCT / QLTS...) không có dải báo lỗi
     b.textContent = msg; b.hidden = !msg;
   }
 };

@@ -980,8 +980,9 @@
     let v = location.hash.slice(1) || 'overview'; const acc = window.SettingsEmbed && SettingsEmbed.isRoute(v); if (acc) v = 'account'; else if (!V[v] || v === 'welcome') v = 'overview';
     if (!D.accounts.length && v !== 'account') v = 'welcome';
     if (window.SettingsEmbed) { if (v === 'account' && SettingsEmbed.mounted() && S.view === 'account') return; if (v !== 'account') SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này; đổi mục bên trong thì trang Cài đặt tự xử lý
-    S.view = v; document.title = TITLES[v] + ' · Quản lý chi tiêu';
-    $('fxTitle').textContent = TITLES[v];
+    const ttl = v === 'account' && window.SettingsEmbed ? SettingsEmbed.title() : TITLES[v];
+    S.view = v; document.title = ttl + ' · Quản lý chi tiêu';
+    $('fxTitle').textContent = ttl;
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
     $('fxMore').classList.toggle('on', ['budget', 'savings', 'loans', 'stats'].includes(v));   // điện thoại: nút "Thêm" sáng khi đang ở một trong 4 trang nằm trong menu
     moveNavInd(); if (v === 'account') $('fxNav').classList.remove('ind');   // Lần 342: Cài đặt tài khoản không thuộc mục nào của thanh bên

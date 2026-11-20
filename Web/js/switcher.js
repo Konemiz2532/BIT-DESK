@@ -10,6 +10,7 @@
     qlct: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2"/></svg>',
     search: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
     qlhttt: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>',
+    qlns: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16.5 11l2 2 3.5-4"/></svg>',
     grid: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/></svg>',
     chev: '<svg class="sw-chev" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 15l6-6 6 6"/></svg>',
     ck: '<svg class="sw-ck" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
@@ -18,6 +19,7 @@
     { id: 'qlcv', name: 'Quản lý công việc', sub: 'Nhiệm vụ, họp, đấu thầu', desc: 'Nhiệm vụ, phiếu đề nghị, lịch công tác, nhắc việc, đấu thầu và báo cáo.', href: 'index.html', key: '1', ok: u => !u.finOnly },
     { id: 'qlts', name: 'Quản lý tài sản', sub: 'Chữ ký số, thiết bị, tài sản', desc: 'Chữ ký số, thiết bị, tài sản khác, kiểm kê, khấu hao và in nhãn QR.', href: 'taisan.html', key: '2', ok: u => !!u.qlts && u.qltsOn !== false && !u.finOnly },
     { id: 'qlhttt', name: 'Quản lý hệ thống thông tin', sub: 'Hệ thống, sự cố, an toàn thông tin', desc: 'Danh mục hệ thống thông tin, chủ quản, sự cố và nhật ký xử lý.', href: 'qlhttt.html', key: '4', ok: u => !!u.hts && !u.finOnly },
+    { id: 'qlns', name: 'Quản lý nhân sự', sub: 'Hồ sơ, hợp đồng, ngày lễ', desc: 'Hồ sơ nhân sự, hợp đồng lao động, ngày lễ; sau này có đơn từ, chấm công và tiền lương.', href: 'nhansu.html', key: '5', ok: u => !!u.hr && !u.finOnly },
     { id: 'qlct', name: 'Quản lý chi tiêu', sub: 'Thu chi, ngân sách, tiết kiệm', desc: 'Thu chi cá nhân, ngân sách, tiết kiệm, khoản vay. Chỉ mình bạn xem được.', href: 'chitieu.html', key: '3', ok: u => !!u.fin },
   ];
   const SOON_ALL = [{ id: 'qlhttt', name: 'Quản lý hệ thống thông tin', desc: 'Hệ thống, kết nối, sự cố và an toàn thông tin.' }];   // chức năng sắp có: hiện mờ trong menu lớn (thêm chức năng mới: thêm vào FEATURES, bỏ khỏi SOON)

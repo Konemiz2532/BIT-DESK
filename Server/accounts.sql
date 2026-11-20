@@ -1,6 +1,9 @@
 -- server/accounts.sql — cấu trúc CSDL TÀI KHOẢN (file riêng accounts.db trong thư mục Data/). Server tự chạy file này khi khởi động.
 -- Thời điểm dùng để tính toán (phiên, khóa đăng nhập) lưu dạng số mili-giây (epoch ms).
 
+-- Khoá - giá trị nhỏ: đánh dấu các bước nâng cấp chỉ chạy MỘT lần (roles_v2, roles_check4, legal_v1...). Lần 350: trước đây bảng này chưa được tạo ở đâu → máy mới cài (CSDL trống) bị lỗi "no such table: kv" ngay khi khởi động.
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
+
 -- Tài khoản. Mật khẩu KHÔNG lưu thẳng: chỉ lưu băm scrypt (kèm salt riêng) dạng "scrypt$N$r$p$salt$hash".
 -- role: root = quản trị hệ thống (đúng một, toàn quyền) | admin = quản trị viên phòng / đơn vị (cán bộ kiêm quản trị, mỗi phòng tối đa một, chỉ trong phòng mình) | unit_lead = lãnh đạo Sở | dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm)
 --       | sub_lead = lãnh đạo phòng sự nghiệp (phòng của đơn vị trực thuộc) | specialist = chuyên viên.

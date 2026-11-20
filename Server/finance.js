@@ -8,7 +8,7 @@ const path = require('path');
 const cfg = require('./config-server'), auth = require('./auth'), open = require('./opendb'), { adb } = auth, { writeXlsx } = require('./xlsx-write');
 
 const FILE = process.env.FIN_DB || path.join(cfg.DATA_DIR, 'finance.db');
-const fdb = open(FILE);
+const fdb = open(FILE, 'snapshot-finance.sql');
 fdb.exec(`
 CREATE TABLE IF NOT EXISTS fin_access (
   user_id     INTEGER PRIMARY KEY,

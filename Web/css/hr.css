@@ -1,0 +1,39 @@
+/* css/hr.css — QLNS: Quản lý nhân sự (Lần 354). Trang nhansu.html dùng lại khung .fx-* và lớp hts-* (css/hts.css) — chỉ ĐẶT LẠI MÀU thành ĐỎ.
+   Bộ màu (thiết kế mục 8.1): đỏ tươi nhưng dịu và sáng, pha hồng nhẹ để không trùng cam đất của QLTS hay đỏ báo lỗi; màu đồng hành đào / san hô #ff9a8b (nhãn phụ, vệt nền).
+   Chỉ khai báo biến; sáng ở body.ats.hts.hr, tối ở html[data-theme="dark"] body.ats.hts.hr (độ ưu tiên cao hơn khối tím body.ats.hts trong skin.css). */
+body.ats.hts.hr { --sk-page: #F9EEEF; --sk-zebra: #FCF5F5; --sk-line: #F0D9DB; --sk-acc: #D63A40; --sk-accd: #B42329; --sk-acct: #FDE8E9; --sk-blob1: #F9A8AB; --sk-blob2: #FBC9B6; --sk-shadow: 0 6px 24px #5a1a1e14;
+  --pri: #D63A40; --pri-d: #B42329; --pri-l: #FDE8E9; --pri-ink: #7F1D22; --hr-friend: #FF9A8B; }
+html[data-theme="dark"] body.ats.hts.hr { --sk-page: #1a1112; --sk-card: #2a1c1ecc; --sk-solid: #2e1f21; --sk-zebra: #38272a; --sk-line: #4d3337; --sk-acc: #EF4A52; --sk-accd: #FF9AA0; --sk-acct: #4a2226; --sk-blob1: #9B2C36; --sk-blob2: #A34A3A;
+  --pri: #EF4A52; --pri-d: #FF9AA0; --pri-l: #4a2226; --pri-ink: #FFD0D3; --hr-friend: #FF8478; }
+/* thành phần riêng của QLNS */
+.hr-me { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.hr-ava { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--sk-acct); color: var(--sk-accd); font-weight: 800; font-size: 20px; flex: none; }
+.hr-tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--hr-friend) 22%, transparent); color: var(--sk-accd); font-size: 12px; font-weight: 700; }
+.hr-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: var(--sk-acct); color: var(--sk-ink); font-size: 13.5px; line-height: 1.55; }
+.hr-sens { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.hr-role { display: grid; gap: 10px; } .hr-role h3 { margin: 0; font-size: 16px; } .hr-role p { margin: 2px 0 0; color: var(--sk-mut); font-size: 13px; }
+.hr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.hr-ch { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--sk-acct); color: var(--sk-accd); font-size: 13px; font-weight: 600; }
+.hr-ch button { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; } .hr-ch button:hover { background: color-mix(in srgb, var(--sk-accd) 18%, transparent); }
+.hr-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .hr-add .fx-combo { flex: 1 1 260px; min-width: 0; }
+.hr-yr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.as-table tr[data-emp] { cursor: pointer; } .as-table tr[data-emp]:hover td { background: var(--sk-zebra); } .as-table tr[data-emp]:focus-visible { outline: 2px solid var(--pri); outline-offset: -2px; }
+.as-table th.hr-stt, .as-table td.hr-stt { width: 56px; text-align: center; color: var(--sk-mut); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .as-table.as-cards td.hr-stt { display: none; } }
+
+/* gợi ý chọn người không bị thẻ che / cắt; tiêu đề phần trong thẻ nhỏ như các thẻ khác */
+.hr-role { overflow: visible; position: relative; } .hr-role:has(.fx-combo-m:not([hidden])) { z-index: 8; }
+.hts-title .as-h2 { font-size: 16px; }
+.hr-role .fx-combo-m small.cm-sub { display: block; font-weight: 500; }
+.as-table tr.hr-grp td { background: var(--sk-acct); font-weight: 700; padding-top: 10px; padding-bottom: 10px; cursor: default; }
+.as-table tr.hr-grp-l td { color: var(--sk-ink, inherit); letter-spacing: .02em; }
+.as-table tr.hr-grp-l td i { margin-right: 6px; opacity: .8; }
+.as-table tr.hr-grp-u td { font-weight: 600; font-size: .92em; padding-left: 26px; opacity: .9; }
+@media (max-width: 860px) { .as-table.as-cards tr.hr-grp td { display: block; } }
+.as-table tr.hr-hide { display: none !important; }
+.as-table tr.hr-grp td { padding-right: 14px; }
+.hr-tg { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; width: 100%; padding: 2px 0; }
+.hr-tg:focus-visible { outline: 2px solid var(--sk-acc); outline-offset: 2px; border-radius: 6px; }
+.hr-tg .hr-ch { font-size: 11px; transition: transform .15s; opacity: .7; }
+.hr-tg.shut .hr-ch { transform: rotate(-90deg); }
+.hr-tg .hr-n { margin-left: auto; font-weight: 600; font-size: 12px; color: var(--sk-mut); background: var(--sk-card); padding: 1px 8px; border-radius: 99px; }

@@ -95,7 +95,7 @@ const MiniChat = {
   go(c) {
     if (!c) return;
     if (this.onPage() && window.__chat) return window.__chat.open(c.id);
-    if (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket' || Utils.isMobile()) return location.assign('messages.html#c=' + c.id);
+    if (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket' || Utils.isMobile()) return (window.goMessages ? goMessages(c.id) : location.assign('messages.html#c=' + c.id));
     this.openBox(c.id, false);
   },
 
@@ -116,7 +116,7 @@ const MiniChat = {
     this.save();
     try {
       const [r] = await Promise.all([this.quiet('GET', `/api/chat/${id}/messages?full=1`), this.loadPeople()]);
-      if (r.sys) { this.close(b); if (!restoring) location.assign('messages.html#c=' + id); return; }
+      if (r.sys) { this.close(b); if (!restoring) (window.goMessages ? goMessages(id) : location.assign('messages.html#c=' + id)); return; }
       b.chat = r.chat; b.msgs = r.messages; b.members = r.members; b.pins = r.pins; b.since = r.now;
       this.draw(b); this.markRead(b);
       if (!b.min && !restoring) b.el.querySelector('textarea').focus();
