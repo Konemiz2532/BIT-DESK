@@ -1,0 +1,51 @@
+/* css/info.css — trang Hướng dẫn sử dụng và Chính sách & điều khoản (Lần 343). Dùng chung với css/landing.css (đầu trang, chân trang, màu là biến sáng / tối ở đó). */
+
+.info-hero{padding:56px 0 28px;background:linear-gradient(135deg,var(--hero1),var(--hero2) 70%,var(--page))}
+.info-hero .crumb{margin-bottom:18px}
+.info-hero h1{font-size:clamp(30px,4.2vw,44px);margin:6px 0 12px}
+.info-hero p{color:var(--mut);font-size:17px;max-width:680px}
+
+.doc{display:grid;grid-template-columns:230px minmax(0,1fr);gap:56px;padding:44px 0 72px;align-items:start}
+.toc{position:sticky;top:92px;display:grid;gap:2px}
+.toc b{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
+.toc a{padding:8px 12px;border-radius:10px;text-decoration:none;color:var(--mut);font-weight:600;font-size:14.5px;line-height:1.35}
+.toc a:hover{background:var(--prit);color:var(--pri)}
+
+.prose{max-width:760px;min-width:0}
+.prose section{padding:0 0 40px;scroll-margin-top:92px}
+.prose section:last-child{padding-bottom:0}
+.prose h2{font-size:clamp(22px,2.6vw,28px);margin-bottom:12px}
+.prose h3{font-size:17px;margin:22px 0 8px}
+.prose p{margin:0 0 12px;color:var(--ink);font-size:16px;line-height:1.72}
+.prose ul{list-style:disc;padding-left:22px;margin:0 0 14px;display:grid;gap:6px}
+.prose li{color:var(--ink);font-size:16px;line-height:1.66}
+.prose li::marker{color:var(--pri)}
+.prose b{font-weight:700}
+.prose a{color:var(--pri);font-weight:600}
+
+.note{margin:16px 0;padding:14px 18px;border-radius:14px;background:var(--prit);color:var(--ink);font-size:15px;line-height:1.6;border-left:4px solid var(--pri)}
+.note b{color:var(--pri)}
+
+.mods{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 8px}
+.mini{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 20px 18px;box-shadow:var(--shadow)}
+.mini h3{margin:0 0 6px;font-size:16px}
+.mini p{margin:0;color:var(--mut);font-size:14.5px;line-height:1.6}
+.mini .lab{display:inline-block;margin-bottom:8px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:800;background:var(--prit);color:var(--pri)}
+
+ol.steps{list-style:none;padding:0;margin:10px 0 16px;counter-reset:st;display:grid;gap:12px}
+ol.steps li{counter-increment:st;display:flex;gap:14px;align-items:flex-start;color:var(--ink);font-size:16px;line-height:1.66}
+ol.steps li::before{content:counter(st);flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--pri);color:var(--on);font-weight:800;font-size:14px;margin-top:1px}
+
+.foot-note{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);color:var(--mut);font-size:14px}
+
+@media (max-width:900px){
+  .doc{grid-template-columns:1fr;gap:26px;padding:30px 0 56px}
+  .toc{position:static;display:flex;flex-wrap:wrap;gap:6px}
+  .toc b{width:100%;margin-bottom:2px}
+  .toc a{background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:13.5px}
+}
+@media (max-width:720px){
+  .info-hero{padding:36px 0 20px}
+  .mods{grid-template-columns:1fr}
+  .prose section{padding-bottom:32px}
+}

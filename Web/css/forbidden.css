@@ -1,0 +1,86 @@
+/* css/forbidden.css — trang 403 "Không có quyền" (Lần 347). Theo mẫu thiết kế người dùng gửi; màu là biến --fb-*: tối ở :root (đúng mẫu), sáng ở html[data-theme="light"] (theme.js đặt). */
+:root {
+  --fb-bg: linear-gradient(180deg, #09111a 0%, #0e2230 55%, #14393f 100%);
+  --fb-ring: #1b3b48; --fb-shackle: #21495a; --fb-lock: #112b37; --fb-dots: #4e7e8e;
+  --fb-ink: #eaf2f5; --fb-hello: #e6eef2; --fb-mut: #a7b9c2; --fb-foot: #8fa3ad;
+  --fb-gold: #f5c451; --fb-shadow: #bd5d3a; --fb-tape: #f5c451; --fb-tape-ink: #141413;
+  --fb-acc: #a94f2e; --fb-on: #faf9f5; --fb-line: #3b5c68; --fb-goldbtn: #f5c451; --fb-glow: #0000008c;
+  --fb-rg: rgba(2,8,14,.11); --fb-rge: rgba(120,190,205,.14); --fb-rghi: rgba(160,225,235,.32);
+  --fb-dfill: #123241; --fb-dline: #4d8494; --fb-page: #86aab5; --fb-glass: rgba(157,231,255,.14); --fb-hl: rgba(255,255,255,.35);
+}
+html[data-theme="light"] {
+  --fb-bg: linear-gradient(180deg, #f1f7f8 0%, #dcebee 55%, #cde2e4 100%);
+  --fb-ring: #b6d1d6; --fb-shackle: #a6c7cd; --fb-lock: #c3dce0; --fb-dots: #5f8f9a;
+  --fb-ink: #10242c; --fb-hello: #1d3943; --fb-mut: #46606a; --fb-foot: #4f6770;
+  --fb-gold: #c98a0c; --fb-shadow: #bd5d3a; --fb-tape: #f5c451; --fb-tape-ink: #141413;
+  --fb-acc: #a94f2e; --fb-on: #faf9f5; --fb-line: #7ea3ad; --fb-goldbtn: #a8730a; --fb-glow: #10242c33;
+  --fb-rg: rgba(30,95,115,.06); --fb-rge: rgba(60,120,140,.20); --fb-rghi: rgba(255,255,255,.95);
+  --fb-dfill: #b7d3d9; --fb-dline: #5f8f9a; --fb-page: #f6fafb; --fb-glass: rgba(255,255,255,.55); --fb-hl: rgba(255,255,255,.8);
+}
+html, body.fb { margin: 0; min-height: 100%; background: #09111a; color: var(--fb-ink); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+html[data-theme="light"], html[data-theme="light"] body.fb { background: #dcebee; }
+.fb-scene { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; box-sizing: border-box; background: var(--fb-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 72px 24px 80px; }
+.fb-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fb-bg .rg { fill: var(--fb-rg); stroke: var(--fb-rge); stroke-width: 2 }
+.fb-bg .rh { fill: none; stroke: var(--fb-rghi); stroke-width: 3; stroke-linecap: round }
+.fb-bg .fb-lock-hl { fill: none; stroke: var(--fb-rghi); stroke-width: 3; stroke-linecap: round; opacity: .6 }
+.fb-bg .fb-keyhole { fill: var(--fb-dline); opacity: .22 }
+.dc-fill { fill: var(--fb-dfill); stroke: var(--fb-dline); stroke-width: 3 }
+.dc-st { fill: none; stroke: var(--fb-dline); stroke-width: 7; stroke-linecap: round }
+.dc-hole { fill: var(--fb-dline) }
+.dc-gold { fill: var(--fb-gold) }
+.dc-goldst { fill: none; stroke: var(--fb-gold); stroke-width: 7 }
+.dc-hl { fill: var(--fb-hl) }
+.dc-cover { fill: #bd5d3a }
+.dc-page { fill: var(--fb-page); stroke: var(--fb-dline); stroke-width: 2.5 }
+.dc-fold { fill: none; stroke: var(--fb-dline); stroke-width: 3 }
+.dc-ln { fill: none; stroke: var(--fb-dline); stroke-width: 3; stroke-linecap: round; opacity: .7 }
+.dc-glass { fill: var(--fb-glass); stroke: var(--fb-dline); stroke-width: 3 }
+.dc-liq { fill: #8b5cf6; opacity: .85 }
+.dc-bub { fill: var(--fb-hl) }
+.dc-hl2 { fill: none; stroke: var(--fb-hl); stroke-width: 4; stroke-linecap: round }
+.dc-hat { fill: #5b6779 }
+.dc-hat2 { fill: #3e4756 }
+.fb-bg .mg { fill: none; stroke: var(--fb-dline); stroke-width: 2; opacity: .75 }
+.fb-bg .mg.dash { stroke-dasharray: 3 9; stroke-linecap: round }
+.fb-bg .mg.gold { stroke: var(--fb-gold); stroke-width: 2.5; stroke-linejoin: round }
+.fb-bg .fl { animation: fbFloat 7s ease-in-out infinite }
+.fb-bg .spin { animation: fbSpin 70s linear infinite }
+.fb-bg .fb-shackle { fill: none; stroke: var(--fb-shackle); stroke-width: 26; stroke-linecap: round; opacity: .55 }
+.fb-bg .fb-lock { fill: var(--fb-lock); opacity: .8 }
+.fb-bg .fb-dots { fill: var(--fb-dots); opacity: .8 }
+.fb-bg .fb-tape { fill: var(--fb-tape) }
+.fb-bg .fb-tape-t { fill: var(--fb-tape-ink); font: 800 14px Inter, system-ui, sans-serif; letter-spacing: 3px }
+.sway { animation: fbSway 5s ease-in-out infinite; transform-origin: 50% 90% }
+.blink { animation: fbBlink 3.2s ease-in-out infinite }
+@keyframes fbSway { 0%, 100% { transform: rotate(-1.6deg) } 50% { transform: rotate(1.6deg) } }
+@keyframes fbFloat { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-12px) } }
+@keyframes fbSpin { to { transform: rotate(360deg) } }
+@keyframes fbBlink { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+
+.fb-body { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
+.fb-hello { margin: 0; font-size: clamp(14px, 3.6vw, 20px); font-weight: 600; letter-spacing: .24em; color: var(--fb-hello) }
+.fb-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 28px }
+.fb-wiz { width: clamp(150px, 40vw, 236px); height: auto }
+.fb-shall { margin: 0; font-size: clamp(40px, 10.5vw, 84px); line-height: 1.02; font-weight: 800; color: var(--fb-gold); letter-spacing: .01em; text-align: left; text-shadow: 5px 5px 0 var(--fb-shadow), 12px 14px 28px var(--fb-glow); }
+.fb-code { margin: 0; font-size: clamp(56px, 14vw, 96px); line-height: 1; font-weight: 800; letter-spacing: .08em; color: var(--fb-ink); text-shadow: 0 8px 28px var(--fb-glow) }
+.fb-t { margin: 4px 0 0; font-size: clamp(19px, 4.6vw, 28px); line-height: 1.3; font-weight: 600; color: var(--fb-ink) }
+.fb-t span { color: var(--fb-gold) }
+.fb-p { margin: 0; font-size: 16px; line-height: 1.6; color: var(--fb-mut); max-width: 520px }
+.fb-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 6px }
+.fb-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 28px; border-radius: 999px; border: 1.5px solid var(--fb-acc); background: var(--fb-acc); color: var(--fb-on); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; transition: filter .15s, transform .15s }
+.fb-btn:hover { filter: brightness(1.12) } .fb-btn:active { transform: scale(.97) }
+.fb-btn.ghost { background: transparent; border-color: var(--fb-line); color: var(--fb-hello) }
+.fb-btn.gold { background: transparent; border-color: var(--fb-goldbtn); color: var(--fb-goldbtn) }
+.fb-btn[hidden] { display: none }
+.fb-btn:focus-visible { outline: 3px solid var(--fb-gold); outline-offset: 3px }
+.fb-foot { position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 1; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--fb-foot) }
+.fb-foot .ver { font-family: ui-monospace, Menlo, Consolas, monospace }
+@media (max-width: 560px) {
+  .fb-scene { justify-content: flex-start; padding: 40px 18px 28px }
+  .fb-hero { flex-direction: column }
+  .fb-shall { text-align: center }
+  .fb-act .fb-btn { flex: 1 1 100% }
+  .fb-foot { position: static; flex-direction: column; align-items: center; gap: 2px; margin-top: 28px }
+}
+@media (prefers-reduced-motion: reduce) { .sway, .blink, .fb-bg .fl, .fb-bg .spin { animation: none } .fb-btn { transition: none } }

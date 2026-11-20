@@ -568,7 +568,7 @@ const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đ�
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
 // đã tạo sẵn trong một phiên token thật (auth.js enrollLinks), không có mã đó thì mọi API /api/auth/device-enroll/* đều báo "hết hạn / không hợp lệ"
-const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/css/notfound.css' || rel === '/home.html' || rel === '/css/landing.css' || rel === '/js/landing.js' || rel === '/js/notfound.js' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/css/notfound.css' || rel === '/home.html' || rel === '/guide.html' || rel === '/legal.html' || rel === '/css/landing.css' || rel === '/css/info.css' || rel === '/js/landing.js' || rel === '/js/notfound.js' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
@@ -602,6 +602,11 @@ function notFound(req, res, page) {
   try { const c = loadFile(path.join(WEB, 'index', '404.html')); return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding', 'Cache-Control': 'no-store' }, htmlOf(c), '.html', 404); }
   catch { return plain(res, 404, 'Không tìm thấy trang'); }
 }
+// Lần 347: đã đăng nhập nhưng chưa đủ quyền vào trang → trang 403 (kiểu trang) thay vì lặng lẽ đẩy về Tổng quan
+function forbidden(req, res) {
+  try { const c = loadFile(path.join(WEB, 'index', '403.html')); return sendPacked(req, res, { 'Content-Type': MIME['.html'], Vary: 'Accept-Encoding', 'Cache-Control': 'no-store' }, htmlOf(c), '.html', 403); }
+  catch { return plain(res, 403, 'Bạn không có quyền truy cập trang này'); }
+}
 const plain = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(msg); };
 
 function serveStatic(req, res, p) {
@@ -618,17 +623,22 @@ function serveStatic(req, res, p) {
   if (rel === '/index.html' && !user) { rel = '/home.html'; f = path.join(WEB, 'index', 'home.html'); }
   if (rel === '/login.html' && user) return redirect(res, '/');   // đã đăng nhập thì không cần thấy trang đăng nhập
   if (!isPublic(rel)) {
-    if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan
+    if (!user) {
+      // Lần 346: chưa đăng nhập mở trang nào có thật cũng về trang chủ giới thiệu (nút Đăng nhập ở đó); địa chỉ không có thật → trang 404, không bắt đăng nhập
+      if (!page) return plain(res, 401, 'Chưa đăng nhập');
+      const real = isView(rel) || rel === '/meetings.html' || CTS_PAGES.includes(rel) || ADMIN_PAGES.includes(rel) || ROOT_PAGES.includes(rel) || (path.extname(f) === '.html' && fs.existsSync(f));
+      return real ? redirect(res, '/') : notFound(req, res, true);
+    }
     if (user.mustChange && !MUST_CHANGE_OK.includes(rel)) return page ? redirect(res, '/change-password.html?next=' + encodeURIComponent(rel)) : plain(res, 403, 'Cần đổi mật khẩu trước');
     if (user.finOnly && page && !FIN_ONLY_PAGES.includes(rel)) return redirect(res, '/chitieu.html');
-    if (ADMIN_PAGES.includes(rel) && !isAdmin(user)) return redirect(res, '/');
-    if (ROOT_PAGES.includes(rel) && !isRoot(user)) return redirect(res, '/');
+    if (ADMIN_PAGES.includes(rel) && !isAdmin(user)) return forbidden(req, res);
+    if (ROOT_PAGES.includes(rel) && !isRoot(user)) return forbidden(req, res);
     if (cfg.QLTS && QLTS_MOVED[rel]) return redirect(res, QLTS_MOVED[rel]);   // Lần 196: trang chứng thư cũ → Quản lý tài sản
-    if (rel === '/taisan.html' && !assets.anyAccess(user)) return redirect(res, '/');   // chưa bật QLTS / chưa được phân nhóm nào
+    if (rel === '/taisan.html' && !assets.anyAccess(user)) return forbidden(req, res);   // chưa bật QLTS / chưa được phân nhóm nào
     if (!cfg.QLTS && rel === '/taisan.html') return redirect(res, '/');
-    if (rel === '/qlhttt.html' && !hts.pageOk(user)) return redirect(res, '/');   // Lần 288: QLHTTT — tổ chức chưa bật / chưa có phạm vi
-    if (CTS_PAGES.includes(rel) && !ctsOk(user)) return redirect(res, '/');
-    if (rel === '/packages.html' && !packages.pkgOk(user)) return redirect(res, '/');
+    if (rel === '/qlhttt.html' && !hts.pageOk(user)) return forbidden(req, res);   // Lần 288: QLHTTT — tổ chức chưa bật / chưa có phạm vi
+    if (CTS_PAGES.includes(rel) && !ctsOk(user)) return forbidden(req, res);
+    if (rel === '/packages.html' && !packages.pkgOk(user)) return forbidden(req, res);
     if (rel === '/chitieu.html' && !finance.allowed(user)) return redirect(res, '/settings.html#personal'); // Quản lý chi tiêu (Lần 92): chỉ người đã được duyệt + root
     if (!tier.pageAllowed(user, rel)) return redirect(res, '/'); // quản trị viên phiên OTP: trang bị ẩn hoàn toàn (Đấu thầu)
   }
