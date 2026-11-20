@@ -40,6 +40,11 @@ function ensureTables() {
   CREATE INDEX IF NOT EXISTS idx_asset_events_asset ON asset_events(asset_id, at);
   CREATE INDEX IF NOT EXISTS idx_asset_events_org ON asset_events(org_id, at);
   -- Bộ đếm số thứ tự mã tài sản của từng tổ chức (không dùng MAX + 1: số đã cấp không bao giờ cấp lại kể cả khi xóa)
+  -- Lần 333: biên bản thu hồi chứng thư số (in ra ký tay). Mỗi biên bản chụp sẵn tên / đơn vị / mã thiết bị / lý do để in lại đúng như lúc lập; lý do đã dùng được lưu để gợi ý lần sau
+  CREATE TABLE IF NOT EXISTS cks_recalls (id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER NOT NULL, code TEXT NOT NULL, at INTEGER NOT NULL, by_user INTEGER);
+  CREATE TABLE IF NOT EXISTS cks_recall_items (recall_id INTEGER NOT NULL, asset_id INTEGER, name TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '');
+  CREATE INDEX IF NOT EXISTS idx_cks_recall_items ON cks_recall_items(recall_id);
+  CREATE TABLE IF NOT EXISTS cks_recall_reasons (org_id INTEGER NOT NULL, text TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, last_at INTEGER NOT NULL, PRIMARY KEY (org_id, text));
   CREATE TABLE IF NOT EXISTS asset_counters (org_id INTEGER PRIMARY KEY, next INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS org_features (org_id INTEGER NOT NULL, feature TEXT NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (org_id, feature));`);
   // Lần 248: kiểm kê định kỳ. Mỗi đợt chụp sẵn danh sách tài sản (mã, tên, trạng thái, người giữ lúc đó) → kết quả ghi trên từng dòng; đợt đóng rồi là bản ghi lịch sử.

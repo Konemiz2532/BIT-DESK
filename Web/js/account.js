@@ -134,7 +134,7 @@ const Account = {
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Trang cá nhân', 'profile.html'),
         ...(isAdminRole(u.role) ? [item('fa-screwdriver-wrench', 'Quản trị', 'admin.html')] : []),
-        item('fa-gear', 'Cài đặt', 'settings.html'), // bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
+        item('fa-gear', 'Cài đặt', 'settings.html', ev => { if (!document.querySelector('.app-sidebar') && window.SettingsEmbed) { ev.preventDefault(); location.hash = '#account'; } }), // Lần 342: ngoài khung QLCV (QLTS / QLHTTT / QLCT) mở màn hình Cài đặt ngay trong khung đó (#account), không nhảy sang QLCV; bảo mật (đổi mật khẩu, 2 lớp, phiên đăng nhập) + thông báo + cá nhân hóa — Lần 83, 92
         el('hr', 'acc-sep'),
         item('fa-right-from-bracket', 'Đăng xuất', null, () => api.logout()));
       menu.lastChild.classList.add('danger');

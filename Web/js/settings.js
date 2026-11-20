@@ -4,10 +4,12 @@
 window.PageInit = api => {
   const $ = id => document.getElementById(id), e = Utils.esc, mobile = matchMedia('(max-width: 860px)');
   let me = null;
+  // Lần 342: trang Cài đặt nhúng trong khung QLTS / QLHTTT / QLCT (js/settings-embed.js đặt window.SET_BASE = 'account'): các mục nằm sau tiền tố, ví dụ #account/security
+  const BASE = window.SET_BASE || '', hashV = () => { const h = location.hash.slice(1); if (!BASE) return h; if (h === BASE) return ''; return h.startsWith(BASE + '/') ? h.slice(BASE.length + 1) : ''; };
 
   // ===== Chuyển mục =====
   const show = () => {
-    let v = location.hash.slice(1);
+    let v = hashV();
     if (!document.querySelector(`[data-view="${CSS.escape(v)}"]`) || (v === 'security/2fa' && $('tfaPanel').hidden)) v = '';
     const home = !v; if (home && !mobile.matches) v = 'security';   // máy tính: mặc định mở Cài đặt bảo mật
     document.body.classList.toggle('set-home', home && mobile.matches);

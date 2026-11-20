@@ -3,6 +3,7 @@
 body.ats { --as-r: 14px; display: block; height: auto; min-height: 100vh; }   /* layout.css (nạp cho Tin nhắn / Thông báo) đặt body flex */
 .fx-top-r { position: relative; }
 body.ats :focus-visible { outline: 2px solid var(--pri); outline-offset: 2px; }
+body.ats :is(.fx-search, .as-search, .fx-search-m, .org-find, .chat-find) :focus-visible { outline: 0; }   /* ô tìm kiếm: khung bọc ngoài đã đổi viền khi focus, không vẽ thêm khung thứ hai bên trong */
 body.ats ::placeholder { color: var(--sk-mut); opacity: .8; }
 body.ats * { scrollbar-width: thin; scrollbar-color: var(--sk-line) transparent; }
 body.ats textarea { resize: none; }
@@ -93,7 +94,7 @@ body.ats input[type="search"]::-webkit-search-cancel-button { display: none; }
 
 /* ----- Thẻ tab, thanh công cụ, bảng ----- */
 .as-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-.as-tabs a, .as-tabs button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--sk-solid); color: var(--sk-mut); font-weight: 600; font-size: 13.5px; box-shadow: var(--sk-shadow); cursor: pointer; }
+.as-tabs a, .as-tabs button { display: inline-flex; align-items: center; justify-content: center; text-align: center; flex: 1 1 130px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--sk-solid); color: var(--sk-mut); font-weight: 600; font-size: 13.5px; box-shadow: var(--sk-shadow); cursor: pointer; }
 .as-tabs a.on, .as-tabs button.on { background: var(--pri); color: var(--sk-solid); }
 .as-tabs.sm { margin: 0 0 14px; } .as-tabs.sm button { min-height: 38px; }
 .as-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
@@ -234,7 +235,9 @@ body.ats .fx-in:focus { border-color: var(--pri); box-shadow: 0 0 0 3px color-mi
 
 .as-stack { display: grid; gap: 16px; } .as-wl { color: var(--sk-ink); text-decoration: none; } .as-wl:hover { background: var(--sk-acct); }
 
-.as-imps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start; }
+.as-imps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: stretch; }
+.as-imps > .fx-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; }   /* 3 thẻ: tiêu đề, mô tả, nút mẫu, vùng thả nằm thẳng hàng dù mô tả dài ngắn khác nhau */
+.as-imps > .fx-card > .as-toolbar { align-self: start; }
 @media (max-width: 860px) { .as-tw.as-scroll, .as-tw.fx-card.as-scroll { overflow-x: auto; padding: 6px 10px; background: var(--sk-solid); box-shadow: var(--sk-shadow); border-radius: 16px; } .as-scroll .as-table th, .as-scroll .as-table td { white-space: nowrap; } }
 @media (max-width: 860px) {
   .as-table.as-cards tbody tr.as-grp { display: block; margin: 0 0 6px; padding: 0; background: var(--sk-acct); box-shadow: none; border-radius: 12px; }
@@ -325,3 +328,16 @@ dialog.fx-dlg.as-cd-dlg { scrollbar-width: none; } dialog.fx-dlg.as-cd-dlg::-web
 }
 @media (prefers-reduced-motion: reduce) { .hts-fab-act, .hts-fab-btn, .hts-fab-btn i { transition: none; } }
 @media (min-width: 861px) { body:has(.hts-fab) .chat-dock { right: 110px; } }
+
+/* Thu hồi chứng thư số (Lần 333): hộp nhập lý do từng chứng thư + dòng "Đã chọn" */
+.as-sel { margin-left: 4px; font-size: 13.5px; font-weight: 600; color: var(--sk-mut); }
+.rc-form { display: grid; gap: 14px; }
+.rc-list { display: grid; gap: 10px; }
+.rc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--sk-line); border-radius: 14px; background: var(--sk-zebra, transparent); }
+.rc-i { min-width: 0; } .rc-i b { display: block; font-size: 14px; overflow-wrap: anywhere; } .rc-i small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--sk-mut); overflow-wrap: anywhere; }
+.rc-all { display: grid; gap: 6px; } .rc-all-r { display: flex; gap: 8px; align-items: flex-start; } .rc-all-r .fx-combo { flex: 1; min-width: 0; }
+.rc-row:nth-last-child(-n+2) .fx-combo-m { top: auto; bottom: calc(100% + 6px); }   /* hai dòng cuối: gợi ý mở lên trên cho khỏi bị cắt ở đáy hộp */
+@media (max-width: 640px) { .rc-row { grid-template-columns: 1fr; } }
+#rcTable th:nth-child(2), #rcTable td:nth-child(2) { white-space: nowrap; width: 48px; }   /* cột TT không xuống dòng ("10" không thành "1 / 0") */
+.as-mgr { flex: 0 1 260px; min-width: 200px; }   /* ô lọc đơn vị quản lý: gõ để lọc + chọn từ gợi ý */
+body.set-acct .hts-fab, body.set-acct .fx-fabm { display: none !important; }   /* Lần 342: trang Cài đặt tài khoản không có nút + nổi */

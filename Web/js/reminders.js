@@ -83,11 +83,11 @@ class ReminderPage {
     this.head();
     const hit = it => !q || Utils.fold(`${it.title} ${it.note || ''}`).includes(q), f = this.filter;
     const list = this.items.filter(it => hit(it) && (f === 'all' || (f === 'open' ? it.status !== 'done' : ReminderPage.group(it) === f)));
-    // Xếp theo NGÀY (việc đã xong / chưa xong nằm lẫn trong cùng ngày, theo giờ); không hạn ở cuối. "Đã xong": theo ngày hoàn thành, mới nhất trước.
+    // Xếp theo NGÀY, MỚI NHẤT TRÊN CÙNG (cả giữa các ngày lẫn trong một ngày; việc đã xong / chưa xong nằm lẫn nhau); không hạn ở cuối. "Đã xong": theo ngày hoàn thành, mới nhất trước.
     const doneView = f === 'done', when = it => (doneView ? it.done_at : it.due_at), days = new Map();
     list.forEach(it => { const t = when(it), k = t == null ? 'none' : ReminderPage.day0(new Date(t)).getTime(); (days.get(k) || days.set(k, []).get(k)).push(it); });
-    const keys = [...days.keys()].sort((x, y) => (x === 'none') - (y === 'none') || (doneView ? y - x : x - y)), today = ReminderPage.day0(new Date()).getTime();
-    keys.forEach(k => days.get(k).sort((x, y) => (doneView ? y.done_at - x.done_at : (x.due_at ?? 1e15) - (y.due_at ?? 1e15) || x.id - y.id)));
+    const keys = [...days.keys()].sort((x, y) => (x === 'none') - (y === 'none') || y - x), today = ReminderPage.day0(new Date()).getTime();
+    keys.forEach(k => days.get(k).sort((x, y) => (doneView ? y.done_at - x.done_at : (y.due_at ?? 0) - (x.due_at ?? 0) || y.id - x.id)));
     const html = keys.map(k => { const l = days.get(k), late = l.some(x => ReminderPage.group(x) === 'overdue'), title = k === 'none' ? 'Không có hạn' : ReminderPage.dayLabel(k);
       return `<section class="rm-grp${late ? ' late' : ''}${k === today ? ' today' : ''}" aria-label="${title}"><h3>${title} <span>${l.length}</span></h3><ul>${l.map(x => this.row(x)).join('')}</ul></section>`; }).join('');
     const empty = (ic, t, p, cta) => `<div class="rm-empty"><span class="rm-empty-ic"><i class="fa-solid fa-${ic}" aria-hidden="true"></i></span><b>${t}</b><p>${p}</p>${cta ? '<button type="button" class="btn" data-add><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm nhắc việc</button>' : ''}</div>`;

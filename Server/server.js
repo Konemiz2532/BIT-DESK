@@ -568,7 +568,7 @@ const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đ�
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống
 // Lần 216: /enroll-device.html mở được KHÔNG cần đăng nhập (mở từ điện thoại qua mã QR) — tự nó không lộ gì: chỉ ký được passkey khớp đúng mã một-lần
 // đã tạo sẵn trong một phiên token thật (auth.js enrollLinks), không có mã đó thì mọi API /api/auth/device-enroll/* đều báo "hết hạn / không hợp lệ"
-const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/css/notfound.css' || rel === '/js/notfound.js' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
+const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/enroll-device.html' || rel === '/css/auth.css' || rel === '/css/theme.css' || rel === '/css/notfound.css' || rel === '/home.html' || rel === '/css/landing.css' || rel === '/js/landing.js' || rel === '/js/notfound.js' || rel === '/js/theme.js' || rel === '/js/auth-bg.js' || rel === '/js/login.js' || rel === '/js/vgca.js' || rel === '/js/webauthn.js' || rel === '/js/enroll-device.js' || rel === '/js/config-web.js' || rel.startsWith('/asset/');
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
@@ -610,10 +610,12 @@ function serveStatic(req, res, p) {
   // Không cho mở thẳng /index/… — lách được kiểm tra quyền theo tên trang (VD /index/admin.html)
   // Quản lý chi tiêu (Lần 94): trang nằm trong Web/QLCT/ (thư mục riêng, cạnh index/), địa chỉ vẫn là /chitieu.html; không mở thẳng /QLCT/…
   if (/^\/(index|QLCT|QLTS|QLHTTT)\//i.test(rel) || rel === '/shell.html') return notFound(req, res, !path.extname(rel) || path.extname(rel) === '.html');
-  const f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
+  let f = path.join(WEB, /^\/[^/]+\.html$/i.test(rel) ? (PAGE_DIR[rel] || 'index') + rel : rel);
   // Chặn cả "\" (%5C): Windows coi là dấu phân cách thư mục → "/asset/x\..\..\admin.html" lọt qua isPublic('/asset/') mà mở trang khác không cần đăng nhập
   if (!f.startsWith(WEB + path.sep) || /[\\\0]/.test(rel) || rel.split('/').some(s => s.startsWith('.'))) return plain(res, 403, 'Không được truy cập');
   const page = path.extname(f) === '.html' || !path.extname(f), user = auth.sessionUser(req, res); // không có đuôi: coi như mở trang
+  // Lần 332: vào địa chỉ gốc khi CHƯA đăng nhập → trang chủ giới thiệu (index/home.html); đã đăng nhập → vào thẳng Tổng quan như cũ
+  if (rel === '/index.html' && !user) { rel = '/home.html'; f = path.join(WEB, 'index', 'home.html'); }
   if (rel === '/login.html' && user) return redirect(res, '/');   // đã đăng nhập thì không cần thấy trang đăng nhập
   if (!isPublic(rel)) {
     if (!user) return page ? redirect(res, '/login.html') : plain(res, 401, 'Chưa đăng nhập'); // đăng nhập xong luôn về Tổng quan

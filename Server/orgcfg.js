@@ -6,7 +6,7 @@ const ROOT = path.join(cfg.DATA_DIR, 'org');
 const dirOf = id => path.join(ROOT, String(+id));
 const LOGO_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const MAGIC = { png: b => b.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), jpg: b => b[0] === 0xff && b[1] === 0xd8, webp: b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP' };
-const TEMPLATES = { token: { file: 'token.docx', label: 'Biên bản giao / nhận chứng thư số (token)' }, mat: { file: 'mat.docx', label: 'Biên bản bàn giao sản phẩm mật mã' }, simpki: { file: 'simpki.docx', label: 'Biên bản giao / nhận SIM-PKI' } };
+const TEMPLATES = { thuhoi: { file: 'thuhoi.docx', label: 'Biên bản thu hồi sản phẩm mật mã (chứng thư số)' }, token: { file: 'token.docx', label: 'Biên bản giao / nhận chứng thư số (token)' }, mat: { file: 'mat.docx', label: 'Biên bản bàn giao sản phẩm mật mã' }, simpki: { file: 'simpki.docx', label: 'Biên bản giao / nhận SIM-PKI' } };
 const MAX_LOGO = 400 * 1024, MAX_TPL = 3 * 1024 * 1024;
 
 const logoFile = id => { const d = dirOf(id); for (const [mime, ext] of Object.entries(LOGO_TYPES)) { const f = path.join(d, 'logo.' + ext); if (fs.existsSync(f)) return { file: f, mime, ext }; } return null; };

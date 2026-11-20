@@ -11,7 +11,7 @@
     device: { label: 'Thiết bị điện tử', full: 'Thiết bị điện tử', icon: 'fa-laptop' },
     other: { label: 'Tài sản khác', full: 'Tài sản khác', icon: 'fa-chair' }
   };
-  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Đơn vị quản lý CTS', access: 'Phân quyền nhóm' };
+  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Đơn vị quản lý CTS', access: 'Phân quyền nhóm', account: 'Cài đặt' };
   const CKS_FORM = [['name', 'Tên chứng thư số *', 'text'], ['device', 'Mã thiết bị', 'text'], ['code', 'Mã CTS', 'text'], ['issuer', 'Đơn vị cấp', 'select'], ['doc', 'Số văn bản đề nghị', 'text'],
     ['received', 'Thời gian nhận', 'date'], ['handover', 'Thời gian bàn giao', 'date'], ['manager', 'Đơn vị quản lý CTS', 'manager'], ['type', 'Loại thiết bị', 'select'],
     ['state', 'Tình trạng', 'select'], ['hstate', 'Thay đổi về bàn giao', 'select'], ['password', 'Mật khẩu thiết bị', 'password'], ['note', 'Ghi chú', 'textarea']];
@@ -110,12 +110,12 @@
   const kpi = (l, v, cls = '') => `<div class="fx-card as-kpi ${cls}"><small>${l}</small><b>${num(v)}</b></div>`;
   async function vCks(sub) {
     if (!A.groups.cks) return empty('lock', 'Nhóm chữ ký số chỉ dành cho người được phân', 'Liên hệ quản trị viên tổ chức để được phân nhóm.');
-    sub = ['stats', 'list', 'min'].includes(sub) ? sub : 'stats';
-    await loadCks();
+    sub = ['stats', 'list', 'min', 'recall'].includes(sub) ? sub : 'stats';
+    await loadCks(); if (sub === 'recall') await loadRecall();
     const tab = (k, t) => `<a href="#cks/${k}" class="${sub === k ? 'on' : ''}">${t}</a>`;
-    const body = sub === 'stats' ? ctsStats() : sub === 'list' ? ctsList() : ctsMinutes();
-    setTimeout(() => ({ stats: () => {}, list: bindCtsList, min: bindMinutes })[sub](), 0);
-    return `<div class="as-tabs">${tab('stats', 'Thống kê')}${tab('list', 'Chứng thư')}${tab('min', 'Biên bản bàn giao')}</div>${body}`;
+    const body = sub === 'stats' ? ctsStats() : sub === 'list' ? ctsList() : sub === 'recall' ? ctsRecall() : ctsMinutes();
+    setTimeout(() => ({ stats: () => {}, list: bindCtsList, min: bindMinutes, recall: bindRecall })[sub](), 0);
+    return `<div class="as-tabs">${tab('stats', 'Thống kê')}${tab('list', 'Chứng thư')}${tab('recall', 'Thu hồi')}${tab('min', 'Biên bản bàn giao')}</div>${body}`;
   }
   function ctsStats() {
     const r = C.rows, n = f => r.filter(f).length, e = esc;
@@ -140,14 +140,14 @@
   const filterRows = () => {
     const q = C.q.toLowerCase().trim();
     return C.rows.filter(x => (!q || [x.name, x.device, x.code, x.doc, x.minutes, x.manager].some(s => (s || '').toLowerCase().includes(q))) && (!C.state || x.state === C.state) && (!C.hstate || x.hstate === C.hstate)
-      && (!C.type || x.type === C.type) && (!C.manager || x.manager === C.manager)).sort((a, b) => b.id - a.id);
+      && (!C.type || x.type === C.type) && (!C.manager.trim() || fold(x.manager).includes(fold(C.manager.trim())))).sort((a, b) => b.id - a.id);
   };
   const uniq = fn => [...new Set(C.rows.map(fn).filter(Boolean))].sort();
   const filt = (id, label, list, cur) => `<select class="fx-sel" id="${id}" aria-label="${label}"><option value="">${label}</option>${list.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
   function ctsList() {
     const noSec = A.adminNoSecret, exp = noSec ? ' disabled title="Quản trị viên (trừ root) không xuất được biên bản chữ ký số"' : '';
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="ctsQ" value="${esc(C.q)}" placeholder="Tìm theo tên, mã thiết bị, mã CTS, văn bản, biên bản..." aria-label="Tìm chứng thư" autocomplete="off"></label>
-      ${filt('fState', 'Tất cả tình trạng', uniq(x => x.state), C.state)}${filt('fHState', 'Tất cả bàn giao', uniq(x => x.hstate), C.hstate)}${filt('fType', 'Tất cả loại TB', uniq(x => x.type), C.type)}${filt('fMgr', 'Tất cả đơn vị quản lý', uniq(x => x.manager), C.manager)}</div>
+      ${filt('fState', 'Tất cả tình trạng', uniq(x => x.state), C.state)}${filt('fHState', 'Tất cả bàn giao', uniq(x => x.hstate), C.hstate)}${filt('fType', 'Tất cả loại TB', uniq(x => x.type), C.type)}${mgrBox('fMgr', C.manager)}</div>
       <div class="as-toolbar"><button type="button" class="fx-btn pri" id="ctsAdd"><i class="fa-solid fa-plus"></i> Thêm chứng thư</button>
         <button type="button" class="fx-btn" id="ctsImp"${noSec ? ' disabled title="Quản trị viên (trừ root) không import được file Cục CTS (có mật khẩu)"' : ''}><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
         <button type="button" class="fx-btn" id="ctsExp" disabled${exp}><i class="fa-solid fa-file-word"></i> Xuất biên bản</button><button type="button" class="fx-btn" id="ctsClr" hidden>Bỏ chọn</button></div>
@@ -189,7 +189,8 @@
   function bindCtsList() {
     const $$ = id => $(id); enhance(view); drawCts();
     let t; $('ctsQ').oninput = ev => { clearTimeout(t); t = setTimeout(() => { C.q = ev.target.value; C.page = 1; drawCts(); }, 200); };
-    [['fState', 'state'], ['fHState', 'hstate'], ['fType', 'type'], ['fMgr', 'manager']].forEach(([id, k]) => { $(id).onchange = ev => { C[k] = ev.target.value; C.page = 1; drawCts(); }; });
+    [['fState', 'state'], ['fHState', 'hstate'], ['fType', 'type']].forEach(([id, k]) => { $(id).onchange = ev => { C[k] = ev.target.value; C.page = 1; drawCts(); }; });
+    mgrBind('fMgr', () => C.rows, v => { C.manager = v; C.page = 1; drawCts(); });
     $('ctsSize').onchange = ev => { C.size = +ev.target.value; C.page = 1; drawCts(); };
     const tb = $('ctsTable').querySelector('tbody'), rowOf = el => C.rows.find(r => r.id === +el.closest('tr').dataset.id);
     tb.addEventListener('change', ev => {
@@ -279,6 +280,130 @@
     };
   }
 
+  // ----- Thu hồi (Lần 333): chọn TỪNG chứng thư (không theo lô), nhiều cái chung một biên bản; mỗi cái một lý do (mặc định "Không còn sử dụng", lý do tự gõ được nhớ để gợi ý); biên bản in ra ký tay
+  const RC_DEFAULT = 'Không còn sử dụng', RECALLED = 'ĐÃ THU HỒI';
+  const R = { q: '', h: '', t: '', m: '', page: 1, size: 20, sel: new Set(), reasons: [], log: [] };
+  const rcRows = () => C.rows.filter(x => String(x.hstate || '').toUpperCase() !== RECALLED);
+  const rcFilter = () => {
+    const q = fold(R.q.trim()).replace(/\s+/g, ' ');   // bỏ dấu + hoa thường: gõ "chau son" vẫn ra "CHÂU SƠN"
+    return rcRows().filter(x => (!q || [x.name, x.device, x.code, x.doc, x.manager].some(s => fold(s || '').includes(q))) && (!R.h || x.hstate === R.h) && (!R.t || x.type === R.t) && (!R.m.trim() || fold(x.manager).includes(fold(R.m.trim())))).sort((a, b) => b.id - a.id);
+  };
+  async function loadRecall() {
+    const [reasons, log] = await Promise.all([req('GET', '/api/assets/cks/recall-reasons').catch(() => []), req('GET', '/api/assets/cks/recalls').catch(() => [])]);
+    R.reasons = reasons; R.log = log;
+    const live = new Set(rcRows().map(x => x.id)); R.sel.forEach(id => { if (!live.has(id)) R.sel.delete(id); });   // chứng thư đã thu hồi / bị xóa thì bỏ khỏi phần đã chọn
+  }
+  function ctsRecall() {
+    const off = A.adminNoSecret, dis = off ? ' disabled title="Quản trị viên (trừ root) không lập được biên bản thu hồi chữ ký số"' : '';
+    const rf = (id, label, list, cur) => filt(id, label, list, cur);
+    return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="rcQ" value="${esc(R.q)}" placeholder="Tìm theo tên, mã thiết bị, mã CTS, văn bản, đơn vị..." aria-label="Tìm chứng thư cần thu hồi" autocomplete="off"></label>
+      ${rf('rcH', 'Tất cả bàn giao', [...new Set(rcRows().map(x => x.hstate).filter(Boolean))].sort(), R.h)}${rf('rcT', 'Tất cả loại TB', [...new Set(rcRows().map(x => x.type).filter(Boolean))].sort(), R.t)}${mgrBox('rcM', R.m)}</div>
+      <div class="as-toolbar"><button type="button" class="fx-btn pri" id="rcGo" disabled${dis}><i class="fa-solid fa-rotate-left"></i> Thu hồi</button><button type="button" class="fx-btn" id="rcClr" hidden>Bỏ chọn</button><span class="as-sel" id="rcSel" aria-live="polite"></span></div>
+      <div class="fx-card as-tw"><table class="as-table as-cards" id="rcTable"><thead><tr><th class="as-c"><input type="checkbox" class="as-cb" id="rcAll" aria-label="Chọn tất cả chứng thư đang lọc"></th><th>TT</th><th>Tên chứng thư số</th><th>Mã thiết bị</th><th>Loại</th><th>Đơn vị quản lý</th><th>Ngày bàn giao</th><th>Bàn giao</th></tr></thead><tbody></tbody></table></div>
+      <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="rcSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === R.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span id="rcTotal"></span><nav class="as-pager" id="rcPager" aria-label="Phân trang"></nav></div>
+      <h2 class="as-sh">Biên bản thu hồi đã lập</h2><div id="rcLog"></div>
+      <p class="as-note">Chọn từng chứng thư cần thu hồi (có thể chọn nhiều chứng thư cho một biên bản), bấm "Thu hồi" để nhập lý do. Biên bản tải về dạng Word để in ra và ký tay; chứng thư chuyển sang "ĐÃ THU HỒI".</p>`;
+  }
+  function drawRecall() {
+    const f = rcFilter(), pages = Math.max(1, Math.ceil(f.length / R.size)); R.page = Math.min(R.page, pages);
+    const items = f.slice((R.page - 1) * R.size, R.page * R.size), e = esc;
+    $('rcTable').querySelector('tbody').innerHTML = items.length ? items.map(x => {
+      const on = R.sel.has(x.id);
+      return `<tr data-id="${x.id}"${on ? ' class="sel"' : ''}><td class="as-c"><input type="checkbox" class="as-cb row-cb" aria-label="Chọn ${e(x.name)}"${on ? ' checked' : ''}></td><td data-l="TT">${C.noOf.get(x.id)}</td><td class="as-name" data-l="Tên">${e(x.name)}</td><td data-l="Mã TB" class="as-code">${e(x.device)}</td>
+        <td data-l="Loại">${e(x.type)}</td><td data-l="Đơn vị">${e(x.manager)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td><td data-l="Bàn giao">${pill(x.hstate)}</td></tr>`;
+    }).join('') : `<tr><td colspan="8">${empty('magnifying-glass', 'Không có chứng thư phù hợp', rcRows().length ? 'Thử bỏ bớt bộ lọc.' : 'Không còn chứng thư nào chưa thu hồi.')}</td></tr>`;
+    $('rcTotal').textContent = `Tổng: ${f.length}` + (f.length !== rcRows().length ? ` (lọc từ ${rcRows().length})` : '');
+    pager($('rcPager'), R.page, pages, p => { R.page = p; drawRecall(); });
+    const n = R.sel.size, all = $('rcAll'), inF = f.filter(x => R.sel.has(x.id)).length;
+    all.checked = !!f.length && inF === f.length; all.indeterminate = inF > 0 && inF < f.length;
+    if (!A.adminNoSecret) $('rcGo').disabled = !n; $('rcGo').innerHTML = `<i class="fa-solid fa-rotate-left"></i> Thu hồi${n ? ` (${n})` : ''}`; $('rcClr').hidden = !n; $('rcSel').textContent = n ? `Đã chọn ${n} chứng thư` : '';
+  }
+  function drawRecallLog() {
+    const box = $('rcLog'); if (!box) return; const e = esc;
+    box.innerHTML = R.log.length ? `<div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th>Mã biên bản</th><th>Ngày lập</th><th>Số CTS</th><th>Mã thiết bị</th><th>Người lập</th><th>Thao tác</th></tr></thead><tbody>${R.log.map(x => {
+      const devs = x.items.map(i => i.device || i.name), shown = devs.slice(0, 3).join(', ') + (devs.length > 3 ? ` +${devs.length - 3}` : '');
+      return `<tr data-id="${x.id}" data-code="${e(x.code)}"><td data-l="Mã"><b>${e(x.code)}</b></td><td data-l="Ngày lập">${when(x.at)}</td><td data-l="Số CTS">${x.items.length}</td><td data-l="Mã thiết bị" class="as-code" title="${e(devs.join(', '))}">${e(shown)}</td><td data-l="Người lập">${e(x.byName)}</td>
+        <td data-l=""><button type="button" class="fx-btn sm" data-reprint${A.adminNoSecret ? ' disabled title="Quản trị viên (trừ root) không xuất được biên bản"' : ''}><i class="fa-solid fa-file-word"></i> In lại</button></td></tr>`; }).join('')}</tbody></table></div>`
+      : `<div class="fx-card">${empty('file-signature', 'Chưa có biên bản thu hồi nào', 'Biên bản sẽ hiện ở đây sau khi bạn thu hồi chứng thư.')}</div>`;
+  }
+  async function dlDoc(res, fallback) {
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('Content-Disposition') || ''), name = m ? decodeURIComponent(m[1]) : fallback, a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob()); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return name;
+  }
+  function bindRecall() {
+    drawRecall(); drawRecallLog(); let t;
+    $('rcQ').oninput = ev => { clearTimeout(t); t = setTimeout(() => { R.q = ev.target.value; R.page = 1; drawRecall(); }, 200); };
+    [['rcH', 'h'], ['rcT', 't']].forEach(([id, k]) => { $(id).onchange = ev => { R[k] = ev.target.value; R.page = 1; drawRecall(); }; });
+    mgrBind('rcM', rcRows, v => { R.m = v; R.page = 1; drawRecall(); });
+    $('rcSize').onchange = ev => { R.size = +ev.target.value; R.page = 1; drawRecall(); };
+    const sameOrg = (list) => { const first = R.sel.size ? C.rows.find(r => R.sel.has(r.id)) : list[0]; return first ? list.filter(r => r.org_id === first.org_id) : []; };
+    $('rcTable').querySelector('tbody').addEventListener('change', ev => {
+      const cb = ev.target.closest('.row-cb'); if (!cb) return; const r = C.rows.find(x => x.id === +cb.closest('tr').dataset.id);
+      if (cb.checked) { if (!sameOrg([r]).length) { cb.checked = false; return toast('Biên bản chỉ gồm chứng thư của một tổ chức.', 'err'); } R.sel.add(r.id); } else R.sel.delete(r.id);
+      drawRecall();
+    });
+    $('rcAll').onchange = ev => {
+      const f = rcFilter();
+      if (ev.target.checked) { const ok = sameOrg(f).slice(0, 300 - R.sel.size); ok.forEach(r => R.sel.add(r.id)); if (ok.length < f.length) toast(ok.length < f.length && R.sel.size >= 300 ? 'Mỗi biên bản tối đa 300 chứng thư.' : 'Chỉ chọn các chứng thư cùng một tổ chức.', 'err'); }
+      else f.forEach(r => R.sel.delete(r.id));
+      drawRecall();
+    };
+    $('rcClr').onclick = () => { R.sel.clear(); drawRecall(); };
+    $('rcGo').onclick = () => { const rows = C.rows.filter(r => R.sel.has(r.id)).sort((a, b) => a.id - b.id); if (rows.length) recallDlg(rows); };
+    $('rcLog').addEventListener('click', async ev => {
+      const b = ev.target.closest('[data-reprint]'); if (!b || b.disabled) return; const id = b.closest('tr').dataset.id; b.disabled = true;
+      try { const res = await req('GET', `/api/assets/cks/recalls/${id}/doc`, null, true); toast('Đã tải ' + await dlDoc(res, 'BB_THUHOI.docx')); } catch (e) { toast('Không in lại được: ' + e.message, 'err'); }
+      b.disabled = false;
+    });
+  }
+  /** Ô nhập lý do có gợi ý xổ xuống (giống ô "Nơi mua" bên QLCT): bỏ dấu + hoa thường, mọi từ gõ vào phải có trong lý do; lý do mặc định luôn có sẵn */
+  const fold = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+  function comboAttach(inp, m, getList, icon, onPick, max = 6) {
+    let items = [], cur = -1, allMode = false;
+    const list = getList;
+    const hide = () => { m.hidden = true; cur = -1; };
+    const show = () => {   // all: vừa bấm vào ô → hiện hết các lý do đã lưu (ô đang chứa lý do mặc định nên chưa lọc); gõ chữ → lọc theo chữ đã gõ
+      const key = allMode ? '' : fold(inp.value).replace(/\s+/g, ' ').trim(), toks = key ? key.split(' ') : [];
+      items = list().filter(r => fold(r.text) !== fold(inp.value).replace(/\s+/g, ' ').trim() && toks.every(t => fold(r.text).includes(t))).slice(0, max);
+      if (!items.length) return hide();
+      m.innerHTML = items.map((r, i) => `<button type="button" role="option" data-i="${i}"${i === cur ? ' class="on"' : ''}><i class="fa-solid fa-${icon}"></i><span>${esc(r.text)}</span>${r.n ? `<small>${r.n} lần</small>` : ''}</button>`).join(''); m.hidden = false;
+    };
+    const pick = i => { inp.value = items[i].text; hide(); inp.focus(); if (onPick) onPick(); };
+    inp.addEventListener('focus', () => { cur = -1; inp.select(); allMode = true; show(); }); inp.addEventListener("input", () => { cur = -1; allMode = false; show(); }); inp.addEventListener('blur', hide);
+    inp.addEventListener('keydown', ev => {
+      if (m.hidden) { if (ev.key === 'ArrowDown') { ev.preventDefault(); allMode = true; show(); } return; }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); cur = (cur + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; show(); }
+      else if (ev.key === 'Enter' && cur >= 0) { ev.preventDefault(); pick(cur); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hide(); }
+    });
+    m.addEventListener('mousedown', ev => { ev.preventDefault(); const b = ev.target.closest('button[data-i]'); if (b) pick(+b.dataset.i); });
+  }
+  const reasonList = () => [{ text: RC_DEFAULT, n: 0 }, ...R.reasons.filter(r => r.text !== RC_DEFAULT)];
+  /** Ô lọc đơn vị quản lý: gõ để lọc VÀ bấm chọn từ gợi ý (kiểu ô "Nơi mua" bên QLCT); rỗng = tất cả */
+  const mgrList = rows => () => { const n = new Map(); rows().forEach(x => { if (x.manager) n.set(x.manager, (n.get(x.manager) || 0) + 1); }); return [...n].sort((a, b) => a[0].localeCompare(b[0], 'vi')).map(([text, c]) => ({ text, n: c })); };
+  const mgrBox = (id, cur) => `<div class="fx-combo as-mgr"><input class="fx-in" id="${id}" value="${esc(cur)}" placeholder="Tất cả đơn vị quản lý" autocomplete="off" role="combobox" aria-autocomplete="list" aria-label="Lọc theo đơn vị quản lý"><div class="fx-combo-m" role="listbox" hidden></div></div>`;
+  function mgrBind(id, rows, set) { const i = $(id); let t; comboAttach(i, i.nextElementSibling, mgrList(rows), 'building', () => set(i.value), 40); i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => set(i.value), 150); }); }
+  function recallDlg(rows) {
+    const e = esc, line = r => `<div class="rc-row" data-id="${r.id}"><div class="rc-i"><b>${e(r.name)}</b><small>${e([r.device && 'Số hiệu ' + r.device, r.manager].filter(Boolean).join(' · ') || 'Chưa có mã thiết bị')}</small></div>
+      <div class="fx-combo"><input class="fx-in" name="reason" maxlength="200" value="${e(RC_DEFAULT)}" autocomplete="off" aria-label="Lý do thu hồi ${e(r.name)}" placeholder="Lý do thu hồi"><div class="fx-combo-m" role="listbox" hidden></div></div></div>`;
+    const b = openDlg(`Thu hồi ${rows.length} chứng thư số`, `<form class="rc-form" novalidate>
+      <p class="as-hint"><i class="fa-solid fa-circle-info"></i> Nhập lý do thu hồi cho từng chứng thư (mặc định "${e(RC_DEFAULT)}"). Lý do tự gõ được lưu lại để gợi ý lần sau. Các chứng thư này sẽ chuyển sang "ĐÃ THU HỒI" và biên bản Word được tải về để in, ký tay.</p>
+      ${rows.length > 1 ? `<div class="rc-all"><span class="fx-lbl">Lý do chung cho tất cả</span><div class="rc-all-r"><div class="fx-combo"><input class="fx-in" id="rcAllIn" maxlength="200" autocomplete="off" placeholder="Gõ rồi bấm Áp dụng" aria-label="Lý do chung"><div class="fx-combo-m" role="listbox" hidden></div></div><button type="button" class="fx-btn" id="rcAllBtn">Áp dụng</button></div></div>` : ''}
+      <div class="rc-list">${rows.map(line).join('')}</div>
+      <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big danger" id="rcOk"><i class="fa-solid fa-rotate-left"></i> Thu hồi và tải biên bản</button></div></form>`, { wide: true });
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
+    b.querySelectorAll('.fx-combo').forEach(c => comboAttach(c.querySelector('input'), c.querySelector('.fx-combo-m'), reasonList, 'comment-dots'));
+    const allIn = b.querySelector('#rcAllIn'); if (allIn) b.querySelector('#rcAllBtn').onclick = () => { const v = allIn.value.trim(); if (!v) return allIn.focus(); b.querySelectorAll('.rc-row input').forEach(i => { i.value = v; }); };
+    b.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault(); const go = $('rcOk'); if (go.disabled) return; go.disabled = true;
+      const items = [...b.querySelectorAll('.rc-row')].map(r => ({ id: +r.dataset.id, reason: r.querySelector('input').value.trim() || RC_DEFAULT }));
+      try {
+        const res = await req('POST', '/api/assets/cks/recall', { items }, true), name = await dlDoc(res, 'BB_THUHOI.docx');
+        R.sel.clear(); dlg.close(); toast(`Đã thu hồi ${items.length} chứng thư · ${name}`);
+        await loadCks(); await loadRecall(); if ($('rcTable')) { drawRecall(); drawRecallLog(); }
+      } catch (er) { go.disabled = false; toast('Không thu hồi được: ' + er.message, 'err'); }
+    };
+  }
+
   // ----- Biên bản bàn giao
   function ctsMinutes() {
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="minQ" value="${esc(C.mq)}" placeholder="Tìm theo mã biên bản hoặc đơn vị nhận..." aria-label="Tìm biên bản" autocomplete="off"></label></div>
@@ -300,7 +425,7 @@
   }
 
   // ----- Import file Cục CTS (mẫu: import.js cũ; chỉ bổ sung mã thiết bị / mã CTS / mật khẩu cho chứng thư CHỜ CẤP PHÁT)
-  function importDlg() {
+  function importDlg(first) {   // first: file đã thả sẵn ở trang Nhập Excel → mở hộp và đọc luôn
     let buf = null, plan = null;
     const b = openDlg('Import chứng thư chờ cấp phát', `<div class="as-imp"><p class="as-sub">File Excel (.xlsx) do Cục Chứng thực số trả về</p><div id="impMain"></div>
       <div class="fx-err" id="impErr" role="alert"></div><div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" id="impApply" disabled><i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách</button></div></div>`, { wide: true });
@@ -309,12 +434,13 @@
     const kb = f => f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB';
     const reset = () => {
       buf = plan = null; apply.disabled = true; apply.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách'; err.textContent = '';
-      main.innerHTML = `<div class="as-drop" id="impDrop"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div>
+      main.innerHTML = `<div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="cks"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" id="impDrop"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div>
         <div class="as-how"><h5>Cách web xử lý file</h5><div><i class="fa-solid fa-link"></i><span>Ghép theo <b>tên chứng thư</b> với các chứng thư đang ở tình trạng <em>CHỜ CẤP PHÁT</em></span></div>
         <div><i class="fa-solid fa-pen"></i><span>Bổ sung <b>mã thiết bị (token)</b>, <b>mã CTS</b>, <b>mật khẩu</b>; ghi <b>ngày nhận</b> là hôm nay nếu chưa có</span></div>
         <div><i class="fa-solid fa-arrows-rotate"></i><span>Đổi tình trạng thành <b>ĐÃ NHẬN VỀ</b>; bàn giao đang trống chuyển thành <b>ĐANG LƯU TRỮ</b></span></div>
         <div><i class="fa-solid fa-shield-halved ok"></i><span>Không thêm chứng thư mới, không ghi đè mã đã có</span></div></div>`;
       dropZone(main.querySelector('#impDrop'), load, '.xlsx');
+      main.querySelector('[data-tpl]').onclick = () => download('/api/assets/import-template?group=cks').catch(e => toast(e.message, 'err'));
     };
     const fileCard = (f, ok, msg) => `<div class="as-file${ok ? '' : ' bad'}"><span class="fi"><i class="fa-solid ${ok ? 'fa-file-excel' : 'fa-triangle-exclamation'}"></i></span><div><b>${esc(f.name)}</b><small>${msg}</small></div><button type="button" class="fx-btn sm" data-reset>Đổi file</button></div>`;
     const lists = p => [p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} dòng sẽ được ghi</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
@@ -336,7 +462,7 @@
       try { const r = await req('POST', '/api/assets/cks/import?mode=apply', buf); dlg.close(); toast(`Đã nhận về ${r.ready.length} chứng thư`); if (location.hash.startsWith('#cks')) { await loadCks(); render(); } }
       catch (e) { err.textContent = e.message; apply.disabled = false; }
     };
-    reset();
+    reset(); if (first) load(first);
   }
 
   // ============ Thiết bị điện tử / Tài sản khác ============
@@ -500,17 +626,17 @@
   function vImport() {
     const noSec = A.adminNoSecret;
     setTimeout(() => {
-      const b = $('impCks'); if (b) b.onclick = importDlg;
       view.querySelectorAll('[data-tpl]').forEach(x => { x.onclick = () => download('/api/assets/import-template?group=' + x.dataset.tpl).catch(e => toast(e.message, 'err')); });
       view.querySelectorAll('[data-xl]').forEach(z => dropZone(z, f => xlImport(z.dataset.xl, f), '.xlsx'));
     }, 0);
-    return `<div class="as-imps">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư chờ cấp phát</h3><p class="mut as-p">File Excel (.xlsx) do Cục Chứng thực số trả về: chỉ bổ sung mã thiết bị, mã CTS, mật khẩu cho chứng thư đang CHỜ CẤP PHÁT (không thêm chứng thư mới).${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
-        <button type="button" class="fx-btn pri" id="impCks"${noSec ? ' disabled' : ''}><i class="fa-solid fa-file-import"></i> Mở Import chứng thư</button></div>` : ''}
+    return `<div class="as-imps">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư chờ cấp phát</h3><p class="mut as-p">Tải file mẫu, điền (hoặc dùng file Excel do Cục Chứng thực số trả về), rồi thả file vào đây: chỉ bổ sung mã thiết bị, mã CTS, mật khẩu cho chứng thư đang CHỜ CẤP PHÁT (không thêm chứng thư mới, không ghi đè mã đã có). Có xem trước từng dòng.${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
+        ${noSec ? '' : `<div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="cks"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" data-xl="cks"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div>`}</div>` : ''}
       ${['device', 'other'].filter(g => A.groups[g]).map(g => `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid ${G[g].icon}"></i> ${G[g].label} — nhập từ Excel</h3><p class="mut as-p">Tải file mẫu, điền (mỗi dòng một loại, cột <b>Số lượng</b> tạo nhiều tài sản cùng lúc, mỗi cái một mã), rồi thả file vào đây. Có xem trước từng dòng; dòng lỗi được liệt kê lý do, phải sửa hết mới ghi.</p><div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="${g}"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" data-xl="${g}"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div></div>`).join('')}</div>`;
   }
 
   /** Import Excel thiết bị / tài sản khác: xem trước → ghi (một giao dịch; còn dòng lỗi thì không ghi) */
   async function xlImport(g, f) {
+    if (g === 'cks') return importDlg(f);   // chữ ký số: file của Cục CTS có luồng riêng (ghép theo tên, bổ sung mã / mật khẩu)
     if (!/\.xlsx$/i.test(f.name)) return toast('Chỉ nhận file .xlsx', 'err');
     const b = openDlg(`Nhập ${G[g].label.toLowerCase()} từ Excel`, `<div class="as-imp"><div id="xlMain"><div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang đọc file...</div></div><div class="fx-err" id="xlErr" role="alert"></div>
       <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" id="xlGo" disabled><i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách</button></div></div>`, { wide: true });
@@ -841,8 +967,17 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
 
   // ============ Định tuyến ============
   let busy = 0;
+  async function renderAccount() {
+    if (SettingsEmbed.mounted() && view.dataset.v === 'account') return;   // chỉ đổi mục bên trong (#account/notify…): trang Cài đặt tự xử lý
+    $('fxTitle').textContent = TITLES.account; document.title = TITLES.account + ' · Quản lý tài sản';
+    document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.remove('on')); $('fxNav').classList.remove('ind');   // không mục nào được chọn: ẩn vạch đang chọn
+    const my = ++busy; view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>'; view.dataset.v = 'account';
+    try { await SettingsEmbed.mount(view, () => my === busy); if (my === busy) { view.classList.remove('fx-enter'); if (!UI.REDUCE) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = 0; } }
+    catch (e) { if (my === busy) view.innerHTML = guardErr(e); }
+  }
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
+    if (window.SettingsEmbed) { if (v === 'account') return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
     if (v0 === 'asset' && sub) return openByCode(decodeURIComponent(sub));   // mã QR trên nhãn: taisan.html#asset/<mã>
     if (['cks', 'device', 'other'].includes(v) && !A.groups[v]) v = 'overview';
     if (v === 'units' && !A.groups.cks) v = 'overview'; if (v === 'access' && !A.canAssign) v = 'overview'; if (['stock', 'depr'].includes(v) && !(A.groups.device || A.groups.other)) v = 'overview';

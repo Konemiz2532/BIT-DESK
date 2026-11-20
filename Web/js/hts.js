@@ -5,7 +5,7 @@
   'use strict';
   const { $, esc, req, toast, openDlg, dlg, ask, enhance, opts, dateField, dateInit, readDates, vn, num, when, pager } = UI;
   const view = $('fxView'), e = esc;
-  const TITLES = { overview: 'Tổng quan', systems: 'Hệ thống', system: 'Chi tiết hệ thống', incidents: 'Sự cố', links: 'Kết nối', import: 'Nhập Excel', attt: 'An toàn thông tin', vulns: 'Lỗ hổng', access: 'Phân quyền', new: 'Hệ thống', 'incident-new': 'Sự cố' };
+  const TITLES = { overview: 'Tổng quan', systems: 'Hệ thống', system: 'Chi tiết hệ thống', incidents: 'Sự cố', links: 'Kết nối', import: 'Nhập Excel', attt: 'An toàn thông tin', vulns: 'Lỗ hổng', access: 'Phân quyền', new: 'Hệ thống', 'incident-new': 'Sự cố', account: 'Cài đặt' };
   const TONE_S = { 'Vận hành': 'ok', 'Vận hành thử': 'info', 'Đang xây dựng': 'info', 'Đang nâng cấp': 'info', 'Kế hoạch': 'grey', 'Tạm dừng': 'warn', 'Ngừng vận hành': 'bad' };
   const TONE_L = { 'Thấp': 'info', 'Trung bình': 'warn', 'Cao': 'bad', 'Nghiêm trọng': 'bad' }, TONE_I = { 'Mới': 'warn', 'Đang xử lý': 'info', 'Đã khắc phục': 'ok', 'Đóng': 'grey' };
   const chip = (t, tone) => `<span class="as-st ${tone || 'grey'}">${e(t)}</span>`, st = s => chip(s, TONE_S[s]), lv = s => chip(s, TONE_L[s]), ist = s => chip(s, TONE_I[s]);
@@ -487,8 +487,17 @@
 
   // ============ Điều hướng ============
   let busy = 0;
+  async function renderAccount() {
+    if (SettingsEmbed.mounted() && view.dataset.v === 'account') return;   // chỉ đổi mục bên trong (#account/notify…): trang Cài đặt tự xử lý
+    $('fxTitle').textContent = TITLES.account; document.title = TITLES.account + ' · Quản lý hệ thống thông tin';
+    document.querySelectorAll('#fxNav a, #fxBnav a, #htsMore a').forEach(a => a.classList.remove('on')); const mb = $('htsMoreB'); if (mb) mb.classList.remove('on'); $('fxNav').classList.remove('ind');   // không mục nào được chọn: ẩn vạch đang chọn
+    const my = ++busy; view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>'; view.dataset.v = 'account';
+    try { await SettingsEmbed.mount(view, () => my === busy); if (my === busy) { view.classList.remove('fx-enter'); if (!UI.REDUCE) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = 0; } }
+    catch (x) { if (my === busy) view.innerHTML = guardErr(x); }
+  }
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
+    if (window.SettingsEmbed) { if (v === 'account') return renderAccount(); SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này
     if (v === 'access' && !M.canGrant) v = 'overview'; if (v === 'import' && !M.canCreate) v = 'overview';
     if (v === 'new') { history.replaceState(null, '', '#systems'); v = 'systems'; if (M.canCreate) setTimeout(() => sysForm(null), 0); }
     if (v === 'incident-new') { history.replaceState(null, '', '#incidents'); v = 'incidents'; setTimeout(() => incNew(0), 0); }

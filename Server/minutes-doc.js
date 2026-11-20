@@ -80,3 +80,23 @@ function build(code, rows, now = new Date(), tpl = null) {   // tpl: { file, org
 }
 
 module.exports = { build, kindOf };
+
+/** Biên bản THU HỒI (Lần 333): bảng TT | Tên cơ quan, đơn vị sử dụng | Số hiệu (= mã thiết bị) | Lý do thu hồi | Ghi chú. Không có chữ ký số: in ra ký tay.
+ *  rows: { manager, device, reason }; tpl: { file, orgName }; at: thời điểm lập biên bản (ngày ghi trên biên bản) */
+const RECALL_SPEC = { prefix: 'THUHOI', center: [0, 2], cols: (r, i) => [String(i + 1), r.manager, r.device, r.reason, ''] };
+function buildRecall(code, rows, at = new Date(), tpl = null) {
+  if (!rows.length) throw new Error('Chưa chọn chứng thư nào');
+  const file = tpl && tpl.file;
+  if (!file || !fs.existsSync(file)) throw new Error('Tổ chức của bạn chưa có file mẫu "thuhoi.docx": quản trị viên tổ chức tải lên ở Quản trị → Cấu hình tổ chức.');
+  const p2 = n => String(n).padStart(2, '0'), ngay = p2(at.getDate()), thang = p2(at.getMonth() + 1), nam = String(at.getFullYear());
+  const units = [...new Set(rows.map(r => r.manager).filter(Boolean))], donVi = units.length ? units.join('; ') : '..........';
+  const entries = readZip(fs.readFileSync(file)), doc = entries.find(e => e.name === 'word/document.xml');
+  if (!doc) throw new Error('File mẫu thuhoi.docx không phải .docx hợp lệ');
+  const so = (tpl && tpl.orgName) || '';
+  let xml = fillPlaceholders(doc.data.toString('utf8'), { MA_BIEN_BAN: code || '..........', DON_VI: donVi, NGAY: ngay, THANG: thang, NAM: nam, TEN_SO: so, TEN_SO_HOA: so.toLocaleUpperCase('vi-VN') });
+  xml = fillTable(xml, RECALL_SPEC, rows);
+  doc.data = Buffer.from(xml, 'utf8');
+  const safe = String(code || 'BB').replace(/[\/:*?"<>|\s]+/g, '_');
+  return { filename: `BB_THUHOI_${safe}_${ngay}${thang}${nam}.docx`, buffer: writeZip(entries), count: rows.length };
+}
+module.exports.buildRecall = buildRecall;

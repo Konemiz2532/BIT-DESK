@@ -421,6 +421,66 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
         'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
       res.end(out.buffer); return true;
     }
+    // ---- Lần 333: biên bản THU HỒI chứng thư số — chọn từng chứng thư (nhiều cái chung một biên bản), nhập lý do từng cái, in ra ký tay (không ký số)
+    const RECALLED = 'ĐÃ THU HỒI', RECALL_DEFAULT = 'Không còn sử dụng';
+    const recallDoc = (r, items) => {   // dựng file .docx từ ảnh chụp lúc lập biên bản
+      const tf = orgcfg.templateFile(r.org_id, 'thuhoi', org.defaultOrgId()), onode = adb.prepare('SELECT name FROM departments WHERE id = ?').get(r.org_id);
+      try { return minutesDoc.buildRecall(r.code, items, new Date(r.at), { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw err(e.message); }
+    };
+    const sendDoc = (res, out, extra = {}) => {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', ...extra,
+        'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
+      res.end(out.buffer);
+    };
+    if (p === '/api/assets/cks/recall-reasons' && m === 'GET') {   // lý do đã từng nhập (gợi ý khi gõ): mới dùng gần đây nhất lên đầu, gộp trùng giữa các tổ chức (root)
+      const seen = new Set(), list = db.prepare(`SELECT text, n FROM cks_recall_reasons WHERE 1 = 1${org.only(u, 'org_id')} ORDER BY last_at DESC LIMIT 200`).all().filter(r => !seen.has(r.text.toLowerCase()) && seen.add(r.text.toLowerCase()));
+      send(res, 200, list.slice(0, 100)); return true;
+    }
+    if (p === '/api/assets/cks/recalls' && m === 'GET') {   // các biên bản thu hồi đã lập (mới nhất trước), kèm danh sách
+      const rs = db.prepare(`SELECT id, org_id, code, at, by_user FROM cks_recalls WHERE 1 = 1${org.only(u, 'org_id')} ORDER BY id DESC LIMIT 200`).all();
+      const it = db.prepare('SELECT asset_id, name, device, manager, reason FROM cks_recall_items WHERE recall_id = ? ORDER BY rowid');
+      send(res, 200, rs.map(r => ({ id: r.id, code: r.code, at: r.at, byName: userName(r.by_user) || 'Hệ thống', items: it.all(r.id) }))); return true;
+    }
+    const rdoc = p.match(/^\/api\/assets\/cks\/recalls\/(\d+)\/doc$/);
+    if (rdoc && m === 'GET') {   // in lại biên bản đã lập (đúng ngày và nội dung lúc lập)
+      if (u.role === 'admin') return no(403, 'Quản trị viên (trừ root) không xuất được biên bản chữ ký số.');
+      const r = db.prepare('SELECT * FROM cks_recalls WHERE id = ?').get(+rdoc[1]);
+      if (!r || !org.ok(u, r)) return no(404, 'Không tìm thấy biên bản');
+      sendDoc(res, recallDoc(r, db.prepare('SELECT manager, device, reason FROM cks_recall_items WHERE recall_id = ? ORDER BY rowid').all(r.id))); return true;
+    }
+    if (p === '/api/assets/cks/recall' && m === 'POST') {
+      if (u.role === 'admin') return no(403, 'Quản trị viên (trừ root) không lập được biên bản thu hồi chữ ký số.');
+      const d = await readBody(req), list = Array.isArray(d.items) ? d.items : [], ids = [...new Set(list.map(x => Number(x && x.id)).filter(Number.isInteger))];
+      if (!ids.length) return no(400, 'Chưa chọn chứng thư nào');
+      if (ids.length > 300) return no(400, 'Mỗi biên bản tối đa 300 chứng thư.');
+      const reasonOf = new Map(list.map(x => [Number(x.id), txt(x.reason, 200) || RECALL_DEFAULT]));
+      const got = new Map(db.prepare(`${CKS_SELECT} AND a.id IN (${ids.map(() => '?').join(',')})${org.only(u, 'a.org_id')}`).all(...ids).map(r => [r.id, r]));
+      if (got.size !== ids.length) return no(404, 'Có chứng thư không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.');
+      const chosen = ids.map(id => got.get(id));
+      if (new Set(chosen.map(r => r.org_id)).size > 1) return no(400, 'Biên bản chỉ gồm chứng thư của một tổ chức.');
+      const done = chosen.filter(r => String(r.hstate || '').toUpperCase() === RECALLED);
+      if (done.length) return no(409, `Đã thu hồi rồi: ${done.slice(0, 3).map(r => r.name).join('; ')}${done.length > 3 ? '…' : ''}. Hãy tải lại trang.`);
+      const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, 'thuhoi', org.defaultOrgId());
+      if (!tf) return no(400, 'Tổ chức của bạn chưa có file mẫu "thuhoi.docx": quản trị viên tổ chức tải lên ở Quản trị → Cấu hình tổ chức.');
+      const now = new Date(), ymd = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${String(now.getFullYear()).slice(2)}`;
+      // dựng biên bản TRƯỚC khi ghi: lỗi mẫu thì chưa đổi gì
+      const n0 = db.prepare('SELECT COUNT(*) AS c FROM cks_recalls WHERE org_id = ? AND code LIKE ?').get(oid, `TH-${ymd}-%`).c + 1, code = `TH-${ymd}-${pad(n0)}`;   // mã: TH-ddmmyy-số thứ tự trong ngày
+      const out = recallDoc({ org_id: oid, code, at: now.getTime() }, chosen.map(r => ({ manager: r.manager, device: r.device, reason: reasonOf.get(r.id) }))); let rid;
+      tx(() => {
+        rid = Number(db.prepare('INSERT INTO cks_recalls (org_id, code, at, by_user) VALUES (?, ?, ?, ?)').run(oid, code, now.getTime(), u.id).lastInsertRowid);
+        const insI = db.prepare('INSERT INTO cks_recall_items (recall_id, asset_id, name, device, manager, reason) VALUES (?, ?, ?, ?, ?, ?)');
+        const upR = db.prepare('INSERT INTO cks_recall_reasons (org_id, text, n, last_at) VALUES (?, ?, 1, ?) ON CONFLICT(org_id, text) DO UPDATE SET n = n + 1, last_at = excluded.last_at');
+        for (const r of chosen) {
+          const reason = reasonOf.get(r.id);
+          saveCks(u, r.id, { hstate: RECALLED }, 'recall');   // ghi sự kiện "Thu hồi" vào lịch sử chứng thư
+          db.prepare("UPDATE asset_events SET minutes_code = ?, note = ? WHERE id = (SELECT MAX(id) FROM asset_events WHERE asset_id = ? AND kind = 'recall')").run(code, `Biên bản ${code} · Lý do: ${reason}`.slice(0, 1000), r.id);
+          insI.run(rid, r.id, r.name, r.device || '', r.manager || '', reason);
+          if (reason !== RECALL_DEFAULT) upR.run(oid, reason, Date.now());   // lý do tự gõ: nhớ lại để gợi ý lần sau (lý do mặc định luôn có sẵn)
+        }
+      });
+      auth.audit(u, 'cks_recall', `${code} (${chosen.length} chứng thư)`, req);
+      sendDoc(res, out, { 'X-Recall-Code': encodeURIComponent(code), 'X-Recall-Id': String(rid) }); return true;
+    }
     // Đơn vị quản lý chứng thư (bảng units, riêng từng tổ chức): xem / thêm / sửa (đổi tên → cập nhật chứng thư) / xóa (root, quản trị viên được phân nhóm)
     const um = p.match(/^\/api\/assets\/units(?:\/(\d+))?$/);
     if (um) {
@@ -593,6 +653,11 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     send(res, 201, { ids: r.ids, items: r.ids.map(id => assetRow(db.prepare('SELECT * FROM assets WHERE id = ?').get(id))) }); return true;
   }
   // ---- Excel: tải mẫu, xuất danh sách, import (xem trước → ghi)
+  if (p === '/api/assets/import-template' && m === 'GET' && q.get('group') === 'cks') {   // Lần 334: file mẫu import chứng thư chờ cấp phát (đúng các cột cts-import.js đọc; không có cột Số định danh)
+    if (!a.cks) return no(403, 'Nhóm Chứng thư chữ ký số chỉ dành cho người được phân nhóm này.');
+    sendXlsx(res, 'Mau-import-chung-thu-so.xlsx', writeXlsx({ name: 'Chứng thư số', head: ['Tên chứng thư chữ ký số', 'Tổ chức', 'Số hiệu CTCKS', 'Số hiệu thiết bị', 'Mật khẩu thiết bị'], widths: [34, 34, 22, 22, 20],
+      rows: [['Nguyễn Văn A (ví dụ — xóa dòng này)', 'Ủy ban nhân dân phường ...', 'BIT2600000', 'TK2600000', 'Mật khẩu thiết bị']] })); return true;
+  }
   if (p === '/api/assets/import-template' && m === 'GET') {
     const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
     const T = XL[g]; sendXlsx(res, `Mau-nhap-${g === 'device' ? 'thiet-bi' : 'tai-san-khac'}.xlsx`, writeXlsx({ name: LABEL[g], head: T.map(c => c[1]), widths: T.map(c => c[2]), rows: [XL_SAMPLE[g]] })); return true;

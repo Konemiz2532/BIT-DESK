@@ -180,7 +180,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     return ok(200, { values: feats.map(oid, defId) });
   }
   // ===== Cấu hình riêng từng tổ chức (Lần 146): logo + file mẫu biên bản. Quản trị viên tổ chức / root (đang xem một tổ chức). Cần phiên token (không có trong danh sách OTP) =====
-  const oc = p.match(/^\/api\/admin\/org-config(?:\/(logo|template\/(token|mat|simpki)))?$/);
+  const oc = p.match(/^\/api\/admin\/org-config(?:\/(logo|template\/(token|mat|simpki|thuhoi)))?$/);
   if (oc) {
     const orgcfg = require('./orgcfg'), so = org.of(me);
     if (!root && !auth.isSoAdmin(me)) return ok(403, { error: 'Chỉ quản trị viên tổ chức (hoặc root) cấu hình tổ chức.' });

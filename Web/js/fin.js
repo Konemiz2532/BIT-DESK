@@ -24,7 +24,7 @@
   const COLORS = ['#0D9488', '#2563EB', '#7C3AED', '#DC2626', '#D97706', '#DB2777', '#0891B2', '#65A30D', '#475569'];
   const ICONS = ['utensils', 'car', 'bag-shopping', 'bolt', 'tv', 'house', 'heart-pulse', 'graduation-cap', 'gift', 'shirt', 'mug-hot', 'baby', 'plane', 'paw', 'mobile-screen', 'gas-pump',
     'briefcase', 'sack-dollar', 'laptop-code', 'chart-line', 'hand-holding-dollar', 'coins', 'piggy-bank', 'ellipsis'];
-  const TITLES = { overview: 'Tổng quan', accounts: 'Tài khoản', tx: 'Giao dịch', stats: 'Thống kê', settings: 'Cài đặt', welcome: 'Bắt đầu', budget: 'Ngân sách', savings: 'Tiết kiệm', loans: 'Khoản vay' };
+  const TITLES = { overview: 'Tổng quan', accounts: 'Tài khoản', tx: 'Giao dịch', stats: 'Thống kê', settings: 'Cài đặt', account: 'Cài đặt', welcome: 'Bắt đầu', budget: 'Ngân sách', savings: 'Tiết kiệm', loans: 'Khoản vay' };
 
   // ===== Gọi máy chủ =====
   async function req(method, url, body) {
@@ -32,7 +32,7 @@
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) { location.href = 'login.html?expired=1'; throw new Error('Phiên đăng nhập đã hết hạn'); }
     if (r.status === 403 && d.code === 'MUST_CHANGE_PASSWORD') { location.href = 'change-password.html?next=chitieu.html'; throw new Error(d.error); }
-    if (r.status === 403 && d.code === 'FIN_OFF') { location.href = 'settings.html#personal'; throw new Error(d.error); }
+    if (r.status === 403 && d.code === 'FIN_OFF') { location.hash = '#account/personal'; throw new Error(d.error); }
     if (!r.ok) throw new Error(d.error || `Lỗi máy chủ (${r.status})`);
     return d;
   }
@@ -975,16 +975,19 @@
     if (!nav.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => nav.classList.add('ready')));
   }
   window.addEventListener('resize', moveNavInd);
+  V.account = async () => '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';   // Lần 342: Cài đặt tài khoản — nội dung do js/settings-embed.js thay vào ngay sau đó
   async function render() {
-    let v = location.hash.slice(1) || 'overview'; if (!V[v] || v === 'welcome') v = 'overview';
-    if (!D.accounts.length) v = 'welcome';
+    let v = location.hash.slice(1) || 'overview'; const acc = window.SettingsEmbed && SettingsEmbed.isRoute(v); if (acc) v = 'account'; else if (!V[v] || v === 'welcome') v = 'overview';
+    if (!D.accounts.length && v !== 'account') v = 'welcome';
+    if (window.SettingsEmbed) { if (v === 'account' && SettingsEmbed.mounted() && S.view === 'account') return; if (v !== 'account') SettingsEmbed.dispose(); }   // Lần 342: Cài đặt tài khoản là một màn hình của chính khung này; đổi mục bên trong thì trang Cài đặt tự xử lý
     S.view = v; document.title = TITLES[v] + ' · Quản lý chi tiêu';
     $('fxTitle').textContent = TITLES[v];
     document.querySelectorAll('#fxNav a, #fxBnav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
     $('fxMore').classList.toggle('on', ['budget', 'savings', 'loans', 'stats'].includes(v));   // điện thoại: nút "Thêm" sáng khi đang ở một trong 4 trang nằm trong menu
-    moveNavInd();   // Lần 190: vạch "đang chọn" ở thanh bên TRƯỢT sang mục mới (như chuyển trang ở QLCV)
+    moveNavInd(); if (v === 'account') $('fxNav').classList.remove('ind');   // Lần 342: Cài đặt tài khoản không thuộc mục nào của thanh bên
+    // Lần 190: vạch "đang chọn" ở thanh bên TRƯỢT sang mục mới (như chuyển trang ở QLCV)
     document.body.classList.toggle('fx-welcome-on', v === 'welcome');
-    $('fxAdd').hidden = v === 'welcome'; $('fxFind').closest('label').hidden = v === 'welcome';
+    $('fxAdd').hidden = v === 'welcome' || v === 'account'; $('fxFind').closest('label').hidden = v === 'welcome' || v === 'account';
     $('fxSub').textContent = D.accounts.length ? `${D.accounts.length} tài khoản` : ''; // Lần 105: bỏ câu "chỉ mình bạn xem được"
     try {
       if (!S.keepScroll) view.innerHTML = skel(v); // Lần 113: khung chờ trong lúc lấy dữ liệu (nếu có sẵn trong bộ nhớ đệm thì thay ngay, không kịp hiện)
@@ -993,6 +996,7 @@
       view.classList.remove('fx-enter'); if (anim) { void view.offsetWidth; view.classList.add('fx-enter'); countUp(view); }
       if (v === 'accounts') { const f = view.querySelector('[data-quick-form]'); bindForm(f, null, null); }
       if (v === 'welcome') { moneyIn(view.querySelector('[name="opening"]')); swatches(view); }
+      if (v === 'account') await SettingsEmbed.mount(view, () => S.view === 'account');
       window.scrollTo(0, S.keepScroll ? y : 0); view.scrollTop = S.keepScroll ? y2 : 0; S.keepScroll = false;
     } catch (e) { view.innerHTML = `<div class="fx-empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; }
   }

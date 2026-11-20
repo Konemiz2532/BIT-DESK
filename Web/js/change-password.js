@@ -4,7 +4,7 @@ const api=(url,body)=>fetch(url,{method:body?'POST':'GET',headers:{'Content-Type
   .then(async r=>({ok:r.ok,status:r.status,d:await r.json().catch(()=>({}))}));
 const qs=new URLSearchParams(location.search);
 // Chỉ cho quay về trang .html cùng máy chủ (chặn chuyển hướng ra ngoài)
-const safeNext=v=>/^\/?[A-Za-z0-9_-]+\.html$/.test(v||'')?String(v).replace(/^\//,''):'index.html';
+const safeNext=v=>/^\/?[A-Za-z0-9_-]+\.html(#account)?$/.test(v||'')?String(v).replace(/^\//,''):'index.html';
 function show(text,kind){const m=$('msg');m.textContent=text;m.className='msg'+(kind?' '+kind:'')}
 function shake(){const c=$('form');c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake')}
 document.querySelectorAll('[data-eye]').forEach(b=>b.onclick=()=>{const p=$(b.dataset.eye);p.type=p.type==='password'?'text':'password'});
