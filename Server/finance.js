@@ -126,6 +126,15 @@ const setAccess = (uid, status, extra = {}) => {
     .run(uid, status, extra.requested_at ?? null, extra.decided_at ?? null, extra.decided_by ?? null, now);
 };
 const notify = (uid, text) => { try { require('./chat').notify(uid, text, 'fin'); } catch { } }; // chat.js nạp muộn (tránh vòng require)
+/** Thẻ "xin dùng chức năng cá nhân hóa" trong tin nhắn hệ thống của root (Lần 373): trạng thái đọc trực tiếp nên duyệt ở Cài đặt hay ở thẻ đều cập nhật */
+function card(id, viewer) {
+  const t = userRow(+id); if (!t || t.role === 'root') return null;
+  const a = accessOf(t.id), st = a ? a.status : 'none', dep = t.department_id ? auth.deptLabel(t.department_id) : 'Lãnh đạo tổ chức', by = a && a.decided_by ? userRow(a.decided_by) : null;
+  const retry = st === 'rejected' && a.decided_at ? a.decided_at + REJECT_WAIT : 0;
+  return { id: t.id, name: t.full_name || t.username, dept: dep, state: st, requestedAt: a ? a.requested_at : null, decidedAt: a ? a.decided_at : null, decidedBy: by ? by.full_name || by.username : '', canAct: isRoot(viewer) && st === 'pending', canRevoke: isRoot(viewer) && st === 'active', retryAt: retry > Date.now() ? retry : 0 };
+}
+/** Làm mới các thẻ đang mở (cập nhật trạng thái hiển thị ngay) */
+const touchCards = id => { try { require('./db').db.prepare("UPDATE chat_messages SET updated_at = ? WHERE kind = 'finreq' AND ref_id = ?").run(Date.now(), id); } catch { /* chưa có */ } };
 const roots = () => adb.prepare("SELECT id FROM users WHERE role = 'root' AND active = 1").all().map(r => r.id);
 const userRow = id => adb.prepare('SELECT id, username, full_name, role, department_id, active FROM users WHERE id = ?').get(id);
 const nameOf = r => r ? r.full_name || r.username : '?';
@@ -360,7 +369,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     setAccess(uid, 'pending', { requested_at: Date.now() });
     A('fin_request', 'xin dùng chức năng cá nhân hóa');
     const me = userRow(uid), dep = me && me.department_id ? auth.deptLabel(me.department_id) : 'Lãnh đạo tổ chức';
-    rs.forEach(r => notify(r, `${u.fullName} (${dep}) xin dùng chức năng cá nhân hóa (Quản lý chi tiêu). Vào Cài đặt → Cá nhân hóa để duyệt hoặc từ chối.`));
+    rs.forEach(r => { try { const chat = require('./chat'); chat.post(chat.sysChat('approval', r), null, 'finreq', `${u.fullName} (${dep}) xin dùng chức năng cá nhân hóa (Quản lý chi tiêu).`, uid); } catch (e) { notify(r, `${u.fullName} (${dep}) xin dùng chức năng cá nhân hóa (Quản lý chi tiêu). Vào Cài đặt → Cá nhân hóa để duyệt hoặc từ chối.`); } });   // Lần 373: thẻ có nút Duyệt / Từ chối ngay trong tin nhắn (dự phòng: tin văn bản)
+    touchCards(uid);
     return ok(200, stateFor(u));
   }
   if (p === '/api/fin/access/off' && m === 'POST') { // người dùng tự tắt (hoặc hủy yêu cầu đang chờ). Dữ liệu giữ nguyên
@@ -371,6 +381,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (st.status === 'active' && hasData(uid)) notify(uid, 'Bạn đã tắt chức năng cá nhân hóa (Quản lý chi tiêu). Dữ liệu của bạn vẫn được giữ; muốn xóa hẳn, vào Cài đặt → Cá nhân hóa → "Xóa dữ liệu của tôi".');
     return ok(200, stateFor(u));
   }
+  const cm = p.match(/^\/api\/fin\/card\/(\d+)$/);   // thẻ trong tin nhắn root làm mới sau khi bấm
+  if (cm && m === 'GET') { if (!isRoot(u)) return ok(403, { error: 'Chỉ quản trị hệ thống xem thẻ này.' }); return ok(200, card(+cm[1], u) || { gone: true }); }
   const am = p.match(/^\/api\/fin\/access\/(\d+)\/(approve|reject|grant|revoke)$/);
   if (am && m === 'POST') { // root duyệt / từ chối / cấp thẳng / thu hồi — chỉ đổi trạng thái quyền, không đụng dữ liệu
     if (!isRoot(u)) return ok(403, { error: 'Chỉ quản trị hệ thống mới cấp quyền chức năng này.' });
@@ -381,7 +393,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (act === 'grant' && cur === 'active') return ok(409, { error: 'Tài khoản này đã được dùng.' });
     if (act === 'revoke' && cur !== 'active') return ok(409, { error: 'Tài khoản này đang không được dùng.' });
     setAccess(t.id, { approve: 'active', grant: 'active', reject: 'rejected', revoke: 'revoked' }[act], { decided_at: now, decided_by: uid });
-    A('fin_' + act, t.username);
+    A('fin_' + act, t.username); touchCards(t.id);
     if (act === 'approve' || act === 'grant') notify(t.id, `${u.fullName} đã ${act === 'approve' ? 'duyệt yêu cầu' : 'cấp quyền'} dùng chức năng cá nhân hóa. Mở Quản lý chi tiêu trong menu tài khoản (bấm vào tên của bạn ở góc trên).`);
     if (act === 'reject') notify(t.id, `${u.fullName} đã từ chối yêu cầu dùng chức năng cá nhân hóa. Bạn có thể xin lại sau 60 phút.`);
     if (act === 'revoke') notify(t.id, `${u.fullName} đã thu hồi quyền dùng chức năng cá nhân hóa. Dữ liệu của bạn vẫn được giữ (không ai khác xem được); muốn xóa hẳn, vào Cài đặt → Cá nhân hóa → "Xóa dữ liệu của tôi".`);
@@ -756,4 +768,4 @@ function transferOwner(from, to) {
   return { ok: true };
 }
 const accessStatus = uid => (accessOf(uid) || {}).status || 'none';
-module.exports = { handle, allowed, stateFor, setAccess, transferOwner, hasData, accessStatus, FILE, COLORS, ICONS };
+module.exports = { handle, card, allowed, stateFor, setAccess, transferOwner, hasData, accessStatus, FILE, COLORS, ICONS };

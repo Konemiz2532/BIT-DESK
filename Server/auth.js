@@ -344,7 +344,7 @@ function checkPolicy(pw, username) {
   if ((u.length >= 3 && low.includes(u)) || (u2.length >= 3 && low.replace(/[^a-z0-9]/g, '').includes(u2))) return 'Mật khẩu không được chứa tên đăng nhập';
   if (hasSequence(pw)) return 'Mật khẩu quá đơn giản: không dùng chuỗi liền nhau (1234, abcd, qwer…) hay ký tự lặp (aaa, 111)';
   const plain = [...low].map(c => LEET[c] || c).join('').replace(/[^a-z]/g, '');
-  if (COMMON.some(w => plain.includes(w))) return 'Mật khẩu quá dễ đoán: không dùng các từ phổ biến như password, admin, matkhau, qwerty…';
+  { const hit = COMMON.find(w => plain.includes(w)); if (hit) return `Mật khẩu quá dễ đoán: có chứa từ phổ biến "${hit}" (cả khi viết hoa / đổi số thành chữ). Không dùng các từ như password, admin, matkhau, qwerty, ninhbinh…`; }
   return null;
 }
 // admin_key: 16 ký tự ngẫu nhiên dạng XXXX-XXXX-XXXX-XXXX (~80 bit) → băm SHA-256 là đủ. So khớp không phân biệt hoa/thường, bỏ qua dấu - và khoảng trắng

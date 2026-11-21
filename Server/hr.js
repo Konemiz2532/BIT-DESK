@@ -150,6 +150,9 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     const mine = legalIdFor => (c.root ? legalIdFor : c.L);
     if (p.startsWith('/api/hr/requests') || p.startsWith('/api/hr/leave/') || p === '/api/hr/settings' || p === '/api/hr/marks') { if (await require('./hr-req').handle(c, u, req, p, m, q, ok, readBody, res)) return true; }   // Lần 366: đơn từ + quỹ phép (hr-req.js)
 
+    if (p.startsWith('/api/hr/att/') && !c.root && !ft.hr_att) return ok(403, { error: 'Chức năng chấm công chưa được bật cho đơn vị của bạn.' });
+    if (p.startsWith('/api/hr/att/')) { if (await require('./hr-att').handle(c, u, req, p, m, q, ok, readBody, res, readRaw)) return true; }   // Lần 369: chấm công (hr-att.js)
+
     if (p === '/api/hr/meta' && m === 'GET') {
       const legals = c.root ? [...c.t.by.values()].filter(n => n.legal || n.level === 1).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'vi')).map(n => ({ id: n.id, name: n.name })) : [];
       return ok(200, { parts: { hr: !!ft.hr, att: !!ft.hr_att, pay: !!ft.hr_pay }, root: c.root, isHr: c.hr, canSeeAll: c.full, isLead: c.lead, canGrant: c.canGrant, myRoles: [...c.roles], roles: ROLES, statuses: STATUSES, contractKinds: CONTRACT_KINDS, legals,

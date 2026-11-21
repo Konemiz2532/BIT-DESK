@@ -28,7 +28,7 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   if (!p.startsWith('/api/admin/')) return false;
   // Lần 161: ở Quản trị, root XEM TOÀN BỘ thông tin (mọi tổ chức) khi đọc — không phụ thuộc "đang xem tổ chức nào". Thao tác ghi vẫn theo tổ chức đang xem / tổ chức được chọn; cấu hình tổ chức (logo, mẫu biên bản) cần một tổ chức cụ thể nên vẫn theo tổ chức đang xem
   let me = me0;
-  if (auth.isRoot(me0) && req.method === 'GET' && !p.startsWith('/api/admin/org-config')) me = { ...me0, activeOrg: null };
+  if (auth.isRoot(me0) && (req.method === 'GET' || /^\/api\/admin\/users\/\d+(\/|$)/.test(p)) && !p.startsWith('/api/admin/org-config')) me = { ...me0, activeOrg: null };   // Lần 370: thao tác lên MỘT tài khoản cụ thể (cấp lại mật khẩu, khóa, sửa…) cũng thấy mọi tổ chức như danh sách — trước đây danh sách hiện người tổ chức khác nhưng bấm thì báo 'Không tìm thấy tài khoản'
   if (!auth.isAdmin(me)) return send(res, 403, { error: 'Chỉ quản trị viên mới dùng được chức năng này.' }), true;
   const m = req.method, A = (action, detail) => auth.audit(me, action, detail, req);
   const ok = (code, obj) => (send(res, code, obj), true);

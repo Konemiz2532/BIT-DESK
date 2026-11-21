@@ -573,6 +573,7 @@ const TIER_CTX = {
 
 // Trang/tệp không cần đăng nhập: chính trang đăng nhập và những gì nó dùng (CSS, nền động, logo)
 require('./hr');   // Lần 354: nạp Quản lý nhân sự ngay khi khởi động (tạo Data/hr.db nếu chưa có)
+require('./hr-att'); require('./hr-req');   // Lần 372: nạp chấm công + đơn từ ngay khi khởi động (bảng at_*, bộ nhắc việc chạy từ đầu)
 const PAGE_DIR = { '/chitieu.html': 'QLCT', '/taisan.html': 'QLTS', '/qlhttt.html': 'QLHTTT', '/nhansu.html': 'QLNS' }; // trang không nằm trong Web/index/
 const ADMIN_PAGES = ['/admin.html'];   // root + quản trị viên phòng / đơn vị
 const ROOT_PAGES = ['/token-test.html']; // chỉ quản trị hệ thống

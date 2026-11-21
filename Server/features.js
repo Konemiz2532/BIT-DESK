@@ -13,7 +13,7 @@ const FEATURES = [
   { key: 'qlhttt', label: 'Quản lý hệ thống thông tin (HTTT, sự cố)', def: false, pages: ['qlhttt.html'], api: ['/api/hts'] },
   // Lần 354: QLNS (chức năng lớn thứ 5) — 3 phần bật riêng: hồ sơ + đơn từ (hr), chấm công (hr_att), tiền lương (hr_pay). Mặc định tắt
   { key: 'hr', label: 'Quản lý nhân sự: hồ sơ, hợp đồng, ngày lễ (đơn nghỉ phép, quỹ phép; QLCV có thêm trang Đơn từ)', def: false, strict: true, pages: ['nhansu.html', 'leaves.html'], api: ['/api/hr'] },
-  { key: 'hr_att', label: 'Quản lý nhân sự: chấm công, bảng công (sắp có)', def: false, strict: true, pages: [], api: [] },
+  { key: 'hr_att', label: 'Quản lý nhân sự: chấm công, ca làm, bảng công tháng', def: false, strict: true, pages: [], api: [] },
   { key: 'hr_pay', label: 'Quản lý nhân sự: tiền lương (sắp có)', def: false, strict: true, pages: [], api: [] },
   { key: 'propsign', label: 'Ký số phiếu đề nghị (người trình + trưởng phòng, token VGCA)', def: false, pages: [], api: [] },
   { key: 'pkg', label: 'Gói thầu (đấu thầu)', def: false, pages: ['packages.html'], api: ['/api/packages'] },

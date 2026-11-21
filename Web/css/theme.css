@@ -172,6 +172,7 @@
   --b-fffbea: #fffbea;
   --b-fffbeb: #fffbeb;
   --b-ffffff: #ffffff;
+  --b-fffffe: #fffffe;   /* nền mã QR: luôn trắng (kể cả giao diện tối) để máy quét đọc được */
   --l-0e7490: #0e7490;
   --l-0f172a: #0f172a;
   --l-16a34a: #16a34a;
@@ -366,6 +367,7 @@ html[data-theme="dark"] {
   --b-fffbea: #352e0d;
   --b-fffbeb: #352d0d;
   --b-ffffff: #1c2533;
+  --b-fffffe: #fffffe;
   --l-94a3b8: #52637c;
   --l-9ca3af: #5c6472;
   --l-b8c4d6: #5a759c;

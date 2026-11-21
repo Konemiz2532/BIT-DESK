@@ -31,7 +31,12 @@
         : '<button type="button" class="hq-btn ghost" data-hq="reject">Từ chối</button>' + (c.sign_mode !== 'required' ? '<button type="button" class="hq-btn" data-hq="approve"><i class="fa-solid fa-check" aria-hidden="true"></i> Đồng ý</button>' : '')
           + (c.sign_mode !== 'off' ? '<button type="button" class="hq-btn sign" data-hq="sign"><i class="fa-solid fa-signature" aria-hidden="true"></i> Ký số và đồng ý</button>' : '')) : '';
       const more = opt.open ? `<button type="button" class="hq-btn ghost lv-open" data-open="${c.id}"><i class="fa-regular fa-eye" aria-hidden="true"></i> Chi tiết</button>` : '';
-      const trip = c.kind === 'trip', ot = c.kind === 'ot', head = ot
+      const trip = c.kind === 'trip', ot = c.kind === 'ot', ex = c.kind === 'explain', head = ex
+        ? `<div class="hq-who"><b>${esc(c.subject.name)}</b>${c.subject.unit ? ` <small>· ${esc(c.subject.unit)}</small>` : ''}${c.proxy ? ` <small>· nhập hộ bởi ${esc(c.by_name)}</small>` : ''}</div>
+        <div class="hq-line"><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(span(c))}</div>
+        <div class="hq-line"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${c.explain_in ? 'Vào <b>' + esc(c.explain_in) + '</b>' : ''}${c.explain_in && c.explain_out ? ' · ' : ''}${c.explain_out ? 'Ra <b>' + esc(c.explain_out) + '</b>' : ''} <small>(${esc(c.type_label)})</small></div>
+        ${c.reason ? `<div class="hq-line"><i class="fa-regular fa-comment" aria-hidden="true"></i> ${esc(c.reason)}</div>` : ''}`
+        : ot
         ? `<div class="hq-who"><b>${esc(c.subject.name)}</b>${c.subject.unit ? ` <small>· ${esc(c.subject.unit)}</small>` : ''}${c.proxy ? ` <small>· nhập hộ bởi ${esc(c.by_name)}</small>` : ''}</div>
         <div class="hq-line"><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(span(c))}${c.after_the_fact ? ' <span class="hq-flag">Xin duyệt bổ sung</span>' : ''}</div>
         <div class="hq-line"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(c.ot_from)} – ${esc(c.ot_to)} <b>· ${fmtN(c.ot_hours)} giờ</b> <small>(${esc(c.ot_type_label)})</small></div>
@@ -48,7 +53,7 @@
         <div class="hq-line"><i class="fa-solid fa-tag" aria-hidden="true"></i> ${esc(c.type_label)}${c.after_the_fact ? ' <span class="hq-flag">Xin duyệt bổ sung</span>' : ''}</div>
         ${c.reason ? `<div class="hq-line"><i class="fa-regular fa-comment" aria-hidden="true"></i> ${esc(c.reason)}</div>` : c.reason_hidden ? '<div class="hq-line muted"><i class="fa-solid fa-lock" aria-hidden="true"></i> Lý do chỉ người duyệt và Nhân sự xem được</div>' : ''}`;
       return `<div class="hq-card ${esc(c.status)}${trip ? ' trip' : ''}" data-hid="${c.id}">
-        <div class="hq-head"><i class="fa-solid ${trip ? 'fa-plane-departure' : ot ? 'fa-business-time' : 'fa-calendar-check'}" aria-hidden="true"></i> ${esc(c.kind_label)} #${c.id} ${badge(c)}</div>
+        <div class="hq-head"><i class="fa-solid ${trip ? 'fa-plane-departure' : ot ? 'fa-business-time' : ex ? 'fa-user-clock' : 'fa-calendar-check'}" aria-hidden="true"></i> ${esc(c.kind_label)} #${c.id} ${badge(c)}</div>
         ${head}
         ${c.balance_after != null && c.status === 'pending' ? `<div class="hq-line muted"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Quỹ phép còn ${fmtN(c.balance_after)} ngày (đã trừ đơn chờ duyệt)</div>` : ''}
         ${c.status === 'rejected' || c.status === 'revoked' ? `<div class="hq-note"><b>${c.status === 'revoked' ? 'Thu hồi' : 'Từ chối'}${c.decided_by ? ' bởi ' + esc(c.decided_by) : ''}:</b> ${esc(c.decide_reason || '')}</div>` : ''}

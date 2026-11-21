@@ -133,6 +133,7 @@ class ChatPage {
       if (m.kind === 'event') { html += `<div class="chat-event">${e(m.body)} · ${time}</div>`; prev = null; continue; }
       if (m.kind === 'ticket' || m.kind === 'fbres') { html += `<div class="chat-row sys" data-mid="${m.id}"><span class="chat-av">${this.icon(this.cur, 30)}</span><div class="msg-wrap">${Ticket.card(m.card, m.body, m.kind)}<small class="chat-time">${time}</small></div></div>`; prev = null; continue; }   // Lần 322: phiếu phản ánh (root) / kết quả (người gửi)
       if (m.kind === 'hrreq') { html += `<div class="chat-row sys" data-mid="${m.id}"><span class="chat-av">${this.icon(this.cur, 30)}</span><div class="msg-wrap">${HrReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div></div>`; prev = null; continue; }   // Lần 366: thẻ đơn từ (nghỉ phép…) duyệt ngay trong tin nhắn
+      if (m.kind === 'finreq') { html += `<div class="chat-row sys" data-mid="${m.id}">${FinReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div>`; prev = null; continue; }   // Lần 373: duyệt chức năng cá nhân hóa ngay trong tin nhắn
       if (m.kind === 'request') { html += `<div class="chat-row sys" data-mid="${m.id}">${DutyReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div>`; prev = null; continue; }
       const mine = m.userId === this.me.id, sys = !m.userId, who = sys ? null : this.people.get(m.userId) || { fullName: 'Người dùng', username: '' };
       const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3, media = m.kind === 'file' && m.file && m.file.image && !m.recalled && !m.reply;
@@ -247,6 +248,17 @@ class ChatPage {
       this.msgs.forEach(m => { if (m.kind === 'ticket' && m.card && m.card.id === id) m.card = card; });
       this.drawMsgs(); Utils.showError('');
       Utils.toast(act === 'accept' ? 'Đã tiếp nhận — việc đã thêm vào Nhắc việc (danh mục Ticket)' : act === 'decline' ? 'Đã từ chối và báo cho người gửi' : 'Đã gửi kết quả cho người gửi');
+    } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
+  }
+
+  // ===== Xin dùng chức năng cá nhân hóa (Lần 373): Duyệt / Từ chối / Thu hồi ngay trong tin nhắn — cùng API với Cài đặt → Cá nhân hóa =====
+  async finreq(btn) {
+    const id = +btn.closest('[data-fid]').dataset.fid, a = btn.dataset.fr; btn.disabled = true;
+    try {
+      if (a !== 'approve' && !await Dlg.confirm(a === 'reject' ? 'Từ chối yêu cầu này? Người xin phải chờ 60 phút mới xin lại được.' : 'Thu hồi quyền dùng chức năng này? Dữ liệu của họ vẫn được giữ.')) { btn.disabled = false; return; }
+      await this.quiet('POST', `/api/fin/access/${id}/${a}`, {}); const card = await this.quiet('GET', `/api/fin/card/${id}`);
+      this.msgs.forEach(m => { if (m.kind === 'finreq' && m.card && m.card.id === id) m.card = card.gone ? null : card; });
+      this.drawMsgs(); Utils.showError(''); Utils.toast(a === 'approve' ? 'Đã duyệt' : a === 'reject' ? 'Đã từ chối' : 'Đã thu hồi');
     } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
   }
 
@@ -367,6 +379,7 @@ class ChatPage {
       const rb = ev.target.closest('button[data-req]'); if (rb) return this.decide(rb);
       const tk = ev.target.closest('button[data-tk]'); if (tk) return this.ticket(tk);
       const hq = ev.target.closest('button[data-hq]'); if (hq) return this.hrreq(hq);
+      const fr = ev.target.closest('button[data-fr]'); if (fr) return this.finreq(fr);
       if (ev.target.closest('[data-more]')) {
         try {
           const r = await this.quiet('GET', `/api/chat/${this.cur.id}/messages?before=${this.msgs[0].id}`);

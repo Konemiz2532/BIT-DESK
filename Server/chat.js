@@ -42,7 +42,7 @@ function shape(rows, u, card) {
     const grp = []; mr.forEach(x => { const g = grp.find(y => y.emoji === x.emoji); if (g) g.users.push(x.user_id); else grp.push({ emoji: x.emoji, users: [x.user_id] }); });
     return { id: r.id, userId: r.user_id, kind: r.kind, body: rc ? '' : r.body, at: r.created_at, recalled: rc, fwd: !rc && !!r.fwd, pinned: pins.has(r.id),
       reply: rc || !r.reply_to ? null : { id: r.reply_to, userId: rp ? rp.user_id : null, body: rp ? snippet(rp) : RECALLED },
-      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(r.kind === 'ticket' || r.kind === 'fbres' ? { card: require('./feedback').card(r.ref_id, u, r.kind) } : {}), ...(r.kind === 'hrreq' ? { card: require('./hr-req').card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}),
+      reacts: rc ? [] : grp, ...(r.kind === 'request' ? { card: card(r.ref_id, u) } : {}), ...(r.kind === 'ticket' || r.kind === 'fbres' ? { card: require('./feedback').card(r.ref_id, u, r.kind) } : {}), ...(r.kind === 'hrreq' ? { card: require('./hr-req').card(r.ref_id, u) } : {}), ...(r.kind === 'finreq' ? { card: require('./finance').card(r.ref_id, u) } : {}), ...(linkOf(r) ? { link: linkOf(r) } : {}),
       ...(r.kind === 'file' && !rc ? { file: (f => f ? { id: f.id, name: f.name, size: f.size, image: IMG.test(f.mime) } : { gone: true })(files.get(r.ref_id)) } : {}) };
   });
 }
@@ -60,13 +60,16 @@ function sysChat(kind, userId) {
   });
   return id;
 }
+// ===== Đẩy thời gian thực (Lần 373): trình duyệt giữ một kết nối SSE /api/chat/stream; có tin mới / đã đọc → báo ngay để cập nhật số trên icon (vòng hỏi 30 giây vẫn giữ làm dự phòng) =====
+const streams = new Map();   // userId → Set<res>
+function pushTo(ids) { for (const id of new Set(ids)) for (const r of streams.get(id) || []) { try { r.write('event: inbox\ndata: 1\n\n'); } catch { /* kết nối đã đóng */ } } }
 function post(chatId, userId, kind, body, refId = null, extra = {}) {
   const now = Date.now(), id = db.prepare('INSERT INTO chat_messages (chat_id, user_id, kind, body, ref_id, created_at, updated_at, reply_to, fwd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chatId, userId, kind, body, refId, now, now, extra.replyTo || null, extra.fwd ? 1 : 0).lastInsertRowid;
   db.prepare('UPDATE chats SET last_at = ? WHERE id = ?').run(now, chatId);
   if (userId) db.prepare('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?').run(id, chatId, userId); // tin của mình: coi như đã đọc
   // Thông báo đẩy (Lần 83) tới người nhận — chạy sau (không chậm / không hỏng việc lưu tin nếu gửi lỗi)
-  setImmediate(() => { try {
+  setImmediate(() => { try { pushTo(db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ?').all(chatId).map(r => r.user_id)); } catch { /* không để lỗi đẩy chặn việc gửi tin */ } try {
     const c = db.prepare('SELECT id, kind, title FROM chats WHERE id = ?').get(chatId); if (!c) return;
     const to = db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id IS NOT ?').all(chatId, userId).map(r => r.user_id);
     require('./push').onMessage(c, { id, userId, kind, body, link: linkOf({ kind, ref_id: refId }) }, to);
@@ -100,7 +103,7 @@ function info(c, u, ppl) {
   const last = db.prepare('SELECT id, user_id, kind, body, created_at, recalled_at FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
   return { id: c.id, kind: c.kind, title: c.kind === 'direct' ? (other ? other.fullName : 'Người dùng đã xóa') : c.title, other: other || null,
     members: mem.length, admin: !!me.admin, pinnedAt: me.pinned_at || 0, lastAt: c.last_at, unread: db.prepare(unreadSql).get(c.id, me.last_read || 0, u.id).c,
-    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'ticket' || last.kind === 'fbres' ? '🎫 ' + last.body : last.kind === 'hrreq' ? '🗓️ ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
+    last: last ? { userId: last.user_id, name: last.user_id ? (ppl.get(last.user_id) || {}).fullName || '' : '', body: last.recalled_at ? RECALLED : last.kind === 'request' ? '📋 ' + last.body : last.kind === 'ticket' || last.kind === 'fbres' ? '🎫 ' + last.body : last.kind === 'hrreq' ? '🗓️ ' + last.body : last.kind === 'finreq' ? '🔐 ' + last.body : last.kind === 'file' ? '📎 ' + last.body : last.body, at: last.created_at } : null };
 }
 
 /** Trả true nếu đã xử lý. u = người dùng đã đăng nhập. card(refId, u) = thẻ yêu cầu (requests.js) */
@@ -108,6 +111,15 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   if (!p.startsWith('/api/chat/')) return false;
   const m = req.method, ok = (code, obj) => (send(res, code, obj), true), q = new URL(req.url, 'http://x').searchParams;
 
+  // Kết nối đẩy thời gian thực: giữ mở, máy chủ gửi "inbox" mỗi khi có tin mới / đã đọc; nhịp tim 25 giây giữ kết nối qua proxy
+  if (p === '/api/chat/stream' && m === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 5000\n\n');
+    const set = streams.get(u.id) || streams.set(u.id, new Set()).get(u.id); if (set.size >= 6) { const old = set.values().next().value; try { old.end(); } catch { /* đã đóng */ } set.delete(old); }
+    set.add(res); const hb = setInterval(() => { try { res.write(': hb\n\n'); } catch { /* đóng */ } }, 25000);
+    req.on('close', () => { clearInterval(hb); set.delete(res); if (!set.size) streams.delete(u.id); });
+    return true;
+  }
   // Số tin chưa đọc (chấm đỏ trên thanh bên, hỏi định kỳ)
   if (p === '/api/chat/unread' && m === 'GET') {
     const rows = db.prepare(`SELECT c.kind, (${unreadSql.replace('x.chat_id = ?', 'x.chat_id = c.id').replace('x.id > ?', 'x.id > m.last_read').replace('x.user_id <> ?', 'x.user_id <> m.user_id')}) AS n
@@ -127,6 +139,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   if (p === '/api/chat/notices/read' && m === 'POST') {
     db.prepare(`UPDATE chat_members SET last_read = (SELECT COALESCE(MAX(x.id), 0) FROM chat_messages x WHERE x.chat_id = chat_members.chat_id)
       WHERE user_id = ? AND chat_id IN (SELECT id FROM chats WHERE kind IN ('notice', 'approval'))`).run(u.id);
+    pushTo([u.id]);   // các tab / thiết bị khác của người này cập nhật số ngay
     return ok(200, { ok: true });
   }
   // Danh bạ chat chỉ trong CHÍNH NÚT CẤP 1 (Lần 267): cùng khối / cơ quan chủ quản thấy nhau; khác khối không thấy (root: tất cả)
@@ -287,7 +300,7 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   }
   if (sub === 'read' && m === 'POST') {
     const upTo = Math.min(+(await readBody(req)).upTo || 0, (db.prepare('SELECT MAX(id) AS x FROM chat_messages WHERE chat_id = ?').get(c.id).x || 0));
-    if (upTo > me.last_read) db.prepare('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?').run(upTo, c.id, u.id);
+    if (upTo > me.last_read) { db.prepare('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?').run(upTo, c.id, u.id); pushTo([u.id]); }
     return ok(200, { ok: true });
   }
   if (!sub && m === 'PATCH') { // đổi tên nhóm
@@ -331,4 +344,4 @@ async function handle(req, res, p, u, { readBody, send, readRaw, card }) {
   return ok(404, { error: 'Không có API này' });
 }
 
-module.exports = { handle, notify, approval, sysChat, post };
+module.exports = { handle, notify, approval, sysChat, post, pushTo };

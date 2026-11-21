@@ -360,6 +360,7 @@ const Inbox = {
   start() {
     if (this.timer || CONFIG.DEMO) return;
     this.check(); this.timer = setInterval(() => { if (!document.hidden) this.check(); }, 30e3);
+    this.live();   // Lần 373: đẩy thời gian thực (SSE); vòng hỏi 30 giây ở trên là dự phòng
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
     const btn = document.getElementById('btnNotice'), menu = document.getElementById('noticeMenu');
     if (!btn || !menu) return;
@@ -417,6 +418,14 @@ const Inbox = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Lỗi máy chủ (${r.status})`);
     return r.json();
   },
+  /** Kết nối SSE tới /api/chat/stream: có tin mới / đã đọc → hỏi lại số ngay (và làm mới ô đếm Đơn từ). Đứt thì trình duyệt tự nối lại; không hỗ trợ SSE thì chỉ còn vòng hỏi 30 giây */
+  live() {
+    if (this.es || !window.EventSource || Role.isProv(window.__user)) return;
+    let t = 0; const ping = () => { clearTimeout(t); t = setTimeout(() => { this.check(); window.dispatchEvent(new Event('hr-todo')); }, 150); };   // gộp nhiều tín hiệu sát nhau thành một lần hỏi
+    try { this.es = new EventSource(CONFIG.API_BASE + '/api/chat/stream'); } catch { return; }
+    this.es.addEventListener('inbox', ping);
+    this.es.onerror = () => { if (this.es && this.es.readyState === 2) { this.es = null; setTimeout(() => this.live(), 15000); } };   // bị đóng hẳn (vd hết phiên): thử nối lại sau 15 giây
+  },
   async check() { if (Role.isProv(window.__user)) return; try { this.show(await this.get('GET', '/api/chat/unread')); } catch { /* mất mạng: thử lại lần sau */ } },
   show(d) {
     if (this.last && d.notice > this.last.notice) Account.refresh();
@@ -471,6 +480,22 @@ const DutyReq = {
     const acts = c.canDecide ? '<button type="button" class="btn ghost small" data-req="reject">Từ chối</button><button type="button" class="btn small" data-req="approve"><i class="fa-solid fa-check"></i> Duyệt</button>'
       : c.canRevoke ? '<button type="button" class="btn danger small" data-req="revoke"><i class="fa-solid fa-ban"></i> Thu hồi</button>' : '';
     return `<div class="req-card ${c.state}" data-rid="${c.id}"><div class="rc-head"><i class="fa-solid fa-clipboard-check"></i> Yêu cầu xem lĩnh vực ${this.badge(c.state)}</div>
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${acts ? `<div class="rc-acts">${acts}</div>` : ''}</div>`;
+  }
+};
+
+/** Thẻ "xin dùng chức năng cá nhân hóa" trong tin nhắn hệ thống của root (Lần 373): Duyệt / Từ chối / Thu hồi ngay tại đây (cùng API với Cài đặt → Cá nhân hóa) */
+const FinReq = {
+  ST: { pending: ['Chờ duyệt', 's-warn'], active: ['Đang được dùng', 's-ok'], rejected: ['Bị từ chối', 's-bad'], revoked: ['Đã thu hồi', 's-bad'], off: ['Đã tắt', 's-info'], none: ['Chưa xin', 's-info'] },
+  card(c, text) {
+    const e = Utils.esc;
+    if (!c) return `<div class="req-card gone"><i class="fa-solid fa-user-shield"></i> ${e(text || 'Yêu cầu cá nhân hóa')} <small>(không còn)</small></div>`;
+    const [lb, cl] = this.ST[c.state] || [c.state, 's-info'];
+    const rows = [['Người xin', `${e(c.name)} <span class="muted-s">· ${e(c.dept)}</span>`], ['Chức năng', 'Quản lý chi tiêu cá nhân <span class="muted-s">· dữ liệu chỉ chủ tài khoản xem, kể cả root</span>'], ...(c.requestedAt ? [['Gửi lúc', Fmt.time(c.requestedAt)]] : []),
+      ...(c.decidedAt && c.state !== 'pending' ? [['Xử lý', `${c.state === 'rejected' ? 'Từ chối' : c.state === 'revoked' ? 'Thu hồi' : 'Duyệt'}${c.decidedBy ? ' bởi ' + e(c.decidedBy) : ''} lúc ${Fmt.time(c.decidedAt)}`]] : [])];
+    const acts = c.canAct ? '<button type="button" class="btn ghost small" data-fr="reject">Từ chối</button><button type="button" class="btn small" data-fr="approve"><i class="fa-solid fa-check"></i> Duyệt</button>'
+      : c.canRevoke ? '<button type="button" class="btn danger small" data-fr="revoke"><i class="fa-solid fa-ban"></i> Thu hồi</button>' : '';
+    return `<div class="req-card ${c.state}" data-fid="${c.id}"><div class="rc-head"><i class="fa-solid fa-user-shield"></i> Xin dùng chức năng cá nhân hóa <span class="badge ${cl}">${lb}</span></div>
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${acts ? `<div class="rc-acts">${acts}</div>` : ''}</div>`;
   }
 };

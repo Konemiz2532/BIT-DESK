@@ -32,7 +32,8 @@ CREATE INDEX IF NOT EXISTS hr_ledger_user ON hr_leave_ledger (user_id, year);
 CREATE UNIQUE INDEX IF NOT EXISTS hr_ledger_grant ON hr_leave_ledger (legal_id, user_id, year) WHERE kind = 'grant';
 `);
 
-const KIND_LABEL = { leave: 'Nghỉ phép', ot: 'Làm thêm giờ', trip: 'Công tác' };
+const KIND_LABEL = { leave: 'Nghỉ phép', ot: 'Làm thêm giờ', trip: 'Công tác', explain: 'Giải trình chấm công' };
+const EXPLAIN_TYPES = { forgot: 'Quên chấm công', machine: 'Máy chấm công / mạng lỗi', field: 'Đi việc ngoài cơ quan', other: 'Lý do khác' };   // Lần 372 (đợt 2b)
 const ST = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', cancelled: 'Đã huỷ', cancel_pending: 'Chờ huỷ', revoked: 'Đã thu hồi' };
 const LIVE = ['pending', 'approved', 'cancel_pending'];   // trạng thái còn giữ chỗ (tính trùng ngày)
 const LEAVE_TYPES = {
@@ -155,6 +156,7 @@ const touchCards = id => { try { cdb.prepare("UPDATE chat_messages SET updated_a
 function describe(r) {
   const who = nameOf(r.subject_user_id), span = r.from_day === r.to_day ? fmtD(r.from_day) : `${fmtD(r.from_day)} – ${fmtD(r.to_day)}`;
   if (r.kind === 'leave') return `${who} xin ${(LEAVE_TYPES[r.leave_type] || {}).label ? LEAVE_TYPES[r.leave_type].label.toLowerCase() : 'nghỉ'} ${span} (${fmtN(r.days)} ngày)`;
+  if (r.kind === 'explain') return `${who} giải trình chấm công ngày ${fmtD(r.from_day)}: ${[r.ot_from ? 'vào ' + r.ot_from : '', r.ot_to ? 'ra ' + r.ot_to : ''].filter(Boolean).join(', ')} (${EXPLAIN_TYPES[r.leave_type] || ''})`;
   if (r.kind === 'ot') return `${who} đăng ký làm thêm giờ ${fmtD(r.from_day)} ${r.ot_from}–${r.ot_to} (${fmtN(r.ot_hours)} giờ, ${OT_TYPES[r.ot_day_type] || ''})`;
   if (r.kind === 'trip') { const n = membersOf(r.id).length; return `${nameOf(r.created_by)} xin cho ${n} người đi công tác ${span}${r.place ? ' tại ' + r.place : ''}${r.title ? ' — ' + r.title : ''}`; }
   return `${who}: ${KIND_LABEL[r.kind] || r.kind} ${span}`;
@@ -194,6 +196,7 @@ function shape(c, u, r, full = false) {
     reason: reasonOk || !lt.priv ? r.purpose : '', reason_hidden: !reasonOk && !!lt.priv, after_the_fact: !!r.after_the_fact, created_at: r.created_at, decided_at: r.decided_at, decided_by: r.decided_by ? nameOf(r.decided_by) : '', decide_reason: r.reason, cancel_reason: r.cancel_reason, signed: !!r.signed,
     sign_mode: st.sign_mode, canAct, canCancel: (r.status === 'pending' && (mine || c.hr || c.root)) || (r.status === 'approved' && mine && r.from_day > todayIso()), canRevoke: (c.hr || c.root) && r.status === 'approved', approvers: approversOf(r).map(nameOf), handover: r.handover_id ? nameOf(r.handover_id) : '' };
   if (r.kind === 'ot') Object.assign(out, { ot_from: r.ot_from, ot_to: r.ot_to, ot_hours: r.ot_hours, ot_day_type: r.ot_day_type, ot_type_label: OT_TYPES[r.ot_day_type] || '', type_label: `Làm thêm giờ (${OT_TYPES[r.ot_day_type] || ''})`, reason: reasonOk ? r.purpose : '', reason_hidden: false, task_id: r.task_id || null });
+  if (r.kind === 'explain') Object.assign(out, { explain_in: r.ot_from, explain_out: r.ot_to, explain_type: r.leave_type, type_label: `Giải trình chấm công (${EXPLAIN_TYPES[r.leave_type] || ''})`, reason: reasonOk ? r.purpose : '', reason_hidden: false, private: false });
   if (trip) {
     const tk = r.task_id ? cdb.prepare('SELECT id, task FROM tasks WHERE id = ?').get(r.task_id) : null;
     Object.assign(out, { place: r.place, purpose: r.purpose, reason: r.purpose, reason_hidden: false, type_label: 'Đi công tác (tính như ngày làm việc, không trừ phép)', include_off_days: !!r.include_off_days,
@@ -379,6 +382,42 @@ function createOt(c, u, d) {
   return r;
 }
 
+/** Giải trình chấm công (Lần 372): người thiếu / quên chấm gửi giờ vào / ra thật + lý do → quản lý trực tiếp duyệt → hệ thống tự thêm lần chấm nguồn "explain" (bảng công tự sửa) */
+function createExplain(c, u, d) {
+  const att = require('./hr-att'), sid = +d.subject_user_id || u.id, s = userRow(sid); if (!s || s.role === 'root') throw fail('Không tìm thấy người giải trình.', 404);
+  const L = HR.rowInfo(c, s).legal; if (!L || (!c.root && L !== c.L)) throw fail('Không tìm thấy người giải trình.', 404);
+  const proxy = sid !== u.id; if (proxy && !(c.hr || c.root)) throw fail('Chỉ vai trò Nhân sự mới nhập hộ giải trình cho người khác.', 403);
+  if (u.role === 'root' && !proxy) throw fail('Tài khoản quản trị hệ thống không giải trình chấm công cho chính mình.');
+  const dy = day(d.day), td = todayIso(), st = settingsOf(L); if (!dy) throw fail('Hãy chọn ngày cần giải trình.'); if (dy > td) throw fail('Chưa tới ngày này nên chưa giải trình được.');
+  if (!(c.hr || c.root) && (new Date(td) - new Date(dy)) / 86400000 > st.backdate_days) throw fail(`Ngày này đã quá ${st.backdate_days} ngày; hãy nhờ bộ phận Nhân sự xử lý.`);
+  if (att.isLocked(L, dy)) throw fail('Tháng này đã chốt công. Hãy nhờ Nhân sự mở lại công.');
+  const type = EXPLAIN_TYPES[d.explain_type] ? d.explain_type : ''; if (!type) throw fail('Hãy chọn lý do giải trình.');
+  const fr = txt(d.time_in, 5), to = txt(d.time_out, 5); for (const t of [fr, to]) if (t && att.t2m(t) == null) throw fail('Giờ phải dạng HH:MM, ví dụ 08:00.'); if (!fr && !to) throw fail('Hãy nhập giờ vào và / hoặc giờ ra thực tế.');
+  const reason = txt(d.reason, 500); if (!reason) throw fail('Hãy ghi rõ lý do / công việc.');
+  if (hdb.prepare("SELECT 1 FROM hr_requests WHERE kind = 'explain' AND subject_user_id = ? AND from_day = ? AND status IN ('pending','approved','cancel_pending')").get(sid, dy)) throw fail('Ngày này đã có giải trình đang chờ hoặc đã được duyệt.');
+  const now = Date.now(); let id;
+  tx(() => {
+    id = hdb.prepare(`INSERT INTO hr_requests (legal_id, kind, status, created_by, subject_user_id, title, from_day, to_day, days, purpose, leave_type, ot_from, ot_to, after_the_fact, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(L, 'explain', 'pending', u.id, sid, 'Giải trình chấm công', dy, dy, 0, reason, type, fr, to, 1, now, now).lastInsertRowid;
+    hdb.prepare("INSERT INTO hr_request_people (request_id, user_id, role) VALUES (?,?,'member')").run(id, sid);
+    logIt(id, u.id, proxy ? 'create_proxy' : 'create', reason);
+  });
+  const r = getReq(id), ap = sendToApprovers(r);
+  if (!ap.length) logIt(id, null, 'no_approver', 'Chưa có người duyệt: root hoặc Nhân sự cần xử lý');
+  if (proxy) sysMsg(sid, 'hr', `${nameOf(u.id)} đã nhập hộ giải trình chấm công cho bạn — chờ duyệt.`, id);
+  return r;
+}
+/** Giờ giải trình đã duyệt → lần chấm nguồn 'explain' (xoá hết lần cũ của đơn rồi ghi lại: chạy lại ra cùng kết quả) */
+function writeExplain(r, by) {
+  const att = require('./hr-att'); if (att.isLocked(r.legal_id, r.from_day)) throw fail('Tháng này đã chốt công. Hãy mở lại công trước khi duyệt / thu hồi giải trình.', 409);
+  const meta = JSON.stringify({ req: r.id }); hdb.prepare("DELETE FROM at_punches WHERE source = 'explain' AND meta = ?").run(meta);
+  const a = att.t2m(r.ot_from), b = att.t2m(r.ot_to), base = new Date(r.from_day + 'T00:00:00').getTime();
+  for (const [t, nextDay] of [[a, false], [b, a != null && b != null && b < a]]) {
+    if (t == null) continue; const at = base + (nextDay ? 864e5 : 0) + t * 60000;
+    hdb.prepare("INSERT INTO at_punches (legal_id, user_id, at, day, source, meta, created_by, note) VALUES (?,?,?,?,'explain',?,?,?)").run(r.legal_id, r.subject_user_id, at, nextDay ? addDays(r.from_day, 1) : r.from_day, meta, by || null, 'Giải trình #' + r.id);
+  }
+}
+
 // ===== Duyệt (một hàm duy nhất) =====
 function docOf(r) {
   const people = hdb.prepare('SELECT user_id, role FROM hr_request_people WHERE request_id = ? ORDER BY user_id').all(r.id);
@@ -392,6 +431,7 @@ function writeMarksAndLedger(r, by) {
     for (const m of membersOf(r.id)) for (const x of list) hdb.prepare("INSERT INTO hr_day_marks (legal_id, user_id, day, kind, part, place, nights, request_id, created_at) VALUES (?,?,?,'trip',?,?,?,?,?)").run(L, m.user_id, x.day, x.part, r.place, nights, r.id, now);
     return;
   }
+  if (r.kind === 'explain') return writeExplain(r, by);
   if (r.kind === 'ot') {   // làm thêm giờ: một dấu 'ot' kèm số giờ đã duyệt + loại ngày; chỉ giờ đã duyệt mới được tính lương (đợt 3)
     hdb.prepare('DELETE FROM hr_day_marks WHERE request_id = ?').run(r.id);
     hdb.prepare("INSERT INTO hr_day_marks (legal_id, user_id, day, kind, part, hours, ot_day_type, request_id, created_at) VALUES (?,?,?,'ot','full',?,?,?,?)").run(L, r.subject_user_id, r.from_day, r.ot_hours, r.ot_day_type, r.id, Date.now());
@@ -407,6 +447,7 @@ function writeMarksAndLedger(r, by) {
   }
 }
 function clearMarksAndLedger(r, by, why) {
+  if (r.kind === 'explain') { const att = require('./hr-att'); if (att.isLocked(r.legal_id, r.from_day)) throw fail('Tháng này đã chốt công. Hãy mở lại công trước.', 409); hdb.prepare("DELETE FROM at_punches WHERE source = 'explain' AND meta = ?").run(JSON.stringify({ req: r.id })); return; }
   hdb.prepare('DELETE FROM hr_day_marks WHERE request_id = ?').run(r.id);
   for (const x of hdb.prepare("SELECT year, SUM(days) AS s FROM hr_leave_ledger WHERE request_id = ? AND kind = 'use' GROUP BY year").all(r.id)) if (x.s < 0) ledgerAdd(r.legal_id, r.subject_user_id, x.year, 'restore', -x.s, r.id, why, by);
 }
@@ -476,7 +517,7 @@ async function handle(c, u, req, p, m, q, ok, readBody, res) {
   if (p === '/api/hr/requests/meta' && m === 'GET') {
     const L = c.root ? (+q.get('legal') || 0) : c.L, st = L ? settingsOf(L) : { ...SETTING_DEFAULT }, bal = !c.root && L ? balances(L, u.id) : null;
     const todo = hdb.prepare("SELECT * FROM hr_requests WHERE status IN ('pending','cancel_pending')" + (c.root ? '' : ' AND legal_id = ?')).all(...(c.root ? [] : [c.L])).filter(r => r.subject_user_id !== u.id && isApprover(u, r)).length;
-    return ok(200, { otTypes: OT_TYPES, otLimits: { day: OT_DAY_MAX, month: OT_MONTH_MAX, year: st.ot_year_cap, block: !!st.ot_block }, leaveTypes: Object.entries(LEAVE_TYPES).map(([k, v]) => ({ key: k, label: v.label, deduct: !!v.deduct })), parts: PART_LABEL, states: ST, settings: { sign_mode: st.sign_mode, backdate_days: st.backdate_days, allow_negative_leave: st.allow_negative_leave }, balance: bal, todo, isHr: c.hr, isLead: c.lead, root: c.root, canSetting: c.hr || c.canGrant });
+    return ok(200, { explainTypes: EXPLAIN_TYPES, otTypes: OT_TYPES, otLimits: { day: OT_DAY_MAX, month: OT_MONTH_MAX, year: st.ot_year_cap, block: !!st.ot_block }, leaveTypes: Object.entries(LEAVE_TYPES).map(([k, v]) => ({ key: k, label: v.label, deduct: !!v.deduct })), parts: PART_LABEL, states: ST, settings: { sign_mode: st.sign_mode, backdate_days: st.backdate_days, allow_negative_leave: st.allow_negative_leave }, balance: bal, todo, isHr: c.hr, isLead: c.lead, root: c.root, canSetting: c.hr || c.canGrant });
   }
   if (p === '/api/hr/requests/preview' && m === 'POST') { const d = await readBody(req); return ok(200, d.kind === 'ot' ? previewOt(c, u, d) : preview(c, u, d)); }
   if (p === '/api/hr/requests' && m === 'GET') {
@@ -496,8 +537,8 @@ async function handle(c, u, req, p, m, q, ok, readBody, res) {
     return ok(200, { total: rows.length, items: rows.slice(0, lim).map(r => shape(c, u, r)) });
   }
   if (p === '/api/hr/requests' && m === 'POST') {
-    const d = await readBody(req), kind = d.kind || 'leave'; if (!['leave', 'trip', 'ot'].includes(kind)) throw fail('Loại yêu cầu này chưa mở (sắp có).');
-    const r = kind === 'trip' ? createTrip(c, u, planTrip(c, u, d)) : kind === 'ot' ? createOt(c, u, d) : createLeave(c, u, d); return ok(201, shape(c, u, r, true));
+    const d = await readBody(req), kind = d.kind || 'leave'; if (!['leave', 'trip', 'ot', 'explain'].includes(kind)) throw fail('Loại yêu cầu này chưa mở (sắp có).');
+    const r = kind === 'trip' ? createTrip(c, u, planTrip(c, u, d)) : kind === 'ot' ? createOt(c, u, d) : kind === 'explain' ? createExplain(c, u, d) : createLeave(c, u, d); return ok(201, shape(c, u, r, true));
   }
   const mr = p.match(/^\/api\/hr\/requests\/(\d+)(?:\/(decide|cancel|revoke|sign-challenge|edit))?$/);
   if (mr) {
@@ -665,6 +706,7 @@ function remindTick(today = todayIso()) {
     const text = k.end_day < today ? 'Hợp đồng của ' + nameOf(e.user_id) + ' đã hết hạn từ ' + fmtD(k.end_day) + ' — cần ký mới hoặc cập nhật.' : 'Hợp đồng của ' + nameOf(e.user_id) + ' hết hạn ngày ' + fmtD(k.end_day) + ' (còn ' + Math.round((new Date(k.end_day) - new Date(today)) / 864e5) + ' ngày).';
     hrOf(e.legal_id).forEach(id => { try { chat.notify(id, '📄 ' + text); n++; } catch { /* bỏ qua */ } }); markSent(key);
   }
+  try { for (const x of require('./hr-att').missingScan(today)) { const fresh = x.days.filter(d => !sentBefore('miss:' + x.uid + ':' + d)); if (!fresh.length) continue; chat.notify(x.uid, '⏰ Bạn thiếu chấm công các ngày: ' + fresh.map(fmtD).join(', ') + '. Hãy vào QLNS › Chấm công của tôi, bấm "Giải trình" để gửi lãnh đạo duyệt.'); fresh.forEach(d => markSent('miss:' + x.uid + ':' + d)); n++; } } catch (e) { console.error('hr nhắc thiếu chấm công:', e.message); }
   return n;
 }
 if (!process.env.HR_NO_REMIND) { const t = setInterval(() => { const h = new Date().getHours(); if (h >= 7 && h < 19) { try { remindTick(); } catch (e) { console.error('hr nhắc việc:', e.message); } } }, 30 * 60 * 1000); if (t.unref) t.unref(); }
