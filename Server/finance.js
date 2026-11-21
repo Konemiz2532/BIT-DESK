@@ -165,6 +165,16 @@ function seed(uid) {
   DEF_SOURCES.forEach(([n, i], k) => ins.run(uid, n, i, k));
   fdb.prepare('INSERT INTO fin_profile (user_id, seeded_at) VALUES (?, ?)').run(uid, Date.now());
 }
+/** Cho QLNS (Lần 376): người dùng tự chọn ghi phiếu lương của CHÍNH MÌNH vào sổ cá nhân — danh sách tài khoản / nguồn thu của người đó (chỉ trả cho chính họ) */
+function incomeOptions(uid) { seed(uid); return { accounts: fdb.prepare('SELECT id, name, last4 FROM fin_accounts WHERE user_id = ? ORDER BY sort, id').all(uid), sources: fdb.prepare('SELECT id, name FROM fin_sources WHERE user_id = ? ORDER BY sort, id').all(uid) }; }
+/** Ghi một khoản THU vào sổ của chính uid (nguồn "Lương" nếu không chọn; tạo nguồn nếu chưa có) — trả id giao dịch */
+function addIncome(uid, { account_id, source_id, amount, day, note }) {
+  seed(uid); const acc = own('fin_accounts', account_id, uid); if (!acc) throw fail('Hãy chọn một tài khoản trong Quản lý chi tiêu.');
+  if (!(Number.isInteger(amount) && amount > 0)) throw fail('Số tiền không hợp lệ.'); if (!dayOk(day)) throw fail('Ngày không hợp lệ.');
+  let src = own('fin_sources', source_id, uid) || fdb.prepare("SELECT * FROM fin_sources WHERE user_id = ? AND lower(name) = 'lương'").get(uid);
+  if (!src) { const r = fdb.prepare('INSERT INTO fin_sources (user_id, name, icon, sort) VALUES (?, ?, ?, ?)').run(uid, 'Lương', (DEF_SOURCES[0] || ['', 'wallet'])[1], 99); src = { id: +r.lastInsertRowid }; }
+  const now = Date.now(); return +fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(uid, 'in', amount, day, acc.id, null, null, src.id, clean(note, 200), 1, '', '', now, now).lastInsertRowid;
+}
 /** Số dư từng tài khoản = số dư đầu + thu − chi − chuyển đi + chuyển đến ± điều chỉnh (tính lại mỗi lần, không lưu sẵn) */
 function balances(uid) {
   const m = new Map(fdb.prepare('SELECT id, opening FROM fin_accounts WHERE user_id = ?').all(uid).map(a => [a.id, a.opening]));
@@ -768,4 +778,4 @@ function transferOwner(from, to) {
   return { ok: true };
 }
 const accessStatus = uid => (accessOf(uid) || {}).status || 'none';
-module.exports = { handle, card, allowed, stateFor, setAccess, transferOwner, hasData, accessStatus, FILE, COLORS, ICONS };
+module.exports = { handle, card, incomeOptions, addIncome, allowed, stateFor, setAccess, transferOwner, hasData, accessStatus, FILE, COLORS, ICONS };

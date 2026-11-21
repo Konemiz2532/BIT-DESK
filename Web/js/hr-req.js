@@ -58,6 +58,7 @@
         ${c.balance_after != null && c.status === 'pending' ? `<div class="hq-line muted"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Quỹ phép còn ${fmtN(c.balance_after)} ngày (đã trừ đơn chờ duyệt)</div>` : ''}
         ${c.status === 'rejected' || c.status === 'revoked' ? `<div class="hq-note"><b>${c.status === 'revoked' ? 'Thu hồi' : 'Từ chối'}${c.decided_by ? ' bởi ' + esc(c.decided_by) : ''}:</b> ${esc(c.decide_reason || '')}</div>` : ''}
         ${c.status === 'approved' && c.decided_by ? `<div class="hq-note ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${esc(c.decided_by)} đã duyệt${c.signed ? ' · có ký số' : ''}</div>` : ''}
+        ${c.level_note ? `<div class="hq-note"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> ${esc(c.level_note)}</div>` : ''}
         ${c.status === 'cancel_pending' ? `<div class="hq-note"><b>Xin huỷ:</b> ${esc(c.cancel_reason)}</div>` : ''}
         ${acts || more ? `<div class="hq-acts">${acts}${more}</div>` : ''}</div>`;
     },

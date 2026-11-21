@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS at_locks (legal_id INTEGER NOT NULL, month TEXT NOT N
 CREATE TABLE IF NOT EXISTS at_confirm (user_id INTEGER NOT NULL, month TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, resolved_by INTEGER, resolved_at INTEGER, PRIMARY KEY (user_id, month));
 `);
 try { hdb.exec("ALTER TABLE at_settings ADD COLUMN imp_map TEXT NOT NULL DEFAULT ''"); } catch { /* đã có cột */ }
+try { hdb.exec("ALTER TABLE at_settings ADD COLUMN ip_list TEXT NOT NULL DEFAULT ''"); } catch { /* đã có cột */ }
+try { hdb.exec("ALTER TABLE at_shift_plan ADD COLUMN rot TEXT NOT NULL DEFAULT ''"); } catch { /* đã có cột */ }
 
 const nameOf = id => { const r = adb.prepare('SELECT full_name, username FROM users WHERE id = ?').get(id); return r ? r.full_name || r.username : '#' + id; };
 const MONTH = /^\d{4}-\d{2}$/, monthOf = v => MONTH.test(String(v || '')) ? String(v) : todayIso().slice(0, 7);
@@ -33,20 +35,42 @@ const r2 = n => Math.round(n * 100) / 100;
 const localDay = ts => { const d = new Date(ts), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const localMin = ts => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
 
+// ===== Giới hạn theo mạng văn phòng (Lần 376): chỉ áp cho NÚT chấm công trên web; mã QR (đã phải có mặt tại màn hình văn phòng) và vị trí (có bán kính) không bị hạn chế thêm =====
+const v4n = s => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s)); if (!m || m.slice(1).some(x => +x > 255)) return null; return ((+m[1] << 24) >>> 0) + (+m[2] << 16) + (+m[3] << 8) + +m[4]; };
+/** Chuẩn hoá danh sách IP / dải IPv4 (a.b.c.d hoặc a.b.c.d/n) / IPv6 nguyên dạng, phân tách bằng dấu phẩy, xuống dòng hoặc khoảng trắng; ném lỗi nếu có mục sai */
+function ipListNorm(v) {
+  const out = []; for (let e of String(v ?? '').split(/[\s,;]+/).filter(Boolean)) {
+    e = e.replace(/^::ffff:/i, '');
+    if (e.includes('/')) { const [b, k] = e.split('/'); if (v4n(b) == null || !/^\d{1,2}$/.test(k) || +k > 32) throw fail(`"${e}" không phải dải IP hợp lệ (ví dụ 203.0.113.0/24).`); }
+    else if (v4n(e) == null && !(e.includes(':') && /^[0-9a-f:]+$/i.test(e))) throw fail(`"${e}" không phải địa chỉ IP hợp lệ.`);
+    out.push(e);
+  }
+  if (out.length > 20) throw fail('Tối đa 20 địa chỉ / dải IP.'); return [...new Set(out)].join(',');
+}
+function ipAllowed(list, ip) {
+  ip = String(ip || '').replace(/^::ffff:/i, ''); const n = v4n(ip);
+  for (const e of String(list || '').split(',').filter(Boolean)) {
+    if (e.includes('/')) { const [b, k] = e.split('/'), bn = v4n(b); if (bn == null || n == null) continue; const mask = +k === 0 ? 0 : (0xFFFFFFFF << (32 - +k)) >>> 0; if (((n & mask) >>> 0) === ((bn & mask) >>> 0)) return true; }
+    else if (e.toLowerCase() === ip.toLowerCase()) return true;
+  }
+  return false;
+}
+
 // ===== Cấu hình theo pháp nhân =====
-const SET_DEFAULT = { web_on: 1, qr_on: 0, gps_on: 0, lat: 0, lng: 0, radius: 200, sat_work: 0 };
+const SET_DEFAULT = { ip_list: '', web_on: 1, qr_on: 0, gps_on: 0, lat: 0, lng: 0, radius: 200, sat_work: 0 };
 const settingsOf = L => ({ ...SET_DEFAULT, ...(hdb.prepare('SELECT * FROM at_settings WHERE legal_id = ?').get(L) || {}) });
 function putSettings(L, d) {
   const n = settingsOf(L), b = v => v ? 1 : 0;
   if (d.web_on !== undefined) n.web_on = b(d.web_on); if (d.qr_on !== undefined) n.qr_on = b(d.qr_on); if (d.gps_on !== undefined) n.gps_on = b(d.gps_on); if (d.sat_work !== undefined) n.sat_work = b(d.sat_work);
   if (d.lat !== undefined) { const v = +String(d.lat).replace(',', '.') || 0; if (Math.abs(v) > 90) throw fail('Vĩ độ không hợp lệ.'); n.lat = v; }
   if (d.lng !== undefined) { const v = +String(d.lng).replace(',', '.') || 0; if (Math.abs(v) > 180) throw fail('Kinh độ không hợp lệ.'); n.lng = v; }
+  if (d.ip_list !== undefined) n.ip_list = ipListNorm(d.ip_list);
   if (d.radius !== undefined) n.radius = Math.max(20, Math.min(5000, Math.floor(+d.radius) || 200));
   if (n.gps_on && !(n.lat || n.lng)) throw fail('Bật chấm công theo vị trí thì phải nhập toạ độ điểm làm việc (hoặc bấm "Lấy vị trí hiện tại").');
   if (!n.web_on && !n.qr_on && !n.gps_on) throw fail('Phải bật ít nhất một cách chấm công (hoặc chỉ dùng nhập tay: khi đó bật "Nút chấm trên web" rồi không ai dùng cũng được).');
-  hdb.prepare(`INSERT INTO at_settings (legal_id, web_on, qr_on, gps_on, lat, lng, radius, sat_work, updated_at) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT (legal_id) DO UPDATE SET web_on = excluded.web_on, qr_on = excluded.qr_on, gps_on = excluded.gps_on, lat = excluded.lat, lng = excluded.lng, radius = excluded.radius, sat_work = excluded.sat_work, updated_at = excluded.updated_at`)
-    .run(L, n.web_on, n.qr_on, n.gps_on, n.lat, n.lng, n.radius, n.sat_work, Date.now());
+  hdb.prepare(`INSERT INTO at_settings (legal_id, web_on, qr_on, gps_on, lat, lng, radius, sat_work, ip_list, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT (legal_id) DO UPDATE SET ip_list = excluded.ip_list, web_on = excluded.web_on, qr_on = excluded.qr_on, gps_on = excluded.gps_on, lat = excluded.lat, lng = excluded.lng, radius = excluded.radius, sat_work = excluded.sat_work, updated_at = excluded.updated_at`)
+    .run(L, n.web_on, n.qr_on, n.gps_on, n.lat, n.lng, n.radius, n.sat_work, n.ip_list || '', Date.now());
   return settingsOf(L);
 }
 /** Ca hành chính dựng sẵn cho pháp nhân (một lần) */
@@ -89,13 +113,21 @@ function makeShiftFor(L, st) {
     const w = dow(d); let best = null;
     for (const pass of [uid, 0]) { best = plans.find(p => p.user_id === pass && p.from_day <= d && (!p.to_day || p.to_day >= d) && p.dows.includes(String(w))); if (best) break; }
     let r = null;
-    if (best) r = shiftInfo(shifts.get(best.shift_id) || def);
+    if (best && best.rot) { const rot = JSON.parse(best.rot), mon = x => addDays(x, -((dow(x) + 6) % 7)), wk = Math.floor((new Date(mon(d) + 'T00:00:00') - new Date(mon(best.from_day) + 'T00:00:00')) / 6048e5), sid = rot[((wk % rot.length) + rot.length) % rot.length]; r = sid ? shiftInfo(shifts.get(sid) || def) : null; }   // ca xoay theo tuần: tuần thứ k lấy phần tử k mod n (0 = nghỉ cả tuần)
+    else if (best) r = shiftInfo(shifts.get(best.shift_id) || def);
     else if (def && ((w >= 1 && w <= 5) || (w === 6 && st.sat_work))) r = shiftInfo(def);
     memo.set(k, r); return r;
   };
 }
 
 // ===== Dựng bảng công =====
+/** Tỷ lệ giờ làm thêm rơi vào ban đêm (22:00–06:00) của các dấu làm thêm trong ngày, trọng số theo giờ đã duyệt (đọc giờ từ đơn gốc) */
+const nightMin = (a, b) => { if (a == null || b == null) return 0; if (b <= a) b += 1440; let n = 0; for (let t = a; t < b; t++) { const m = t % 1440; if (m >= 1320 || m < 360) n++; } return n; };
+function nightRatio(otm) {
+  let tot = 0, nt = 0;
+  for (const x of otm) { const r = x.request_id ? hdb.prepare('SELECT ot_from, ot_to FROM hr_requests WHERE id = ?').get(x.request_id) : null; if (!r || !x.hours) continue; const a = t2m(r.ot_from), b = t2m(r.ot_to); if (a == null || b == null) continue; const span = (b <= a ? b + 1440 : b) - a; tot += x.hours; nt += x.hours * nightMin(a, b) / (span || 1); }
+  return tot ? nt / tot : 0;
+}
 const CODE_LEAVE = { annual: 'P', sick: 'Ô' };
 /** Bảng công một pháp nhân L cho tháng `mo` của các người trong `users` ([{id, prof}]). Trả { items: [{ user, days[], sum }], locked } */
 function buildSheet(L, mo, users) {
@@ -112,10 +144,10 @@ function buildSheet(L, mo, users) {
   const expl = new Map(hdb.prepare("SELECT id, subject_user_id, from_day, status FROM hr_requests WHERE legal_id = ? AND kind = 'explain' AND status IN ('pending','approved') AND from_day >= ? AND from_day <= ?").all(L, from, to).map(x => [x.subject_user_id + '|' + x.from_day, { id: x.id, status: x.status }]));
   const items = [];
   for (const { id: uid, prof } of users) {
-    const days = [], sum = { std: 0, work: 0, leave_annual: 0, leave_paid_other: 0, leave_unpaid: 0, trip: 0, holiday: 0, absent: 0, missing: 0, late_count: 0, late_min: 0, early_min: 0, ot_approved: 0, ot_actual: 0, ot_counted: 0 };
+    const days = [], sum = { std: 0, std_full: 0, work: 0, leave_annual: 0, leave_paid_other: 0, leave_unpaid: 0, trip: 0, holiday: 0, absent: 0, missing: 0, late_count: 0, late_min: 0, early_min: 0, ot_approved: 0, ot_actual: 0, ot_counted: 0 };
     for (let d = from, g = 0; d <= to && g < 40; d = addDays(d, 1), g++) {
       const row = { day: d, dow: dow(d), code: '', work: 0, flags: [] }, w = dow(d);
-      if ((prof && prof.join_day && d < prof.join_day) || (prof && prof.leave_day && d > prof.leave_day)) { row.out = true; days.push(row); continue; }
+      if ((prof && prof.join_day && d < prof.join_day) || (prof && prof.leave_day && d > prof.leave_day)) { row.out = true; if (shiftFor(uid, d)) sum.std_full += 1; days.push(row); continue; }   // std_full: công chuẩn ĐỦ THÁNG (kể cả ngày chưa vào / đã nghỉ việc) — dùng chia lương theo công
       const sh = shiftFor(uid, d), mk = marks.get(uid + '|' + d) || [], ps = punches.get(uid + '|' + d) || [], holName = hol.get(d);
       const trip = mk.some(x => x.kind === 'trip'), leaves = mk.filter(x => x.kind === 'leave_paid' || x.kind === 'leave_unpaid'), otm = mk.filter(x => x.kind === 'ot');
       row.punches = ps.map(p => { let meta = {}; try { meta = JSON.parse(p.meta); } catch { /* bỏ */ } return { id: p.id, at: p.at, source: p.source, out: !!meta.out, note: p.note || '' }; });
@@ -148,12 +180,13 @@ function buildSheet(L, mo, users) {
         else if (d < today) { a.code = 'V'; row.flags.push('absent'); row.absent_w = half; sum.absent += half; }
         row.code = leaves.length ? (a.code ? leaveCode + '/' + a.code : leaveCode) : a.code; row.work = r2(leaveWork + a.work);
       }
-      if (sh) sum.std += 1;
+      if (sh) { sum.std += 1; sum.std_full += 1; }
       // --- làm thêm giờ ---
       const approved = otm.reduce((s, x) => s + x.hours, 0); let actual = 0;
       if (ps.length >= 2) { if (sh && !holName) actual = Math.max(0, outT - sh.en) / 60; else actual = (outT - inT) / 60; }
       if (approved || actual >= 0.5) {
         row.ot = { approved: r2(approved), actual: r2(actual), type: (otm[0] || {}).ot_day_type || (holName ? 'holiday' : !sh ? 'weekend' : 'normal'), counted: approved ? r2(hasPunchData.has(uid) ? Math.min(approved, actual) : approved) : 0 };
+        row.ot.night = otm.length && row.ot.counted ? r2(row.ot.counted * nightRatio(otm)) : 0;   // phần giờ làm thêm ban đêm (22:00–06:00) theo giờ ghi trên đơn — để tính phụ cấp đêm
         if (!approved) row.flags.push('ot_no_request');
         sum.ot_approved += row.ot.approved; sum.ot_actual += row.ot.actual; sum.ot_counted += row.ot.counted;
       }
@@ -180,7 +213,7 @@ const hav = (a, b, c, d) => { const R = 6371000, rad = x => x * Math.PI / 180, d
 const isLocked = (L, d) => !!hdb.prepare('SELECT 1 FROM at_locks WHERE legal_id = ? AND month = ?').get(L, d.slice(0, 7));
 const empOf = uid => hdb.prepare('SELECT * FROM hr_employees WHERE user_id = ?').get(uid) || null;
 
-function punch(L, u, d) {
+function punch(L, u, d, ip = '') {
   const st = settingsOf(L), now = Date.now(), pr = empOf(u.id);
   if (pr && (pr.status === 'Đã nghỉ' || (pr.leave_day && pr.leave_day < todayIso()))) throw fail('Hồ sơ của bạn đã nghỉ việc nên không chấm công được.');
   if (isLocked(L, localDay(now))) throw fail('Tháng này đã chốt công. Hãy nhờ Nhân sự mở lại hoặc ghi điều chỉnh.');
@@ -191,7 +224,7 @@ function punch(L, u, d) {
   else if (st.gps_on && d.lat != null && d.lng != null) {
     const la = +d.lat, ln = +d.lng; if (!isFinite(la) || !isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) throw fail('Toạ độ không hợp lệ.');
     const dist = Math.round(hav(st.lat, st.lng, la, ln)); source = 'gps'; meta = { lat: la, lng: ln, acc: Math.round(+d.acc || 0), dist, out: dist > st.radius ? 1 : 0 };
-  } else if (st.web_on) source = 'web';
+  } else if (st.web_on) { if (st.ip_list && !ipAllowed(st.ip_list, ip)) throw fail(`Nút chấm công trên web chỉ dùng được khi nối mạng văn phòng (địa chỉ của bạn: ${ip || 'không rõ'}). Hãy nối mạng cơ quan, quét mã QR hoặc chấm bằng vị trí.`); source = 'web'; }
   else throw fail(st.qr_on ? 'Đơn vị dùng mã QR: hãy bấm "Quét mã QR" rồi quét mã trên màn hình văn phòng.' : st.gps_on ? 'Đơn vị dùng vị trí: hãy cho phép trình duyệt lấy vị trí rồi chấm công.' : 'Đơn vị chưa bật cách chấm công này.');
   const r = hdb.prepare('INSERT INTO at_punches (legal_id, user_id, at, day, source, meta, created_by) VALUES (?,?,?,?,?,?,?)').run(L, u.id, now, localDay(now), source, JSON.stringify(meta), u.id);
   return { id: +r.lastInsertRowid, at: now, source, out: !!meta.out, dist: meta.dist };
@@ -271,9 +304,9 @@ async function handle(c, u, req, p, m, q, ok, readBody, res, readRaw) {
   // ----- Cấu hình + ca + lịch ca -----
   if (p === '/api/hr/att/config' && m === 'GET') {
     const L = legalFor(); if (!(c.hr || c.root)) return ok(403, { error: 'Chỉ Nhân sự xem / đặt cấu hình chấm công.' });
-    ensureDefaultShift(L); const st = settingsOf(L); delete st.qr_secret;
+    ensureDefaultShift(L); const st = settingsOf(L); delete st.qr_secret; st.my_ip = auth.ipOf(req);
     const shifts = hdb.prepare('SELECT * FROM at_shifts WHERE legal_id = ? AND active = 1 ORDER BY def DESC, id').all(L).map(shiftOut);
-    const plans = hdb.prepare('SELECT * FROM at_shift_plan WHERE legal_id = ? ORDER BY from_day DESC, id DESC').all(L).map(x => ({ ...x, who: x.user_id ? nameOf(x.user_id) : 'Cả đơn vị' }));
+    const plans = hdb.prepare('SELECT * FROM at_shift_plan WHERE legal_id = ? ORDER BY from_day DESC, id DESC').all(L).map(x => ({ ...x, rot: x.rot ? JSON.parse(x.rot) : [], who: x.user_id ? nameOf(x.user_id) : 'Cả đơn vị' }));
     return ok(200, { legal_id: L, settings: st, shifts, plans });
   }
   if (p === '/api/hr/att/config' && m === 'PUT') {
@@ -299,11 +332,13 @@ async function handle(c, u, req, p, m, q, ok, readBody, res, readRaw) {
   }
   if (p === '/api/hr/att/plans' && m === 'POST') {
     if (!(c.hr || c.root)) return ok(403, { error: 'Chỉ Nhân sự xếp lịch ca.' });
-    const d = await readBody(req), L = legalFor(d), s = hdb.prepare('SELECT * FROM at_shifts WHERE id = ? AND legal_id = ? AND active = 1').get(+d.shift_id, L); if (!s) throw fail('Hãy chọn ca.');
+    const d = await readBody(req), L = legalFor(d); let rot = [];
+    if (Array.isArray(d.rotation) && d.rotation.length) { rot = d.rotation.map(x => Math.floor(+x) || 0); if (rot.length < 2 || rot.length > 8) throw fail('Ca xoay cần từ 2 đến 8 tuần.'); if (!rot.some(x => x)) throw fail('Ca xoay phải có ít nhất một tuần làm việc.'); for (const x of rot) if (x && !hdb.prepare('SELECT 1 FROM at_shifts WHERE id = ? AND legal_id = ? AND active = 1').get(x, L)) throw fail('Có ca trong vòng xoay không tồn tại.'); d.shift_id = rot.find(x => x); }
+    const s = hdb.prepare('SELECT * FROM at_shifts WHERE id = ? AND legal_id = ? AND active = 1').get(+d.shift_id, L); if (!s) throw fail('Hãy chọn ca.');
     const from = day(d.from_day), to = day(d.to_day), dows = [...new Set(String(d.dows || '').split('').filter(x => /[0-6]/.test(x)))].sort().join(''); if (!from) throw fail('Hãy nhập ngày bắt đầu.'); if (to && to < from) throw fail('Ngày kết thúc không thể trước ngày bắt đầu.'); if (!dows) throw fail('Hãy chọn ít nhất một thứ trong tuần.');
     let uid = 0; if (+d.user_id) { const r = userOf(d.user_id); if (!r || HR.rowInfo(c, r).legal !== L) throw fail('Người này không thuộc đơn vị.'); uid = r.id; }
-    const r = hdb.prepare('INSERT INTO at_shift_plan (legal_id, user_id, shift_id, from_day, to_day, dows, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)').run(L, uid, s.id, from, to, dows, u.id, Date.now());
-    auth.audit(u, 'hr_att_plan', `${uid ? nameOf(uid) : 'cả đơn vị'}: ${s.name} từ ${from}`, req); return ok(201, { id: +r.lastInsertRowid, warn: planWarn(s, dows) });
+    const r = hdb.prepare('INSERT INTO at_shift_plan (legal_id, user_id, shift_id, from_day, to_day, dows, rot, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(L, uid, s.id, from, to, dows, rot.length ? JSON.stringify(rot) : '', u.id, Date.now());
+    auth.audit(u, 'hr_att_plan', `${uid ? nameOf(uid) : 'cả đơn vị'}: ${s.name} từ ${from}`, req); const warn = rot.length ? [...new Set(rot.filter(x => x).flatMap(x => planWarn(hdb.prepare('SELECT * FROM at_shifts WHERE id = ?').get(x), dows)))] : planWarn(s, dows); return ok(201, { id: +r.lastInsertRowid, warn });
   }
   const mp = p.match(/^\/api\/hr\/att\/plans\/(\d+)$/);
   if (mp && m === 'DELETE') {
@@ -317,11 +352,11 @@ async function handle(c, u, req, p, m, q, ok, readBody, res, readRaw) {
     if (c.root) return ok(200, { available: false, reason: 'Tài khoản quản trị hệ thống không chấm công.' });
     const L = c.L, st = settingsOf(L), td = todayIso(), sh = makeShiftFor(L, st)(u.id, td);
     const today = hdb.prepare('SELECT id, at, source, meta FROM at_punches WHERE user_id = ? AND day = ? ORDER BY at').all(u.id, td).map(x => { let mt = {}; try { mt = JSON.parse(x.meta); } catch { /* bỏ */ } return { id: x.id, at: x.at, source: x.source, out: !!mt.out }; });
-    return ok(200, { available: true, today, methods: { web: !!st.web_on, qr: !!st.qr_on, gps: !!st.gps_on }, radius: st.radius, shift: sh ? { name: sh.name, start: m2t(sh.st), end: m2t(sh.en), net: sh.net } : null, locked: isLocked(L, td), day: td });
+    return ok(200, { available: true, today, methods: { web: !!st.web_on, qr: !!st.qr_on, gps: !!st.gps_on }, ip: { restricted: !!st.ip_list, ok: !st.ip_list || ipAllowed(st.ip_list, auth.ipOf(req)), mine: auth.ipOf(req) }, radius: st.radius, shift: sh ? { name: sh.name, start: m2t(sh.st), end: m2t(sh.en), net: sh.net } : null, locked: isLocked(L, td), day: td });
   }
   if (p === '/api/hr/att/punch' && m === 'POST') {
     if (c.root) return ok(403, { error: 'Tài khoản quản trị hệ thống không chấm công.' });
-    const r = punch(c.L, u, await readBody(req)); auth.audit(u, 'hr_att_punch', r.source, req); return ok(201, r);
+    const r = punch(c.L, u, await readBody(req), auth.ipOf(req)); auth.audit(u, 'hr_att_punch', r.source, req); return ok(201, r);
   }
   if (p === '/api/hr/att/qr' && m === 'GET') {
     if (!(c.hr || c.root)) return ok(403, { error: 'Chỉ Nhân sự mở được màn hình mã QR.' });
@@ -443,4 +478,4 @@ function missingScan(today = todayIso()) {
   }
   return out;
 }
-module.exports = { handle, buildSheet, missingCount, qrValid, qrText, settingsOf, makeShiftFor, shiftInfo, punch, isLocked, t2m, missingScan };
+module.exports = { ipAllowed, ipListNorm, handle, buildSheet, missingCount, qrValid, qrText, settingsOf, makeShiftFor, shiftInfo, punch, isLocked, t2m, missingScan };

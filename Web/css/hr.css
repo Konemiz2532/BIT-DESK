@@ -66,3 +66,27 @@ tr.hr-tot > td { font-weight: 750; border-top: 2px solid var(--sk-line); }
 /* Ô chọn file (nhập Excel / file máy chấm công): bỏ nút mặc định của trình duyệt */
 .as-f input[type=file] { width: 100%; box-sizing: border-box; padding: 8px; border: 1.5px dashed var(--sk-line); border-radius: 12px; background: var(--sk-card); color: inherit; font: inherit; cursor: pointer; }
 .as-f input[type=file]::file-selector-button { margin-right: 12px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--sk-acc); color: var(--t-ffffff); font: inherit; font-weight: 700; cursor: pointer; }
+
+/* ===== Lần 374 (QLNS đợt 3): tiền lương ===== */
+.pay-mask { letter-spacing: 2px; color: var(--sk-mut); }
+.pay-pers { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pay-per { gap: 8px; }
+.pay-per.on { border-color: var(--sk-acc); box-shadow: 0 0 0 2px var(--sk-line); }
+.pay-card { padding: 16px; margin: 12px 0; display: grid; gap: 12px; }
+.pay-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pay-acts { flex-wrap: wrap; }
+.pay-flow { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.pay-flow li { padding: 4px 12px; border-radius: 999px; background: var(--sk-zebra); color: var(--sk-mut); font-size: 13px; font-weight: 600; }
+.pay-flow li.done { color: var(--sk-ink); }
+.pay-flow li.now { background: var(--sk-acc); color: var(--t-ffffff); }
+.pay-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 12px; }
+.pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.pay-grid > div { display: grid; gap: 2px; }
+.pay-tbl td.r, .pay-tbl th.r { text-align: right; }
+.pay-tbl tr.pay-sub td { border-top: 1.5px solid var(--sk-line); }
+.pay-tbl tr.pay-net td { font-size: 17px; border-top: 2px solid var(--sk-acc); }
+.pay-rt { display: inline-block; margin-right: 10px; font-size: 13px; white-space: nowrap; }
+@media print { body * { visibility: hidden !important; } dialog[open] .pay-print, dialog[open] .pay-print * { visibility: visible !important; } dialog[open] .pay-print { position: absolute; left: 0; top: 0; width: 100%; padding: 16px; } }
+
+.at-rot { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.at-rot-i { display: grid; gap: 2px; }

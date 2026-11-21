@@ -5,7 +5,7 @@
   'use strict';
   const { $, esc, req, toast, openDlg, dlg, ask, enhance, opts, dateField, dateInit, readDates, vn, num, when } = UI;
   const view = $('fxView'), e = esc;
-  const TITLES = { overview: 'Tổng quan', employees: 'Nhân sự', employee: 'Hồ sơ nhân viên', requests: 'Đơn từ', leave: 'Quỹ phép', calendar: 'Lịch nghỉ', summary: 'Tổng hợp tháng', attend: 'Chấm công của tôi', timesheet: 'Bảng công tháng', attcfg: 'Ca làm và cách chấm công', qrscreen: 'Màn hình mã QR', reqcfg: 'Cấu hình đơn từ', holidays: 'Ngày lễ', roles: 'Phân quyền', log: 'Nhật ký xem', account: 'Cài đặt' };
+  const TITLES = { overview: 'Tổng quan', employees: 'Nhân sự', employee: 'Hồ sơ nhân viên', requests: 'Đơn từ', leave: 'Quỹ phép', calendar: 'Lịch nghỉ', summary: 'Tổng hợp tháng', attend: 'Chấm công của tôi', timesheet: 'Bảng công tháng', attcfg: 'Ca làm và cách chấm công', qrscreen: 'Màn hình mã QR', slips: 'Phiếu lương của tôi', payroll: 'Kỳ lương', paypeople: 'Hồ sơ lương', payyear: 'Tổng hợp năm', paycfg: 'Cấu hình lương', reqcfg: 'Cấu hình đơn từ', holidays: 'Ngày lễ', roles: 'Phân quyền', log: 'Nhật ký xem', account: 'Cài đặt' };
   const TONE_S = { 'Đang làm': 'ok', 'Tạm nghỉ': 'warn', 'Đã nghỉ': 'grey' };
   const chip = (t, tone) => `<span class="as-st ${tone || 'grey'}">${e(t)}</span>`, st = s => s ? chip(s, TONE_S[s]) : chip('Chưa có hồ sơ', 'info');
   const empty = (icon, t, sub) => `<div class="fx-empty as-empty"><i class="fa-solid fa-${icon}" aria-hidden="true"></i><b>${e(t)}</b>${sub ? `<p>${e(sub)}</p>` : ''}</div>`;
@@ -15,6 +15,7 @@
   const toMonth = v => { v = String(v || '').trim(); const a = /^(\d{1,2})\/(\d{4})$/.exec(v), b = /^(\d{4})-(\d{2})$/.exec(v); return a ? `${a[2]}-${a[1].padStart(2, '0')}` : b ? v : ''; }, fromMonth = v => { const m = /^(\d{4})-(\d{2})$/.exec(v || ''); return m ? `${m[2]}/${m[1]}` : ''; };
   let ME = null, M = null;
   const EMP = { q: '', status: '', legal: '', coll: new Set() }, HOL = { year: new Date().getFullYear(), legal: 0 };
+  const payPay = () => !!(M.root || (M.myRoles || []).includes('payroll')), payRole = () => payPay() || (M.myRoles || []).includes('approver');
   const hasList = () => !!(M.canSeeAll || M.isLead);
 
   // ============ Khung ============
@@ -23,6 +24,7 @@
     $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Nhân sự</div>' + a('employee/' + M.myId, 'fa-id-card', 'Hồ sơ của tôi') + (hasList() ? a('employees', 'fa-users', 'Nhân sự') : '')
       + '<div class="as-sep">Đơn từ</div>' + a('requests', 'fa-umbrella-beach', 'Đơn từ') + a('leave', 'fa-scale-balanced', 'Quỹ phép') + (M.isHr || M.canSeeAll || M.isLead ? a('calendar', 'fa-calendar-days', 'Lịch nghỉ') : '') + (M.isHr || M.canSeeAll ? a('summary', 'fa-table-list', 'Tổng hợp tháng') : '')
       + (M.parts.att ? '<div class="as-sep">Chấm công</div>' + a('attend', 'fa-fingerprint', 'Chấm công của tôi') + a('timesheet', 'fa-table-cells', 'Bảng công tháng') + (M.isHr ? a('attcfg', 'fa-gears', 'Ca và cách chấm công') + a('qrscreen', 'fa-qrcode', 'Màn hình mã QR') : '') : '')
+      + (M.parts.pay ? '<div class="as-sep">Tiền lương</div>' + a('slips', 'fa-file-invoice-dollar', 'Phiếu lương của tôi') + (payRole() ? a('payroll', 'fa-money-check-dollar', 'Kỳ lương') + a('payyear', 'fa-calendar-check', 'Tổng hợp năm') : '') + (payPay() ? a('paypeople', 'fa-address-book', 'Hồ sơ lương') : '') + (payRole() ? a('paycfg', 'fa-sliders', 'Cấu hình lương') : '') : '')
       + '<div class="as-sep">Cấu hình</div>' + a('holidays', 'fa-calendar-day', 'Ngày lễ') + (M.isHr || M.canGrant ? a('reqcfg', 'fa-sliders', 'Cấu hình đơn từ') : '') + (M.canGrant ? a('roles', 'fa-user-shield', 'Phân quyền') : '') + (M.root ? a('log', 'fa-eye', 'Nhật ký xem') : '');
     const MAIN = ['overview', hasList() ? 'employees' : 'employee/' + M.myId, 'holidays'];
     const b = (v, i, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t}</a>`;
@@ -315,6 +317,7 @@
       <label class="as-f wide"><span class="fx-lbl">Xin phép năm vượt quỹ (ứng phép)</span><select class="fx-in" name="allow_negative_leave"><option value="0"${s.allow_negative_leave ? '' : ' selected'}>Không cho — thiếu thì tách thành nghỉ không lương</option><option value="1"${s.allow_negative_leave ? ' selected' : ''}>Cho phép</option></select></label>
       <label class="as-f"><span class="fx-lbl">Làm thêm vượt giới hạn Điều 107</span><select class="fx-in" name="ot_block"><option value="1"${s.ot_block ? ' selected' : ''}>Chặn gửi đơn</option><option value="0"${s.ot_block ? '' : ' selected'}>Chỉ cảnh báo</option></select></label>
       <label class="as-f"><span class="fx-lbl">Trần làm thêm cả năm</span><select class="fx-in" name="ot_year_cap"><option value="200"${s.ot_year_cap === 300 ? '' : ' selected'}>200 giờ</option><option value="300"${s.ot_year_cap === 300 ? ' selected' : ''}>300 giờ (ngành nghề được phép)</option></select></label>
+      <label class="as-f"><span class="fx-lbl">Nghỉ phép dài hơn (ngày) phải duyệt hai cấp — 0 là tắt</span><input class="fx-in" name="two_level_days" type="number" min="0" max="365" value="${s.two_level_days || 0}"></label>
       <label class="as-f"><span class="fx-lbl">Nhắc duyệt sau (ngày)</span><input class="fx-in" name="remind_days" type="number" min="1" max="30" value="${s.remind_days}"></label>
       <div class="fx-err wide" id="cfErr" role="alert"></div><div class="fx-form-acts wide"><button type="submit" class="fx-btn pri"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình</button></div></form></section>` + nt
       + '<p class="hr-note"><i class="fa-solid fa-circle-info"></i> Cấu hình áp cho từng cơ quan / công ty (pháp nhân). Ký số dùng token VGCA như Phiếu đề nghị; cơ quan nhà nước và doanh nghiệp đều bật tắt tuỳ ý.</p>';
@@ -326,6 +329,9 @@
 
   // ============ Chấm công (Lần 369, đợt 2) — màn hình ở js/hr-att.js ============
   let _at = null; const AT = () => _at || (_at = HrAtt({ M: () => M, view: () => view, render, simpleForm, empty, monthBar, bindMonth }));
+
+  // ============ Tiền lương (Lần 374, đợt 3) — màn hình ở js/hr-pay.js ============
+  let _py = null; const PY = () => _py || (_py = HrPay({ M: () => M, view: () => view, render, simpleForm, empty }));
 
   // ============ Điều hướng ============
   let busy = 0;
@@ -340,7 +346,7 @@
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
     if (window.SettingsEmbed) { if (SettingsEmbed.isRoute(v0)) return renderAccount(); SettingsEmbed.dispose(); }
-    if (v === 'employees' && !hasList()) v = 'overview'; if (v === 'roles' && !M.canGrant) v = 'overview'; if (v === 'log' && !M.root) v = 'overview'; if (v === 'reqcfg' && !(M.isHr || M.canGrant)) v = 'overview'; if (v === 'calendar' && !(M.isHr || M.canSeeAll || M.isLead)) v = 'overview'; if (v === 'summary' && !(M.isHr || M.canSeeAll)) v = 'overview'; if ((v === 'attend' || v === 'timesheet') && !M.parts.att) v = 'overview'; if ((v === 'attcfg' || v === 'qrscreen') && !(M.parts.att && M.isHr)) v = 'overview';
+    if (v === 'employees' && !hasList()) v = 'overview'; if (v === 'roles' && !M.canGrant) v = 'overview'; if (v === 'log' && !M.root) v = 'overview'; if (v === 'reqcfg' && !(M.isHr || M.canGrant)) v = 'overview'; if (v === 'calendar' && !(M.isHr || M.canSeeAll || M.isLead)) v = 'overview'; if (v === 'summary' && !(M.isHr || M.canSeeAll)) v = 'overview'; if ((v === 'attend' || v === 'timesheet') && !M.parts.att) v = 'overview'; if ((v === 'attcfg' || v === 'qrscreen') && !(M.parts.att && M.isHr)) v = 'overview'; if (v === 'slips' && !M.parts.pay) v = 'overview'; if ((v === 'payroll' || v === 'paycfg' || v === 'payyear') && !(M.parts.pay && payRole())) v = 'overview'; if (v === 'paypeople' && !(M.parts.pay && payPay())) v = 'overview';
     if (v === 'employee' && !+sub) v = 'overview';
     const tab = v === 'employee' ? (+sub === M.myId ? 'employee/' + M.myId : hasList() ? 'employees' : 'employee/' + M.myId) : v;
     $('fxTitle').textContent = TITLES[v]; document.title = TITLES[v] + ' · Quản lý nhân sự';
@@ -349,10 +355,10 @@
     if (!keep && view.dataset.v !== key) view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';
     try {
       let html;
-      if (v === 'employee') html = await vEmployee(+sub); else html = await ({ overview: vOverview, employees: vEmployees, requests: vRequests, leave: vLeave, calendar: vCalendar, summary: vSummary, attend: () => AT().vAttend(), timesheet: () => AT().vTimesheet(), attcfg: () => AT().vAttCfg(), qrscreen: () => AT().vQr(), reqcfg: vReqCfg, holidays: vHolidays, roles: vRoles, log: vLog }[v] || vOverview)();
+      if (v === 'employee') html = await vEmployee(+sub); else html = await ({ overview: vOverview, employees: vEmployees, requests: vRequests, leave: vLeave, calendar: vCalendar, summary: vSummary, attend: () => AT().vAttend(), timesheet: () => AT().vTimesheet(), attcfg: () => AT().vAttCfg(), qrscreen: () => AT().vQr(), slips: () => PY().vSlips(), payroll: () => PY().vPayroll(), payyear: () => PY().vYear(), paypeople: () => PY().vPeople(), paycfg: () => PY().vPayCfg(), reqcfg: vReqCfg, holidays: vHolidays, roles: vRoles, log: vLog }[v] || vOverview)();
       if (my !== busy) return; view.innerHTML = html; view.dataset.v = key; enhance(view); dateInit(view);
       view.classList.remove('fx-enter'); if (!UI.REDUCE && !keep) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = keep ? y : 0;
-      if (v === 'employees') bindEmployees(); if (v === 'employee') bindEmployee(+sub); if (v === 'holidays') bindHolidays(); if (v === 'roles') bindRoles(); if (v === 'requests') bindRequests(); if (v === 'leave') bindLeave(); if (v === 'calendar') bindCalendar(); if (v === 'summary') bindSummary(); if (v === 'reqcfg') bindReqCfg(); if (v === 'attend') AT().bindAttend(); if (v === 'timesheet') AT().bindTimesheet(); if (v === 'attcfg') AT().bindAttCfg(); if (v === 'qrscreen') AT().bindQr();
+      if (v === 'employees') bindEmployees(); if (v === 'employee') bindEmployee(+sub); if (v === 'holidays') bindHolidays(); if (v === 'roles') bindRoles(); if (v === 'requests') bindRequests(); if (v === 'leave') bindLeave(); if (v === 'calendar') bindCalendar(); if (v === 'summary') bindSummary(); if (v === 'reqcfg') bindReqCfg(); if (v === 'attend') AT().bindAttend(); if (v === 'timesheet') AT().bindTimesheet(); if (v === 'attcfg') AT().bindAttCfg(); if (v === 'qrscreen') AT().bindQr(); if (v === 'slips') PY().bindSlips(); if (v === 'payroll') PY().bindPayroll(); if (v === 'payyear') PY().bindYear(); if (v === 'paypeople') PY().bindPeople(); if (v === 'paycfg') PY().bindPayCfg();
     } catch (x) { if (my === busy) view.innerHTML = guardErr(x); }
   }
   function moveInd() {

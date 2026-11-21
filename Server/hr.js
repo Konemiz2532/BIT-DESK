@@ -151,6 +151,8 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     if (p.startsWith('/api/hr/requests') || p.startsWith('/api/hr/leave/') || p === '/api/hr/settings' || p === '/api/hr/marks') { if (await require('./hr-req').handle(c, u, req, p, m, q, ok, readBody, res)) return true; }   // Lần 366: đơn từ + quỹ phép (hr-req.js)
 
     if (p.startsWith('/api/hr/att/') && !c.root && !ft.hr_att) return ok(403, { error: 'Chức năng chấm công chưa được bật cho đơn vị của bạn.' });
+    if (p.startsWith('/api/hr/pay/') && !c.root && !ft.hr_pay) return ok(403, { error: 'Chức năng tiền lương chưa được bật cho đơn vị của bạn.' });
+    if (p.startsWith('/api/hr/pay/')) { if (await require('./hr-pay').handle(c, u, req, p, m, q, ok, readBody, res)) return true; }   // Lần 374: tiền lương (hr-pay.js)
     if (p.startsWith('/api/hr/att/')) { if (await require('./hr-att').handle(c, u, req, p, m, q, ok, readBody, res, readRaw)) return true; }   // Lần 369: chấm công (hr-att.js)
 
     if (p === '/api/hr/meta' && m === 'GET') {

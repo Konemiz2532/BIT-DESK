@@ -51,8 +51,11 @@ const userRow = id => adb.prepare('SELECT id, username, full_name, position, rol
 const nameOf = id => { const r = userRow(id); return r ? r.full_name || r.username : id ? '#' + id : ''; };
 const tx = fn => { hdb.exec('BEGIN'); try { const r = fn(); hdb.exec('COMMIT'); return r; } catch (e) { try { hdb.exec('ROLLBACK'); } catch { /* đã hoàn */ } throw e; } };
 
+// Lần 376 (đợt 4): duyệt HAI CẤP cho đơn nghỉ phép dài — need2 (đơn cần 2 cấp), stage (1 / 2), approver1 (người duyệt cấp 1)
+for (const sql of ["ALTER TABLE hr_requests ADD COLUMN need2 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE hr_requests ADD COLUMN stage INTEGER NOT NULL DEFAULT 1", "ALTER TABLE hr_requests ADD COLUMN approver1 INTEGER", "ALTER TABLE hr_settings ADD COLUMN two_level_days INTEGER NOT NULL DEFAULT 0"]) { try { hdb.exec(sql); } catch { /* đã có cột */ } }
+
 // ===== Cấu hình theo pháp nhân =====
-const SETTING_DEFAULT = { sign_mode: 'off', ot_block: 1, ot_year_cap: 200, backdate_days: 30, remind_days: 2, allow_negative_leave: 0, old_leave_until: '03-31' };
+const SETTING_DEFAULT = { two_level_days: 0, sign_mode: 'off', ot_block: 1, ot_year_cap: 200, backdate_days: 30, remind_days: 2, allow_negative_leave: 0, old_leave_until: '03-31' };
 const settingsOf = L => ({ ...SETTING_DEFAULT, ...(hdb.prepare('SELECT * FROM hr_settings WHERE legal_id = ?').get(L) || {}) });
 function putSettings(L, d) {
   const cur = settingsOf(L), n = { ...cur };
@@ -62,10 +65,11 @@ function putSettings(L, d) {
   if (d.allow_negative_leave !== undefined) n.allow_negative_leave = d.allow_negative_leave ? 1 : 0;
   if (d.ot_block !== undefined) n.ot_block = d.ot_block ? 1 : 0;
   if (d.ot_year_cap !== undefined) n.ot_year_cap = +d.ot_year_cap === 300 ? 300 : 200;
+  if (d.two_level_days !== undefined) n.two_level_days = Math.max(0, Math.min(365, Math.floor(+d.two_level_days) || 0));
   if (d.old_leave_until !== undefined) { if (!/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(d.old_leave_until))) throw fail('Hạn dùng phép năm cũ phải dạng tháng-ngày, ví dụ 03-31.'); n.old_leave_until = d.old_leave_until; }
-  hdb.prepare(`INSERT INTO hr_settings (legal_id, sign_mode, ot_block, ot_year_cap, backdate_days, remind_days, allow_negative_leave, old_leave_until, updated_at) VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT (legal_id) DO UPDATE SET sign_mode = excluded.sign_mode, ot_block = excluded.ot_block, ot_year_cap = excluded.ot_year_cap, backdate_days = excluded.backdate_days, remind_days = excluded.remind_days, allow_negative_leave = excluded.allow_negative_leave, old_leave_until = excluded.old_leave_until, updated_at = excluded.updated_at`)
-    .run(L, n.sign_mode, n.ot_block, n.ot_year_cap, n.backdate_days, n.remind_days, n.allow_negative_leave, n.old_leave_until, Date.now());
+  hdb.prepare(`INSERT INTO hr_settings (legal_id, sign_mode, ot_block, ot_year_cap, backdate_days, remind_days, allow_negative_leave, old_leave_until, two_level_days, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT (legal_id) DO UPDATE SET two_level_days = excluded.two_level_days, sign_mode = excluded.sign_mode, ot_block = excluded.ot_block, ot_year_cap = excluded.ot_year_cap, backdate_days = excluded.backdate_days, remind_days = excluded.remind_days, allow_negative_leave = excluded.allow_negative_leave, old_leave_until = excluded.old_leave_until, updated_at = excluded.updated_at`)
+    .run(L, n.sign_mode, n.ot_block, n.ot_year_cap, n.backdate_days, n.remind_days, n.allow_negative_leave, n.old_leave_until, n.two_level_days, Date.now());
   return settingsOf(L);
 }
 
@@ -141,7 +145,14 @@ function planUse(L, uid, list) {
 const membersOf = id => hdb.prepare('SELECT user_id, role FROM hr_request_people WHERE request_id = ?').all(id);
 const isMember = (r, uid) => !!hdb.prepare('SELECT 1 FROM hr_request_people WHERE request_id = ? AND user_id = ?').get(r.id, uid);
 /** Người duyệt: lãnh đạo gần nhất của người xin; yêu cầu công tác (cả đoàn) tính từ NGƯỜI TẠO (người nhập nhiệm vụ); thành viên đoàn không tự duyệt */
+/** Người duyệt CẤP 2 của đơn đã qua cấp 1: lãnh đạo gần nhất phía trên người đã duyệt cấp 1 (không gồm người xin / người tạo / chính người duyệt cấp 1) */
+function level2Of(r) {
+  const s1 = userRow(r.approver1); if (!s1) return [];
+  const skip = new Set([r.subject_user_id, r.created_by, r.approver1]);
+  return [...new Set(auth.nearestLeaders(s1.id, s1.department_id, s1.org_id).map(x => x.id).filter(id => !skip.has(id)))];
+}
 function approversOf(r) {
+  if (r.stage === 2 && r.approver1 && r.kind === 'leave') return level2Of(r);
   const base = r.kind === 'trip' ? r.created_by : r.subject_user_id, s = userRow(base); if (!s) return [];
   const skip = new Set([r.subject_user_id, r.created_by, ...(r.kind === 'trip' ? membersOf(r.id).map(x => x.user_id) : [])]);
   let ids = auth.nearestLeaders(s.id, s.department_id, s.org_id).map(x => x.id).filter(id => !skip.has(id));
@@ -194,7 +205,7 @@ function shape(c, u, r, full = false) {
   const out = { id: r.id, kind: r.kind, kind_label: KIND_LABEL[r.kind] || r.kind, status: r.status, state_label: ST[r.status] || r.status, title: r.title, subject: { id: r.subject_user_id, name: nameOf(r.subject_user_id), unit: s ? c.t.name(s.department_id ?? s.org_id) : '' },
     created_by: r.created_by, by_name: nameOf(r.created_by), proxy: r.created_by !== r.subject_user_id, from_day: r.from_day, to_day: r.to_day, part_from: r.part_from, part_to: r.part_to, days: r.days, leave_type: r.leave_type, type_label: lt.label || '', private: !!lt.priv,
     reason: reasonOk || !lt.priv ? r.purpose : '', reason_hidden: !reasonOk && !!lt.priv, after_the_fact: !!r.after_the_fact, created_at: r.created_at, decided_at: r.decided_at, decided_by: r.decided_by ? nameOf(r.decided_by) : '', decide_reason: r.reason, cancel_reason: r.cancel_reason, signed: !!r.signed,
-    sign_mode: st.sign_mode, canAct, canCancel: (r.status === 'pending' && (mine || c.hr || c.root)) || (r.status === 'approved' && mine && r.from_day > todayIso()), canRevoke: (c.hr || c.root) && r.status === 'approved', approvers: approversOf(r).map(nameOf), handover: r.handover_id ? nameOf(r.handover_id) : '' };
+    sign_mode: st.sign_mode, canAct, canCancel: (r.status === 'pending' && (mine || c.hr || c.root)) || (r.status === 'approved' && mine && r.from_day > todayIso()), canRevoke: (c.hr || c.root) && r.status === 'approved', approvers: approversOf(r).map(nameOf), handover: r.handover_id ? nameOf(r.handover_id) : '', need2: !!r.need2, stage: r.stage, level_note: r.need2 && r.status === 'pending' ? (r.stage === 2 ? `Duyệt hai cấp: cấp 1 (${nameOf(r.approver1)}) đã duyệt — chờ cấp 2` : 'Duyệt hai cấp: đang chờ cấp 1, sau đó lên cấp 2') : r.need2 && r.status === 'approved' && r.approver1 ? `Duyệt hai cấp: cấp 1 ${nameOf(r.approver1)}, cấp 2 ${nameOf(r.decided_by)}` : '' };
   if (r.kind === 'ot') Object.assign(out, { ot_from: r.ot_from, ot_to: r.ot_to, ot_hours: r.ot_hours, ot_day_type: r.ot_day_type, ot_type_label: OT_TYPES[r.ot_day_type] || '', type_label: `Làm thêm giờ (${OT_TYPES[r.ot_day_type] || ''})`, reason: reasonOk ? r.purpose : '', reason_hidden: false, task_id: r.task_id || null });
   if (r.kind === 'explain') Object.assign(out, { explain_in: r.ot_from, explain_out: r.ot_to, explain_type: r.leave_type, type_label: `Giải trình chấm công (${EXPLAIN_TYPES[r.leave_type] || ''})`, reason: reasonOk ? r.purpose : '', reason_hidden: false, private: false });
   if (trip) {
@@ -260,6 +271,7 @@ function createLeave(c, u, d) {
   tx(() => {
     id = hdb.prepare(`INSERT INTO hr_requests (legal_id, kind, status, created_by, subject_user_id, title, from_day, to_day, part_from, part_to, days, purpose, leave_type, handover_id, after_the_fact, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(L, 'leave', 'pending', u.id, sid, LEAVE_TYPES[p.type].label, p.from, p.to, p.pf, p.pt, p.days, reason, p.type, hand ? hand.id : null, past ? 1 : 0, now, now).lastInsertRowid;
+    if (st.two_level_days > 0 && p.days > st.two_level_days) hdb.prepare('UPDATE hr_requests SET need2 = 1 WHERE id = ?').run(id);   // nghỉ dài hơn N ngày: duyệt hai cấp
     hdb.prepare("INSERT INTO hr_request_people (request_id, user_id, role) VALUES (?,?,'member')").run(id, sid);
     logIt(id, u.id, proxy ? 'create_proxy' : 'create', reason);
   });
@@ -421,7 +433,7 @@ function writeExplain(r, by) {
 // ===== Duyệt (một hàm duy nhất) =====
 function docOf(r) {
   const people = hdb.prepare('SELECT user_id, role FROM hr_request_people WHERE request_id = ? ORDER BY user_id').all(r.id);
-  return Buffer.from(JSON.stringify({ v: 1, so: r.id, loai: r.kind, loai_nghi: r.leave_type, nguoi: r.subject_user_id, tu: r.from_day, den: r.to_day, buoi_dau: r.part_from, buoi_cuoi: r.part_to, ngay: r.days, ly_do: r.purpose, noi_den: r.place, gio_tu: r.ot_from, gio_den: r.ot_to, gio: r.ot_hours, loai_ngay: r.ot_day_type, doan: people, phien_ban: r.version, nguoi_tao: r.created_by }), 'utf8');
+  return Buffer.from(JSON.stringify({ v: 1, so: r.id, loai: r.kind, buoc: r.stage, loai_nghi: r.leave_type, nguoi: r.subject_user_id, tu: r.from_day, den: r.to_day, buoi_dau: r.part_from, buoi_cuoi: r.part_to, ngay: r.days, ly_do: r.purpose, noi_den: r.place, gio_tu: r.ot_from, gio_den: r.ot_to, gio: r.ot_hours, loai_ngay: r.ot_day_type, doan: people, phien_ban: r.version, nguoi_tao: r.created_by }), 'utf8');
 }
 function writeMarksAndLedger(r, by) {
   const L = r.legal_id;
@@ -472,8 +484,17 @@ async function decide(c, u, r, d) {
     if (r.status === 'pending') {
       if (approve) {
         if (r.leave_type === 'annual' && !st.allow_negative_leave) { const b = balances(r.legal_id, r.subject_user_id); if (r.days > b.available + 1e-9) throw fail(`Quỹ phép năm của ${nameOf(r.subject_user_id)} không đủ (còn ${fmtN(b.available)} ngày, đơn ${fmtN(r.days)} ngày). Hãy từ chối hoặc nhờ Nhân sự điều chỉnh quỹ phép.`, 409); }
+        if (r.need2 && r.stage === 1 && u.role !== 'root') {   // đơn nghỉ dài: người duyệt cấp 1 xong thì chuyển lên cấp 2 (nếu có người)
+          const l2 = level2Of({ ...r, approver1: u.id });
+          if (l2.length) {
+            hdb.prepare('UPDATE hr_requests SET stage = 2, approver1 = ?, updated_at = ? WHERE id = ?').run(u.id, now, r.id);
+            if (signed) hdb.prepare('INSERT INTO hr_request_signs (request_id, user_id, at, doc, signature, cert, serial, subject, how) VALUES (?,?,?,?,?,?,?,?,?)').run(r.id, u.id, now, docOf(r).toString('utf8'), signed.sig, signed.cert.raw.toString('base64'), signed.cert.serialNumber, signed.cert.subject.replace(/\n/g, ', '), signed.how);
+            logIt(r.id, u.id, 'approve_l1', reason, how); res = 'stage2'; return;
+          }
+          logIt(r.id, null, 'no_level2', 'Không có người duyệt cấp 2 phía trên: cấp 1 là cấp cuối');
+        }
         writeMarksAndLedger(r, u.id);
-        hdb.prepare("UPDATE hr_requests SET status = 'approved', decided_at = ?, decided_by = ?, approver_id = ?, updated_at = ?, signed = ?, reason = '' WHERE id = ?").run(now, u.id, u.id, now, signed ? 1 : 0, r.id);
+        hdb.prepare("UPDATE hr_requests SET status = 'approved', stage = 1, decided_at = ?, decided_by = ?, approver_id = ?, updated_at = ?, signed = ?, reason = '' WHERE id = ?").run(now, u.id, u.id, now, signed ? 1 : 0, r.id);
         if (signed) { hdb.prepare('INSERT INTO hr_request_signs (request_id, user_id, at, doc, signature, cert, serial, subject, how) VALUES (?,?,?,?,?,?,?,?,?)').run(r.id, u.id, now, docOf(r).toString('utf8'), signed.sig, signed.cert.raw.toString('base64'), signed.cert.serialNumber, signed.cert.subject.replace(/\n/g, ', '), signed.how); if (signed.tokenId) adb.prepare('UPDATE user_tokens SET last_used_at = ? WHERE id = ?').run(now, signed.tokenId); }
         logIt(r.id, u.id, 'approve', reason, how); res = 'approved';
       } else { hdb.prepare("UPDATE hr_requests SET status = 'rejected', decided_at = ?, decided_by = ?, reason = ?, updated_at = ? WHERE id = ?").run(now, u.id, reason, now, r.id); logIt(r.id, u.id, 'reject', reason, 'tick'); res = 'rejected'; }
@@ -483,7 +504,8 @@ async function decide(c, u, r, d) {
   });
   const nr = getReq(r.id); touchCards(r.id);
   const who = nameOf(u.id), text = describe(nr);
-  if (res === 'approved') tell(nr, `✅ ${who} đã duyệt: ${text}.${signed ? ' (có ký số)' : ''}`);
+  if (res === 'stage2') { tell(nr, `✅ ${who} đã duyệt cấp 1: ${text}. Đơn chuyển lên cấp 2.`); sendToApprovers(nr, '⬆️ Chờ duyệt cấp 2:'); }
+  else if (res === 'approved') tell(nr, `✅ ${who} đã duyệt: ${text}.${signed ? ' (có ký số)' : ''}`);
   else if (res === 'rejected') tell(nr, `❌ ${who} đã từ chối: ${text}. Lý do: ${reason}`);
   else if (res === 'cancelled') tell(nr, `↩️ ${who} đã đồng ý huỷ: ${text}.${nr.kind === 'leave' ? ' Quỹ phép đã được hoàn lại.' : ''}`);
   else tell(nr, `${who} không đồng ý huỷ nên đơn vẫn có hiệu lực: ${text}.${reason ? ' Lý do: ' + reason : ''}`);
