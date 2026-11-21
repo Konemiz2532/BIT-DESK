@@ -5,7 +5,7 @@
   'use strict';
   const { $, esc, req, toast, openDlg, dlg, ask, enhance, opts, dateField, dateInit, readDates, vn, num, when } = UI;
   const view = $('fxView'), e = esc;
-  const TITLES = { overview: 'Tổng quan', employees: 'Nhân sự', employee: 'Hồ sơ nhân viên', holidays: 'Ngày lễ', roles: 'Phân quyền', log: 'Nhật ký xem', account: 'Cài đặt' };
+  const TITLES = { overview: 'Tổng quan', employees: 'Nhân sự', employee: 'Hồ sơ nhân viên', requests: 'Đơn từ', leave: 'Quỹ phép', reqcfg: 'Cấu hình đơn từ', holidays: 'Ngày lễ', roles: 'Phân quyền', log: 'Nhật ký xem', account: 'Cài đặt' };
   const TONE_S = { 'Đang làm': 'ok', 'Tạm nghỉ': 'warn', 'Đã nghỉ': 'grey' };
   const chip = (t, tone) => `<span class="as-st ${tone || 'grey'}">${e(t)}</span>`, st = s => s ? chip(s, TONE_S[s]) : chip('Chưa có hồ sơ', 'info');
   const empty = (icon, t, sub) => `<div class="fx-empty as-empty"><i class="fa-solid fa-${icon}" aria-hidden="true"></i><b>${e(t)}</b>${sub ? `<p>${e(sub)}</p>` : ''}</div>`;
@@ -21,7 +21,8 @@
   function buildNav() {
     const a = (v, icon, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${icon}"></i> ${t}</a>`;
     $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Nhân sự</div>' + a('employee/' + M.myId, 'fa-id-card', 'Hồ sơ của tôi') + (hasList() ? a('employees', 'fa-users', 'Nhân sự') : '')
-      + '<div class="as-sep">Cấu hình</div>' + a('holidays', 'fa-calendar-day', 'Ngày lễ') + (M.canGrant ? a('roles', 'fa-user-shield', 'Phân quyền') : '') + (M.root ? a('log', 'fa-eye', 'Nhật ký xem') : '');
+      + '<div class="as-sep">Đơn từ</div>' + a('requests', 'fa-umbrella-beach', 'Đơn từ') + a('leave', 'fa-scale-balanced', 'Quỹ phép')
+      + '<div class="as-sep">Cấu hình</div>' + a('holidays', 'fa-calendar-day', 'Ngày lễ') + (M.isHr || M.canGrant ? a('reqcfg', 'fa-sliders', 'Cấu hình đơn từ') : '') + (M.canGrant ? a('roles', 'fa-user-shield', 'Phân quyền') : '') + (M.root ? a('log', 'fa-eye', 'Nhật ký xem') : '');
     const MAIN = ['overview', hasList() ? 'employees' : 'employee/' + M.myId, 'holidays'];
     const b = (v, i, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t}</a>`;
     $('fxBnav').innerHTML = b('overview', 'fa-table-cells-large', 'Tổng quan') + (hasList() ? b('employees', 'fa-users', 'Nhân sự') : b('employee/' + M.myId, 'fa-id-card', 'Hồ sơ')) + b('holidays', 'fa-calendar-day', 'Ngày lễ')
@@ -172,8 +173,8 @@
   async function vHolidays() {
     if (M.root && !HOL.legal && M.legals.length) HOL.legal = M.legals[0].id;
     const d = await req('GET', '/api/hr/holidays?' + new URLSearchParams({ year: HOL.year, legal: M.root ? HOL.legal : '' })), y0 = new Date().getFullYear();
-    const bar = `<div class="hr-yr"><select class="fx-in" id="holYr" aria-label="Năm" style="width:auto">${[y0 - 1, y0, y0 + 1, y0 + 2].map(y => `<option${y === HOL.year ? ' selected' : ''}>${y}</option>`).join('')}</select>
-      ${M.root ? `<select class="fx-in" id="holLg" aria-label="Đơn vị" style="width:auto;max-width:320px">${M.legals.map(l => `<option value="${l.id}"${l.id === HOL.legal ? ' selected' : ''}>${e(l.name)}</option>`).join('')}</select>` : ''}
+    const bar = `<div class="hr-yr"><select class="fx-sel" id="holYr" aria-label="Năm">${[y0 - 1, y0, y0 + 1, y0 + 2].map(y => `<option${y === HOL.year ? ' selected' : ''}>${y}</option>`).join('')}</select>
+      ${M.root ? `<select class="fx-sel" id="holLg" aria-label="Đơn vị">${M.legals.map(l => `<option value="${l.id}"${l.id === HOL.legal ? ' selected' : ''}>${e(l.name)}</option>`).join('')}</select>` : ''}
       ${M.isHr ? '<button type="button" class="fx-btn pri" data-hol-new><i class="fa-solid fa-plus"></i> Thêm ngày lễ</button><button type="button" class="fx-btn" data-hol-seed><i class="fa-solid fa-wand-magic-sparkles"></i> Nạp ngày lễ cố định</button>' : ''}</div>`;
     const note = M.isHr ? `<p class="hr-note"><i class="fa-solid fa-circle-info"></i> "Nạp ngày lễ cố định" thêm 4 ngày theo dương lịch: 01/01, 30/04, 01/05, 02/09. <b>Tết Âm lịch, Giỗ Tổ Hùng Vương và ngày nghỉ liền kề Quốc khánh thay đổi theo năm</b> — hãy nhập thêm theo thông báo của nhà nước.</p>` : '';
     const rows = d.items.map(h => `<tr><td data-label="Ngày"><b>${vn(h.day)}</b></td><td data-label="Thứ">${dow(h.day)}</td><td data-label="Tên ngày lễ">${e(h.name)}</td>${M.isHr ? `<td class="as-acts"><button type="button" class="fx-ibtn" data-hol-del="${h.id}" aria-label="Xóa"><i class="fa-solid fa-trash"></i></button></td>` : ''}</tr>`).join('');
@@ -209,6 +210,74 @@
     return `<p class="hr-note"><i class="fa-solid fa-eye"></i> Mỗi lần người có quyền mở hồ sơ <b>đầy đủ</b> của người khác đều được ghi lại ở đây. Chỉ quản trị hệ thống xem được.</p>` + (d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards"><thead><tr><th>Lúc</th><th>Người xem</th><th>Xem của</th><th>Nội dung</th></tr></thead><tbody>${d.items.map(x => `<tr><td data-label="Lúc">${when(x.at)}</td><td data-label="Người xem">${e(x.viewer)}</td><td data-label="Xem của">${e(x.target)}</td><td data-label="Nội dung">${e(x.what)}</td></tr>`).join('')}</tbody></table></div>` : empty('eye-slash', 'Chưa có lượt xem nào', 'Chỉ ghi khi Nhân sự / Kế toán / quản trị mở hồ sơ của người khác.'));
   }
 
+
+  // ============ Đơn từ + Quỹ phép (Lần 366, đợt 1a) — nhập ở QLCV, đây là nơi xem / quản lý / lấy số liệu ============
+  const RQ = { scope: '', status: '', month: '', q: '' }, STATE_TONE = { pending: 'warn', approved: 'ok', rejected: 'bad', cancelled: 'grey', cancel_pending: 'warn', revoked: 'bad' };
+  async function vRequests() {
+    const meta = await req('GET', '/api/hr/requests/meta'); if (!RQ.scope) RQ.scope = hasList() ? 'all' : 'mine'; if (M.root && RQ.scope === 'mine') RQ.scope = 'all';
+    const d = await req('GET', '/api/hr/requests?' + new URLSearchParams({ scope: RQ.scope, status: RQ.status, month: RQ.month, q: RQ.q, limit: 300 }));
+    const scopes = [...(M.root ? [] : [['mine', 'Của tôi']]), ['todo', 'Chờ tôi duyệt' + (meta.todo ? ' (' + meta.todo + ')' : '')], ...(hasList() || M.isHr ? [['all', M.canSeeAll ? 'Tất cả' : 'Cấp dưới']] : [])];
+    const bar = `<div class="hts-bar"><label class="fx-search hts-q"><i class="fa-solid fa-magnifying-glass"></i><input class="fx-in" id="rqQ" type="search" value="${e(RQ.q)}" placeholder="Tìm tên, lý do…" aria-label="Tìm đơn" autocomplete="off"></label>
+      <select class="fx-in" id="rqScope" aria-label="Phạm vi">${scopes.map(([v, l]) => `<option value="${v}"${v === RQ.scope ? ' selected' : ''}>${e(l)}</option>`).join('')}</select>
+      <select class="fx-in" id="rqSt" aria-label="Trạng thái">${[['', 'Mọi trạng thái'], ...Object.entries(meta.states)].map(([v, l]) => `<option value="${v}"${v === RQ.status ? ' selected' : ''}>${e(l)}</option>`).join('')}</select>
+      <input class="fx-in" id="rqMonth" type="month" value="${e(RQ.month)}" aria-label="Tháng" style="width:auto">
+      ${M.root ? '' : '<button type="button" class="fx-btn pri" data-rq-new><i class="fa-solid fa-plus"></i> Xin nghỉ phép</button>'}${M.isHr ? '<button type="button" class="fx-btn" data-rq-proxy><i class="fa-solid fa-user-pen"></i> Nhập hộ</button>' : ''}</div>`;
+    const rows = d.items.map((c, i) => `<tr data-rq="${c.id}" tabindex="0"><td class="hr-stt" data-label="STT">${i + 1}</td><td data-label="Người">${c.kind === 'trip' ? `<b>${e(c.by_name)}</b><small class="hts-sub">${c.people.length} người đi: ${e(c.people.map(p => p.name).join(', '))}</small>` : `<b>${e(c.subject.name)}</b><small class="hts-sub">${e(c.subject.unit)}${c.proxy ? ' · nhập hộ bởi ' + e(c.by_name) : ''}</small>`}</td>
+      <td data-label="Loại">${c.kind === 'trip' ? 'Công tác · ' + e(c.place) : e(c.type_label)}${c.after_the_fact ? ' <span class="hr-tag">bổ sung</span>' : ''}</td><td data-label="Thời gian">${e(HrReq.span(c))}</td><td data-label="Số ngày">${HrReq.fmtN(c.days)}</td>
+      <td data-label="Trạng thái">${chip(c.state_label, STATE_TONE[c.status])}</td><td data-label="Duyệt bởi">${c.decided_by ? e(c.decided_by) : '<span class="mut">—</span>'}</td></tr>`).join('');
+    return bar + `<p class="hts-count">${num(d.total)} đơn</p>` + (d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards hr-click"><thead><tr><th class="hr-stt">STT</th><th>Người</th><th>Loại</th><th>Thời gian</th><th>Ngày</th><th>Trạng thái</th><th>Duyệt bởi</th></tr></thead><tbody>${rows}</tbody></table></div>` : empty('umbrella-beach', 'Chưa có đơn nào', M.root ? 'Đơn nghỉ phép do nhân viên nhập ở QLCV › Đơn từ; Nhân sự cũng nhập hộ được.' : 'Bấm "Xin nghỉ phép" để gửi đơn, hoặc nhập ở QLCV › Đơn từ.'));
+  }
+  async function pickPeople() { const r = await req('GET', '/api/hr/employees?status=' + encodeURIComponent('Đang làm')); return r.items.map(x => ({ id: x.user_id, name: x.name, up: x.unit })); }
+  function bindRequests() {
+    const q = $('rqQ'); let t = 0; if (q) q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { RQ.q = q.value.trim(); const pos = q.selectionStart; render(true).then(() => { const n = $('rqQ'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); }, 250); });
+    [['rqScope', 'scope'], ['rqSt', 'status'], ['rqMonth', 'month']].forEach(([id, k]) => { const s = $(id); if (s) s.onchange = () => { RQ[k] = s.value; render(true); }; });
+    view.querySelectorAll('tr[data-rq]').forEach(r => { const go = () => HrReq.open(+r.dataset.rq, () => render(true)).catch(z => toast(z.message, 'err')); r.onclick = go; r.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
+    view.querySelectorAll('[data-rq-new]').forEach(b => { b.onclick = () => HrReq.leaveForm({ onSaved: () => render(true) }).catch(z => toast(z.message, 'err')); });
+    view.querySelectorAll('[data-rq-proxy]').forEach(b => { b.onclick = async () => { try { HrReq.leaveForm({ people: await pickPeople(), onSaved: () => render(true) }); } catch (z) { toast(z.message, 'err'); } }; });
+  }
+  const LV = { year: new Date().getFullYear() };
+  async function vLeave() {
+    if (!(M.isHr || M.canSeeAll)) {   // nhân viên: chỉ quỹ phép của mình
+      const b = await req('GET', '/api/hr/leave/balance'), K = { grant: 'Cấp', use: 'Trừ', restore: 'Hoàn', expire: 'Hết hạn', adjust: 'Điều chỉnh' };
+      return `<div class="hts-stats"><div class="fx-card hts-stat ok"><b>${HrReq.fmtN(b.free)}</b><small>Phép năm còn (ngày)</small></div><div class="fx-card hts-stat"><b>${HrReq.fmtN(b.pending)}</b><small>Đang chờ duyệt</small></div></div>` + ledgerTable(b.ledger, K);
+    }
+    const d = await req('GET', '/api/hr/leave/balances?year=' + LV.year), y0 = new Date().getFullYear();
+    const bar = `<div class="hr-yr"><select class="fx-sel" id="lvYr" aria-label="Năm">${[y0 - 1, y0, y0 + 1].map(y => `<option${y === LV.year ? ' selected' : ''}>${y}</option>`).join('')}</select>${M.isHr ? `<button type="button" class="fx-btn" data-lv-grant><i class="fa-solid fa-wand-magic-sparkles"></i> Cấp phép năm ${LV.year} cho mọi người</button>` : ''}</div>`;
+    const note = '<p class="hr-note"><i class="fa-solid fa-circle-info"></i> Quỹ phép là <b>sổ cái</b>: mỗi lần cấp, trừ, hoàn, điều chỉnh là một dòng; không sửa số trực tiếp. Phép năm cũ còn dư dùng được đến hết 31/3 (đổi ở Cấu hình đơn từ). Cấp theo Bộ luật Lao động 2019 (12 ngày + 1 ngày mỗi 5 năm làm việc; vào giữa năm tính theo tháng).</p>';
+    const rows = d.items.map((x, i) => `<tr data-lv="${x.user_id}" tabindex="0"><td class="hr-stt" data-label="STT">${i + 1}</td><td data-label="Người"><b>${e(x.name)}</b><small class="hts-sub">${e(x.unit)}</small></td><td data-label="Được cấp">${HrReq.fmtN(x.grant + x.adjust)}</td><td data-label="Đã nghỉ">${HrReq.fmtN(x.used)}</td><td data-label="Hết hạn">${x.expired ? HrReq.fmtN(x.expired) : '<span class="mut">—</span>'}</td><td data-label="Còn lại"><b>${HrReq.fmtN(x.bal)}</b></td><td data-label="Chờ duyệt">${x.pending ? HrReq.fmtN(x.pending) : '<span class="mut">—</span>'}</td></tr>`).join('');
+    return bar + note + (d.items.length ? `<div class="fx-card as-tw as-scroll"><table class="as-table as-cards hr-click"><thead><tr><th class="hr-stt">STT</th><th>Người</th><th>Được cấp ${d.year}</th><th>Đã nghỉ</th><th>Hết hạn</th><th>Còn lại</th><th>Chờ duyệt</th></tr></thead><tbody>${rows}</tbody></table></div>` : empty('umbrella-beach', 'Chưa có ai', 'Bấm "Cấp phép năm" để tạo quỹ phép cho mọi người.'));
+  }
+  const ledgerTable = (ledger, K) => ledger.length ? `<div class="fx-card as-tw as-scroll" style="margin-top:14px"><table class="as-table as-cards"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Năm</th><th>Số ngày</th></tr></thead><tbody>${ledger.map(x => `<tr><td data-label="Ngày">${when(x.at)}</td><td data-label="Nội dung">${e(K[x.kind] || x.kind)}${x.note ? ' — ' + e(x.note) : ''}${x.by ? ` <small class="mut">(${e(x.by)})</small>` : ''}</td><td data-label="Năm">${x.year}</td><td data-label="Số ngày"><b>${x.days > 0 ? '+' : ''}${HrReq.fmtN(x.days)}</b></td></tr>`).join('')}</tbody></table></div>` : '';
+  function bindLeave() {
+    const yr = $('lvYr'); if (yr) yr.onchange = () => { LV.year = +yr.value; render(true); };
+    view.querySelectorAll('[data-lv-grant]').forEach(b => { b.onclick = async () => { if (!await ask(`Cấp phép năm ${LV.year} cho mọi người chưa có? Người đã được cấp không bị cấp lại.`, { ok: 'Cấp' })) return; try { const r = await req('POST', '/api/hr/leave/grant', { year: LV.year }); toast(r.granted ? `Đã cấp cho ${r.granted} người` : 'Mọi người đã được cấp rồi'); render(true); } catch (z) { toast(z.message, 'err'); } }; });
+    view.querySelectorAll('tr[data-lv]').forEach(r => { const go = async () => {
+      try {
+        const b = await req('GET', '/api/hr/leave/balance?user_id=' + r.dataset.lv), K = { grant: 'Cấp', use: 'Trừ', restore: 'Hoàn', expire: 'Hết hạn', adjust: 'Điều chỉnh' };
+        const body = openDlg('Sổ phép — ' + b.user.name, `<div class="hts-stats"><div class="fx-card hts-stat ok"><b>${HrReq.fmtN(b.free)}</b><small>Còn (ngày)</small></div><div class="fx-card hts-stat"><b>${HrReq.fmtN(b.pending)}</b><small>Chờ duyệt</small></div></div>${ledgerTable(b.ledger, K) || '<p class="mut">Chưa có dòng nào.</p>'}
+          ${M.isHr ? '<div class="fx-form-acts"><button type="button" class="fx-btn pri" data-adj><i class="fa-solid fa-sliders"></i> Điều chỉnh quỹ phép</button></div>' : ''}`);
+        const a = body.querySelector('[data-adj]'); if (a) a.onclick = () => simpleForm('Điều chỉnh quỹ phép — ' + b.user.name, `<label class="as-f wide"><span class="fx-lbl">Số ngày (+ thêm, − bớt) *</span><input class="fx-in" name="days" inputmode="decimal" placeholder="VD: 2 hoặc -1.5"></label><label class="as-f wide"><span class="fx-lbl">Lý do * (bắt buộc, ghi vào sổ)</span><input class="fx-in" name="note" maxlength="300"></label>`, async f => { const d = Object.fromEntries(new FormData(f)); await req('POST', '/api/hr/leave/adjust', { user_id: +r.dataset.lv, year: LV.year, days: String(d.days).replace(',', '.'), note: d.note }); toast('Đã ghi điều chỉnh'); });
+      } catch (z) { toast(z.message, 'err'); } }; r.onclick = go; r.onkeydown = ev => { if (ev.key === 'Enter') go(); }; });
+  }
+  const CFG = { legal: 0 };
+  async function vReqCfg() {
+    if (M.root && !CFG.legal && M.legals.length) CFG.legal = M.legals[0].id;
+    const s = await req('GET', '/api/hr/settings' + (M.root ? '?legal=' + CFG.legal : ''));
+    const lg = M.root ? `<select class="fx-sel" id="cfLg" aria-label="Đơn vị">${M.legals.map(l => `<option value="${l.id}"${l.id === CFG.legal ? ' selected' : ''}>${e(l.name)}</option>`).join('')}</select>` : '';
+    const nt = s.no_token && s.no_token.length ? `<p class="hr-note"><i class="fa-solid fa-triangle-exclamation"></i> Người duyệt chưa có token ký số còn hạn: <b>${s.no_token.map(x => e(x.name)).join(', ')}</b>. Họ sẽ không duyệt được khi bật "Bắt buộc ký".</p>` : '';
+    return lg + `<section class="fx-card" style="margin-top:12px"><form class="as-fg hts-form" id="cfForm" novalidate>
+      <label class="as-f wide"><span class="fx-lbl">Ký số khi duyệt đơn</span><select class="fx-in" name="sign_mode">${[['off', 'Tắt — chỉ tick đồng ý'], ['optional', 'Tuỳ chọn — có thêm nút "Ký số và đồng ý" cho người có token'], ['required', 'Bắt buộc — không ký thì không duyệt được']].map(([v, l]) => `<option value="${v}"${v === s.sign_mode ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="as-f"><span class="fx-lbl">Cho xin duyệt bổ sung trong (ngày)</span><input class="fx-in" name="backdate_days" type="number" min="0" max="365" value="${s.backdate_days}"></label>
+      <label class="as-f"><span class="fx-lbl">Phép năm cũ dùng được đến (tháng-ngày)</span><input class="fx-in" name="old_leave_until" value="${e(s.old_leave_until)}" placeholder="03-31"></label>
+      <label class="as-f wide"><span class="fx-lbl">Xin phép năm vượt quỹ (ứng phép)</span><select class="fx-in" name="allow_negative_leave"><option value="0"${s.allow_negative_leave ? '' : ' selected'}>Không cho — thiếu thì tách thành nghỉ không lương</option><option value="1"${s.allow_negative_leave ? ' selected' : ''}>Cho phép</option></select></label>
+      <div class="fx-err wide" id="cfErr" role="alert"></div><div class="fx-form-acts wide"><button type="submit" class="fx-btn pri"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình</button></div></form></section>` + nt
+      + '<p class="hr-note"><i class="fa-solid fa-circle-info"></i> Cấu hình áp cho từng cơ quan / công ty (pháp nhân). Ký số dùng token VGCA như Phiếu đề nghị; cơ quan nhà nước và doanh nghiệp đều bật tắt tuỳ ý.</p>';
+  }
+  function bindReqCfg() {
+    const lg = $('cfLg'); if (lg) lg.onchange = () => { CFG.legal = +lg.value; render(true); };
+    const f = $('cfForm'); if (f) f.onsubmit = async ev => { ev.preventDefault(); const d = Object.fromEntries(new FormData(f)); d.legal = CFG.legal; try { await req('PUT', '/api/hr/settings', d); toast('Đã lưu cấu hình'); render(true); } catch (z) { $('cfErr').textContent = z.message; } };
+  }
+
   // ============ Điều hướng ============
   let busy = 0;
   async function renderAccount() {
@@ -222,7 +291,7 @@
   async function render(keep) {
     const [v0, sub] = (location.hash.slice(1) || 'overview').split('/'); let v = TITLES[v0] ? v0 : 'overview';
     if (window.SettingsEmbed) { if (SettingsEmbed.isRoute(v0)) return renderAccount(); SettingsEmbed.dispose(); }
-    if (v === 'employees' && !hasList()) v = 'overview'; if (v === 'roles' && !M.canGrant) v = 'overview'; if (v === 'log' && !M.root) v = 'overview';
+    if (v === 'employees' && !hasList()) v = 'overview'; if (v === 'roles' && !M.canGrant) v = 'overview'; if (v === 'log' && !M.root) v = 'overview'; if (v === 'reqcfg' && !(M.isHr || M.canGrant)) v = 'overview';
     if (v === 'employee' && !+sub) v = 'overview';
     const tab = v === 'employee' ? (+sub === M.myId ? 'employee/' + M.myId : hasList() ? 'employees' : 'employee/' + M.myId) : v;
     $('fxTitle').textContent = TITLES[v]; document.title = TITLES[v] + ' · Quản lý nhân sự';
@@ -231,10 +300,10 @@
     if (!keep && view.dataset.v !== key) view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';
     try {
       let html;
-      if (v === 'employee') html = await vEmployee(+sub); else html = await ({ overview: vOverview, employees: vEmployees, holidays: vHolidays, roles: vRoles, log: vLog }[v] || vOverview)();
+      if (v === 'employee') html = await vEmployee(+sub); else html = await ({ overview: vOverview, employees: vEmployees, requests: vRequests, leave: vLeave, reqcfg: vReqCfg, holidays: vHolidays, roles: vRoles, log: vLog }[v] || vOverview)();
       if (my !== busy) return; view.innerHTML = html; view.dataset.v = key; enhance(view); dateInit(view);
       view.classList.remove('fx-enter'); if (!UI.REDUCE && !keep) { void view.offsetWidth; view.classList.add('fx-enter'); } view.scrollTop = keep ? y : 0;
-      if (v === 'employees') bindEmployees(); if (v === 'employee') bindEmployee(+sub); if (v === 'holidays') bindHolidays(); if (v === 'roles') bindRoles();
+      if (v === 'employees') bindEmployees(); if (v === 'employee') bindEmployee(+sub); if (v === 'holidays') bindHolidays(); if (v === 'roles') bindRoles(); if (v === 'requests') bindRequests(); if (v === 'leave') bindLeave(); if (v === 'reqcfg') bindReqCfg();
     } catch (x) { if (my === busy) view.innerHTML = guardErr(x); }
   }
   function moveInd() {

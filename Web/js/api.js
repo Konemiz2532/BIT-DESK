@@ -136,7 +136,7 @@ class Api {
   /** Một dòng nhiệm vụ của server → dạng dùng trên web */
   static task(r) {
     return { id: r.id, stt: r.stt, owner: r.owner || '', editable: r.editable !== false, deletable: !!r.deletable, source: r.source || 'sheet', ownerId: r.owner_id || null,
-      departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
+      departmentId: r.department_id || null, departmentName: r.department_name || '', assignedBy: r.assigned_by_name || '', trip: r.trip || null, startRaw: r.start_date || '', deadlineRaw: r.deadline || '', task: r.task, priority: r.priority, field: r.field, basis: r.basis || '', result: r.result || '', note: r.note || '',
       reject: !!r.reject, done: !!r.done, progress: r.progress || 0, files: r.files || [],
       review: r.review || '', claimKind: r.claim_kind || '', doneKind: r.done_kind || '', reviewNote: r.review_note || '', confirmedBy: r.confirmed_by_name || '', doneAt: r.done_at || 0, reviewers: r.reviewers || [],
       canReport: !!r.can_report, canReview: !!r.can_review, canReopen: !!r.can_reopen, canWithdraw: !!r.can_withdraw,   // Lần 253: báo hoàn thành → cấp trên gần nhất xác nhận

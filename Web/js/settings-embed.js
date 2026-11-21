@@ -10,7 +10,7 @@ window.SettingsEmbed = (() => {
     account: { file: 'settings.html', pre: ['js/qrcode.js', 'js/webauthn.js', 'js/twofa-ui.js'], main: 'js/settings.js', title: 'Cài đặt' },
     profile: { file: 'profile.html', pre: [], main: 'js/profile.js', title: 'Tài khoản' },
     admin: { file: 'admin.html', pre: ['js/vgca.js'], main: 'js/admin.js', title: 'Quản trị' },
-    messages: { file: 'messages.html', pre: ['js/chat-peek.js'], main: 'js/chat.js', title: 'Tin nhắn' }
+    messages: { file: 'messages.html', pre: ['js/chat-peek.js', 'js/hr-req.js'], main: 'js/chat.js', title: 'Tin nhắn' }
   };
   const inits = {}, loaded = {};
   const baseOf = h => String(h == null ? location.hash.slice(1) : h).split('/')[0];

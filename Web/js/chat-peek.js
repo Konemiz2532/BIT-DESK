@@ -42,7 +42,7 @@ class ChatPeek {
   open(row) {
     const c = this.p.chats.find(x => x.id === +row.dataset.id); if (!c) return;
     this.cur = c; this.msgs = [];
-    const e = Utils.esc, sys = ['notice', 'approval', 'fb', 'ticket'].includes(c.kind);
+    const e = Utils.esc, sys = ['notice', 'approval', 'fb', 'ticket', 'hr'].includes(c.kind);
     this.card.querySelector('.cp-ch').innerHTML = `${this.p.icon(c, 34)}<b>${e(c.title)}</b>`;
     this.card.querySelector('.cp-th').innerHTML = c.last ? `<span class="cp-m">${e(c.last.body)}</span>` : '<span class="cp-ev">Chưa có tin nhắn</span>';
     const act = (k, icon, label) => `<button type="button" class="cp-ac" data-k="${k}" role="menuitem"><span>${label}</span><i class="fa-solid ${icon}" aria-hidden="true"></i></button>`;

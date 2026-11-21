@@ -5,7 +5,7 @@
 // dữ liệu vẫn chỉ đi qua API có kiểm quyền từng mục; HTML không lưu đệm ở trình duyệt (no-store) — Lần 316: chỉ giữ khuôn trang tĩnh trong bộ nhớ của tab, có hỏi lại máy chủ ngầm (xem load / take); chỉ nạp script cùng nguồn (js/…) hoặc CDN trong danh sách cho phép; 401 / hết phiên do SessionGuard + api.js xử lý như cũ.
 // Trang ngoài SPA_PAGES (đăng nhập, đổi mật khẩu, QLTS, QLCT…) vẫn mở bằng tải trang đầy đủ.
 (() => {
-  const SPA_PAGES = ['index.html', 'soon.html', 'tasks.html', 'proposals.html', 'packages.html', 'fields.html', 'calendar.html', 'reminders.html', 'reports.html', 'profile.html', 'settings.html', 'admin.html', 'messages.html'];
+  const SPA_PAGES = ['index.html', 'soon.html', 'tasks.html', 'proposals.html', 'packages.html', 'fields.html', 'calendar.html', 'reminders.html', 'leaves.html', 'reports.html', 'profile.html', 'settings.html', 'admin.html', 'messages.html'];
   const CDN_OK = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com'];
   const SKIP_SCRIPTS = [];   // (trước Lần 241: shell.js / shell-end.js — nay khung nằm sẵn trong shell.html)
   const fileOf = u => (u.pathname.split('/').pop() || 'index.html').toLowerCase();

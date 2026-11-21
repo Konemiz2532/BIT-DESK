@@ -1,5 +1,5 @@
 // js/chat.js — trang "Tin nhắn" (messages.html): nhắn tin 1–1, nhóm; kênh hệ thống "Thông báo hệ thống" và "Yêu cầu cần phê duyệt"
-const BOT_AV_CHAT = { fb: 'bot-phan-anh', ticket: 'bot-ticket', approval: 'bot-tro-ly' };   // Lần 327: ảnh đại diện riêng từng bot (asset/bot-*.svg); Thông báo hệ thống giữ linh vật BIT
+const BOT_AV_CHAT = { fb: 'bot-phan-anh', ticket: 'bot-ticket', approval: 'bot-tro-ly', hr: 'bot-tro-ly' };   // Lần 327: ảnh đại diện riêng từng bot (asset/bot-*.svg); Thông báo hệ thống giữ linh vật BIT
 // (thẻ yêu cầu xem lĩnh vực, duyệt / từ chối / thu hồi ngay trong tin nhắn). Server: Server/chat.js, Server/requests.js.
 // Không có kết nối giữ mở: hỏi tin mới định kỳ khi trang đang hiện (không tính là thao tác, không gia hạn phiên).
 // Lần 86, 88: bố cục kiểu HanoiWork (hàng lọc Tất cả / Chưa đọc / Nhóm dưới ô tìm kiếm, nút tròn tạo nhóm góc dưới trái), gửi ảnh / file (nút, dán ảnh, kéo thả — Server/chat.js /files), emoji, kênh hệ thống gắn tích xanh + "Bot".
@@ -66,7 +66,7 @@ class ChatPage {
   renderList() {
     const e = Utils.esc, q = this.$('chatSearch').value.trim().toLowerCase();
     // kênh hệ thống luôn ở trên cùng
-    const rank = c => c.kind === 'approval' || c.kind === 'ticket' ? 0 : c.kind === 'notice' || c.kind === 'fb' ? 1 : 2;
+    const rank = c => c.kind === 'approval' || c.kind === 'ticket' ? 0 : c.kind === 'notice' || c.kind === 'fb' || c.kind === 'hr' ? 1 : 2;
     const f = this.filter, keep = c => f === 'all' || (f === 'unread' ? c.unread > 0 : c.kind === 'group');
     const list = [...this.chats].sort((a, b) => rank(a) - rank(b) || (!!b.pinnedAt - !!a.pinnedAt) || (a.pinnedAt && b.pinnedAt ? b.pinnedAt - a.pinnedAt : b.lastAt - a.lastAt)).filter(c => (!q || c.title.toLowerCase().includes(q)) && keep(c));
     this.$('chatList').innerHTML = list.map(c => {
@@ -93,7 +93,7 @@ class ChatPage {
   renderThread(toBottom) {
     const c = this.cur, e = Utils.esc, main = this.$('chatMain');
     const sub = c.kind === 'direct' && c.other ? [c.other.position, c.other.dept].filter(Boolean).join(' · ')
-      : c.kind === 'group' ? `${this.members.length} thành viên` : c.kind === 'approval' ? 'Yêu cầu gửi tới bạn để duyệt' : c.kind === 'ticket' ? 'Phiếu phản ánh ẩn danh gửi tới quản trị hệ thống' : c.kind === 'fb' ? 'Bot tiếp nhận và trả kết quả phản ánh của bạn' : 'Thông báo tự động từ hệ thống';
+      : c.kind === 'group' ? `${this.members.length} thành viên` : c.kind === 'approval' ? 'Yêu cầu gửi tới bạn để duyệt' : c.kind === 'hr' ? 'Bot Nhân sự báo kết quả duyệt đơn nghỉ phép, công tác, làm thêm giờ của bạn' : c.kind === 'ticket' ? 'Phiếu phản ánh ẩn danh gửi tới quản trị hệ thống' : c.kind === 'fb' ? 'Bot tiếp nhận và trả kết quả phản ánh của bạn' : 'Thông báo tự động từ hệ thống';
     main.innerHTML = `<div class="chat-head">
         <button type="button" class="icon-act chat-back" title="Quay lại danh sách" aria-label="Quay lại"><i class="fa-solid fa-arrow-left"></i></button>
         ${this.icon(c, 40)}<div class="ch-title"><b>${e(c.title)}${MiniChat.bot(c)}${c.kind === 'group' ? ' <button type="button" class="ch-gear" data-info title="Thành viên, đổi tên nhóm" aria-label="Cài đặt nhóm"><i class="fa-solid fa-gear"></i></button>' : ''}</b><small>${e(sub)}</small></div></div>
@@ -132,6 +132,7 @@ class ChatPage {
       const time = new Date(m.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
       if (m.kind === 'event') { html += `<div class="chat-event">${e(m.body)} · ${time}</div>`; prev = null; continue; }
       if (m.kind === 'ticket' || m.kind === 'fbres') { html += `<div class="chat-row sys" data-mid="${m.id}"><span class="chat-av">${this.icon(this.cur, 30)}</span><div class="msg-wrap">${Ticket.card(m.card, m.body, m.kind)}<small class="chat-time">${time}</small></div></div>`; prev = null; continue; }   // Lần 322: phiếu phản ánh (root) / kết quả (người gửi)
+      if (m.kind === 'hrreq') { html += `<div class="chat-row sys" data-mid="${m.id}"><span class="chat-av">${this.icon(this.cur, 30)}</span><div class="msg-wrap">${HrReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div></div>`; prev = null; continue; }   // Lần 366: thẻ đơn từ (nghỉ phép…) duyệt ngay trong tin nhắn
       if (m.kind === 'request') { html += `<div class="chat-row sys" data-mid="${m.id}">${DutyReq.card(m.card, m.body)}<small class="chat-time">${time}</small></div>`; prev = null; continue; }
       const mine = m.userId === this.me.id, sys = !m.userId, who = sys ? null : this.people.get(m.userId) || { fullName: 'Người dùng', username: '' };
       const cont = prev && prev.userId === m.userId && m.at - prev.at < 5 * 60e3, media = m.kind === 'file' && m.file && m.file.image && !m.recalled && !m.reply;
@@ -158,7 +159,7 @@ class ChatPage {
   async poll() {
     const c = this.cur; if (!c) return;
     try {
-      if (c.kind === 'approval' || c.kind === 'ticket') { // thẻ yêu cầu / phiếu phản ánh có thể đổi trạng thái (người duyệt khác vừa duyệt) → lấy lại cả trang tin
+      if (c.kind === 'approval' || c.kind === 'ticket' || c.kind === 'hr') { // thẻ yêu cầu / phiếu phản ánh có thể đổi trạng thái (người duyệt khác vừa duyệt) → lấy lại cả trang tin
         const r = await this.quiet('GET', `/api/chat/${c.id}/messages`);
         if (this.cur !== c) return;
         const changed = JSON.stringify(r.messages) !== JSON.stringify(this.msgs.slice(-r.messages.length));
@@ -246,6 +247,16 @@ class ChatPage {
       this.msgs.forEach(m => { if (m.kind === 'ticket' && m.card && m.card.id === id) m.card = card; });
       this.drawMsgs(); Utils.showError('');
       Utils.toast(act === 'accept' ? 'Đã tiếp nhận — việc đã thêm vào Nhắc việc (danh mục Ticket)' : act === 'decline' ? 'Đã từ chối và báo cho người gửi' : 'Đã gửi kết quả cho người gửi');
+    } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
+  }
+
+  // ===== Đơn từ QLNS (Lần 366): Đồng ý / Từ chối / Ký số / Huỷ ngay trong tin nhắn — cùng hàm với trang Đơn từ (js/hr-req.js) =====
+  async hrreq(btn) {
+    const id = +btn.closest('[data-hid]').dataset.hid; btn.disabled = true;
+    try {
+      const card = await HrReq.act(btn); if (!card) { btn.disabled = false; return; }
+      this.msgs.forEach(m => { if (m.kind === 'hrreq' && m.card && m.card.id === id) m.card = card; });
+      this.drawMsgs(); Utils.showError(''); Utils.toast(card.status === 'approved' ? 'Đã duyệt đơn' : card.status === 'rejected' ? 'Đã từ chối đơn' : 'Đã cập nhật đơn');
     } catch (err) { Utils.showError(err.message); this.poll(); btn.disabled = false; }
   }
 
@@ -355,6 +366,7 @@ class ChatPage {
       const em = ev.target.closest('[data-emoji]'); if (em) { ev.stopPropagation(); return this.emoji(em); }
       const rb = ev.target.closest('button[data-req]'); if (rb) return this.decide(rb);
       const tk = ev.target.closest('button[data-tk]'); if (tk) return this.ticket(tk);
+      const hq = ev.target.closest('button[data-hq]'); if (hq) return this.hrreq(hq);
       if (ev.target.closest('[data-more]')) {
         try {
           const r = await this.quiet('GET', `/api/chat/${this.cur.id}/messages?before=${this.msgs[0].id}`);

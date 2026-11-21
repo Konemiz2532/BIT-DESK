@@ -171,8 +171,9 @@ function taskStatus(t, now = new Date()) {
 function taskRows(u, list) {
   const ck = new Map(db.prepare('SELECT task_id, COUNT(*) AS t, SUM(done) AS d FROM task_checklist GROUP BY task_id').all().map(r => [r.task_id, r]));   // Lần 207: số việc con
   const me = ownerOf(u), admin = isAdmin(u), names = userNames(), files = attachments.listFor('task', list.filter(t => t.source === 'web').map(t => t.id));
+  let trips = new Map(); try { const hr = require('./hr'); if (hr.enabledFor(u)) trips = require('./hr-req').tripOfTask(list.filter(t => t.source === 'web').map(t => t.id)); } catch { /* QLNS chưa sẵn sàng: bỏ thẻ công tác */ }   // Lần 367: thẻ "Yêu cầu công tác" trên nhiệm vụ
   return list.map(t => {
-    if (t.source === 'web') return webRow(u, t, names, files);
+    if (t.source === 'web') { const row = webRow(u, t, names, files), tr = trips.get(t.id); return tr ? { ...row, trip: tr } : row; }
     const own = sheet.nameKey(t.owner) === me;
     return { ...t, mine: own, editable: (admin || own) && !tier.restricted(u), deletable: false };
   }).map(r => { const c = ck.get(r.id); return c ? { ...r, ck_total: c.t, ck_done: c.d } : r; });
@@ -404,7 +405,8 @@ async function api(req, res, p) {
   // Thêm nhiệm vụ trên web: ai được giao cho ai (phòng dùng Google Sheet không thêm được)
   if (m === 'GET' && p === '/api/tasks/meta') {
     const list = auth.canWrite(req.user) ? assignees(req.user) : [];
-    return send(res, 200, { canCreate: list.length > 0, assignees: list, source: auth.taskSource(req.user.departmentId), seesAll: seesAllTasks(req.user) });
+    let hrOn = false; try { hrOn = require('./hr').pageOk(req.user); } catch { /* chưa bật */ }   // Lần 367: ô "Đi công tác" trên form nhiệm vụ chỉ hiện khi tổ chức bật QLNS
+    return send(res, 200, { canCreate: list.length > 0, assignees: list, source: auth.taskSource(req.user.departmentId), seesAll: seesAllTasks(req.user), hrTrip: hrOn && req.user.role !== 'root' });
   }
   if (m === 'POST' && p === '/api/tasks') {
     if (!authed(req)) return send(res, 403, { error: NO_WRITE });
@@ -412,6 +414,12 @@ async function api(req, res, p) {
     if (!assignees(u).some(x => x.id === ownerId))
       return send(res, 403, { error: ownerId === u.id && auth.taskSource(u.departmentId) === 'sheet' ? 'Phòng của bạn nhập nhiệm vụ từ Google Sheet, không thêm nhiệm vụ trên web.' : 'Bạn không giao được nhiệm vụ cho người này.' });
     const r = cleanTask(d, u, null); if (r.error) return send(res, 400, { error: r.error });
+    // Lần 367 (QLNS 1b): tick "Đi công tác" → kiểm đoàn TRƯỚC khi lưu nhiệm vụ (lỗi thì không tạo gì); lưu xong tạo yêu cầu công tác gửi lãnh đạo
+    let tripPlan = null, hrq = null;
+    if (d.trip && typeof d.trip === 'object') {
+      try { const hr = require('./hr'); if (!hr.pageOk(u) || u.role === 'root') return send(res, 403, { error: 'Quản lý nhân sự chưa được bật cho đơn vị của bạn nên chưa tạo được yêu cầu công tác.' }); hrq = require('./hr-req'); tripPlan = hrq.planTrip(hr.ctxOf(u), u, { title: r.set.task.slice(0, 300), ...d.trip }); }
+      catch (e) { return send(res, e.code && e.code < 500 ? e.code : 400, { error: e.expose ? e.message : 'Không kiểm tra được yêu cầu công tác.' }); }
+    }
     const owner = auth.adb.prepare('SELECT full_name, username, department_id, org_id FROM users WHERE id = ?').get(ownerId), now = Date.now();
     const v = { priority: '', field: '', basis: '', result: '', note: '', reject: 0, done: 0, progress: 0.6, start_date: '', deadline: '', dl_hour: 17, ...r.set, // tiến độ mặc định 60% (form web không có ô tiến độ)
       source: 'web', owner: owner.full_name || owner.username, owner_id: ownerId, department_id: owner.department_id || null, org_id: owner.org_id ?? org.mine(u), stt: nextWebStt(ownerId),
@@ -419,7 +427,8 @@ async function api(req, res, p) {
     const ks = Object.keys(v), id = db.prepare(`INSERT INTO tasks (${ks.join(',')}) VALUES (${ks.map(k => '@' + k).join(',')})`).run(v).lastInsertRowid;
     auth.audit(u, 'task_create', `#${id} ${v.task.slice(0, 80)}${v.assigned_by ? ' → giao cho ' + v.owner : ''}`, req);
     reminders.taskEvent('create', u, null, getTask(id)); // giao cho người khác → báo người đó
-    return send(res, 201, webRow(u, getTask(id)));
+    let trip = null; if (tripPlan) { try { const q = hrq.createTrip(require('./hr').ctxOf(u), u, tripPlan, { task_id: id }); trip = { id: q.id, status: q.status, state_label: 'Chờ duyệt', from_day: q.from_day, to_day: q.to_day, place: q.place }; auth.audit(u, 'hr_trip_create', `#${q.id} từ nhiệm vụ #${id}`, req); } catch (e) { log('Tạo yêu cầu công tác từ nhiệm vụ lỗi:', e.message); } }
+    return send(res, 201, { ...webRow(u, getTask(id)), ...(trip ? { trip } : {}), ...(tripPlan && !trip ? { trip_error: 'Nhiệm vụ đã lưu nhưng chưa tạo được yêu cầu công tác. Hãy tạo lại ở QLCV › Đơn từ.' } : {}) });
   }
   // Thùng rác: nhiệm vụ web đã xóa mà mình được khôi phục
   if (m === 'GET' && p === '/api/tasks/trash') {
@@ -573,7 +582,7 @@ const isPublic = rel => rel === '/sw.js' || rel === '/login.html' || rel === '/e
 // Lần 241 (QLCV gộp một trang, đợt 5): 13 trang QLCV = MỘT khung tĩnh (Web/index/shell.html: thanh bên + thanh trên + chân trang + script dùng chung)
 // + mỗi trang một "mảnh" (Web/index/views/<tên>.html: tiêu đề, <main>, script riêng). Địa chỉ cũ (/tasks.html…) giữ nguyên và đi qua ĐÚNG các cổng quyền bên dưới; không có đường dẫn mới nào.
 // Mở thường → trả khung + mảnh đã ghép; yêu cầu của js/spa.js (X-Requested-With: qlcv) → chỉ trả mảnh để thay vào khung đang mở.
-const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'packages', 'fields', 'calendar', 'reminders', 'reports', 'profile', 'settings', 'admin', 'messages']);
+const VIEW_NAMES = new Set(['index', 'soon', 'tasks', 'proposals', 'packages', 'fields', 'calendar', 'reminders', 'leaves', 'reports', 'profile', 'settings', 'admin', 'messages']);
 const isView = rel => /^\/[^/]+\.html$/i.test(rel) && VIEW_NAMES.has(rel.slice(1, -5));
 const viewCache = new Map();   // tên|loại → { raw, data, html }
 function viewHtml(name, frag) {
@@ -637,6 +646,7 @@ function serveStatic(req, res, p) {
     if (cfg.QLTS && QLTS_MOVED[rel]) return redirect(res, QLTS_MOVED[rel]);   // Lần 196: trang chứng thư cũ → Quản lý tài sản
     if (rel === '/taisan.html' && !assets.anyAccess(user)) return forbidden(req, res);   // chưa bật QLTS / chưa được phân nhóm nào
     if (!cfg.QLTS && rel === '/taisan.html') return redirect(res, '/');
+    if (rel === '/leaves.html' && !require('./hr').enabledFor(user)) return redirect(res, '/');   // Lần 366: QLCV › Đơn từ — chỉ khi tổ chức bật Quản lý nhân sự
     if (rel === '/nhansu.html' && !require('./hr').pageOk(user)) return forbidden(req, res);   // Lần 354: QLNS — tổ chức chưa bật / người dùng chưa thuộc đơn vị
     if (rel === '/qlhttt.html' && !hts.pageOk(user)) return forbidden(req, res);   // Lần 288: QLHTTT — tổ chức chưa bật / chưa có phạm vi
     if (CTS_PAGES.includes(rel) && !ctsOk(user)) return forbidden(req, res);

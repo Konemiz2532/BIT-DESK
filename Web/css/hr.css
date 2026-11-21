@@ -1,10 +1,10 @@
 /* css/hr.css — QLNS: Quản lý nhân sự (Lần 354). Trang nhansu.html dùng lại khung .fx-* và lớp hts-* (css/hts.css) — chỉ ĐẶT LẠI MÀU thành ĐỎ.
-   Bộ màu (thiết kế mục 8.1): đỏ tươi nhưng dịu và sáng, pha hồng nhẹ để không trùng cam đất của QLTS hay đỏ báo lỗi; màu đồng hành đào / san hô #ff9a8b (nhãn phụ, vệt nền).
+   Bộ màu (đổi 21/11/2026, người dùng chọn raspberry / hồng mận C43D70 → AD4776): C43D70 cho nút + biểu tượng, AD4776 cho chữ nhấn / nút đậm; màu đồng hành hồng phấn #f29bb3 (nhãn phụ, vệt nền).
    Chỉ khai báo biến; sáng ở body.ats.hts.hr, tối ở html[data-theme="dark"] body.ats.hts.hr (độ ưu tiên cao hơn khối tím body.ats.hts trong skin.css). */
-body.ats.hts.hr { --sk-page: #F9EEEF; --sk-zebra: #FCF5F5; --sk-line: #F0D9DB; --sk-acc: #D63A40; --sk-accd: #B42329; --sk-acct: #FDE8E9; --sk-blob1: #F9A8AB; --sk-blob2: #FBC9B6; --sk-shadow: 0 6px 24px #5a1a1e14;
-  --pri: #D63A40; --pri-d: #B42329; --pri-l: #FDE8E9; --pri-ink: #7F1D22; --hr-friend: #FF9A8B; }
-html[data-theme="dark"] body.ats.hts.hr { --sk-page: #1a1112; --sk-card: #2a1c1ecc; --sk-solid: #2e1f21; --sk-zebra: #38272a; --sk-line: #4d3337; --sk-acc: #EF4A52; --sk-accd: #FF9AA0; --sk-acct: #4a2226; --sk-blob1: #9B2C36; --sk-blob2: #A34A3A;
-  --pri: #EF4A52; --pri-d: #FF9AA0; --pri-l: #4a2226; --pri-ink: #FFD0D3; --hr-friend: #FF8478; }
+body.ats.hts.hr { --sk-page: #F8EEF2; --sk-zebra: #FBF4F7; --sk-line: #EED9E2; --sk-acc: #C43D70; --sk-accd: #AD4776; --sk-acct: #FBE6EE; --sk-blob1: #F0A9C3; --sk-blob2: #F3C3CF; --sk-shadow: 0 6px 24px #4a1a3014;
+  --pri: #C43D70; --pri-d: #AD4776; --pri-l: #FBE6EE; --pri-ink: #6E1F40; --hr-friend: #F29BB3; }
+html[data-theme="dark"] body.ats.hts.hr { --sk-page: #1a1015; --sk-card: #2a1a22cc; --sk-solid: #2e1d26; --sk-zebra: #38242f; --sk-line: #4d3341; --sk-acc: #E05A89; --sk-accd: #F2A0BD; --sk-acct: #4a1f33; --sk-blob1: #8E2A52; --sk-blob2: #7A3A66;
+  --pri: #E05A89; --pri-d: #F2A0BD; --pri-l: #4a1f33; --pri-ink: #FFD3E3; --hr-friend: #F08AAA; }
 /* thành phần riêng của QLNS */
 .hr-me { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .hr-ava { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--sk-acct); color: var(--sk-accd); font-weight: 800; font-size: 20px; flex: none; }

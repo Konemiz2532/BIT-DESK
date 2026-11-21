@@ -120,6 +120,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     const c = ctxOf(u); if (!c.root && c.L === 0) return ok(403, { error: 'Tài khoản chưa thuộc đơn vị nào nên chưa dùng được Quản lý nhân sự.' });
     const ft = features.map(org.of(u), org.defaultOrgId());
     const mine = legalIdFor => (c.root ? legalIdFor : c.L);
+    if (p.startsWith('/api/hr/requests') || p.startsWith('/api/hr/leave/') || p === '/api/hr/settings' || p === '/api/hr/marks') { if (await require('./hr-req').handle(c, u, req, p, m, q, ok, readBody)) return true; }   // Lần 366: đơn từ + quỹ phép (hr-req.js)
 
     if (p === '/api/hr/meta' && m === 'GET') {
       const legals = c.root ? [...c.t.by.values()].filter(n => n.legal || n.level === 1).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'vi')).map(n => ({ id: n.id, name: n.name })) : [];
@@ -248,4 +249,4 @@ async function handle(req, res, p, u, { readBody, send }) {
   }
 }
 
-module.exports = { handle, pageOk, enabledFor, STATUSES, CONTRACT_KINDS };
+module.exports = { handle, pageOk, enabledFor, STATUSES, CONTRACT_KINDS, hdb, tree, ctxOf, userLegal, rowInfo, viewOf, visible, fail, txt, day, todayIso, addDays };

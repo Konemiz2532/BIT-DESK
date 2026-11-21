@@ -13,7 +13,7 @@ const Mobile = {
   qlvb() { return document.querySelector('.app-sidebar nav a[href*="qlvb"]'); },
   LABEL: { 'index.html': 'Tổng quan', 'tasks.html': 'Nhiệm vụ', 'proposals.html': 'Phiếu', 'certs.html': 'Chứng thư',
     'soon.html': 'Tới hạn', 'ca.html': 'Thống kê CTS', 'minutes.html': 'Biên bản', 'packages.html': 'Gói thầu', 'fields.html': 'Danh mục nhiệm vụ',
-    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reminders.html': 'Nhắc việc', 'reports.html': 'Báo cáo' },
+    'units.html': 'Đơn vị CTS', 'admin.html': 'Quản trị', 'messages.html': 'Tin nhắn', 'profile.html': 'Tài khoản', 'settings.html': 'Cài đặt', 'taisan.html': 'Tài sản', 'calendar.html': 'Lịch công tác', 'reminders.html': 'Nhắc việc', 'leaves.html': 'Đơn từ', 'reports.html': 'Báo cáo' },
   LABEL_SHORT: { 'calendar.html': 'Lịch' },                          // nhãn ngắn riêng cho thanh dưới (ô hẹp)
   LABEL_QLVB: 'Văn bản',                                            // nhãn ngắn của Quản lý văn bản trên thanh dưới
   /** Mục menu trái (đã ẩn / hiện theo quyền bằng CSS data-duty) */

@@ -1,5 +1,5 @@
 // js/minichat.js — nút Tin nhắn trên thanh trên cùng (mọi trang): danh sách "Đoạn chat" xổ xuống, bấm cuộc trò chuyện 1–1 / nhóm thì mở
-const BOT_AV_MINI = { fb: 'bot-phan-anh', ticket: 'bot-ticket', approval: 'bot-tro-ly' };   // Lần 327: ảnh đại diện riêng từng bot (asset/bot-*.svg); Thông báo hệ thống giữ linh vật BIT
+const BOT_AV_MINI = { fb: 'bot-phan-anh', ticket: 'bot-ticket', approval: 'bot-tro-ly', hr: 'bot-tro-ly' };   // Lần 327: ảnh đại diện riêng từng bot (asset/bot-*.svg); Thông báo hệ thống giữ linh vật BIT
 // hộp chat nhỏ ở góc dưới bên phải (giống Facebook); kênh hệ thống (Thông báo, Yêu cầu cần phê duyệt) thì sang trang Tin nhắn.
 // Hộp chat đang mở được nhớ khi chuyển trang. Điện thoại và trang Tin nhắn: không dùng hộp nhỏ, mở thẳng trong trang Tin nhắn.
 const MiniChat = {
@@ -90,12 +90,12 @@ const MiniChat = {
     }).join('') || `<div class="nm-empty">${Utils.empty({ icon: q ? 'magnifying-glass' : 'comments', title: q ? 'Không tìm thấy cuộc trò chuyện phù hợp' : this.tab === 'unread' ? 'Không có tin nhắn chưa đọc' : this.tab === 'group' ? 'Bạn chưa ở nhóm nào' : 'Chưa có cuộc trò chuyện nào', compact: true })}</div>`;
   },
   /** Kênh hệ thống (Thông báo hệ thống, Yêu cầu cần phê duyệt — tin tự động): tích xanh + nhãn "Bot" cạnh tên, kiểu HanoiWork (Lần 86) */
-  bot: c => c && (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket') ? '<i class="fa-solid fa-circle-check bot-tick" title="Tài khoản hệ thống" aria-hidden="true"></i><span class="bot-tag">Bot</span>' : '',
+  bot: c => c && (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket' || c.kind === 'hr') ? '<i class="fa-solid fa-circle-check bot-tick" title="Tài khoản hệ thống" aria-hidden="true"></i><span class="bot-tag">Bot</span>' : '',
   /** Bấm một cuộc trò chuyện: 1–1 / nhóm → hộp chat nhỏ; kênh hệ thống, điện thoại, đang ở trang Tin nhắn → trang Tin nhắn */
   go(c) {
     if (!c) return;
     if (this.onPage() && window.__chat) return window.__chat.open(c.id);
-    if (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket' || Utils.isMobile()) return (window.goMessages ? goMessages(c.id) : location.assign('messages.html#c=' + c.id));
+    if (c.kind === 'notice' || c.kind === 'approval' || c.kind === 'fb' || c.kind === 'ticket' || c.kind === 'hr' || Utils.isMobile()) return (window.goMessages ? goMessages(c.id) : location.assign('messages.html#c=' + c.id));
     this.openBox(c.id, false);
   },
 

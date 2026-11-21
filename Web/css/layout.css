@@ -2023,6 +2023,8 @@ html body[data-page="messages"] .m-fab-wrap.m-only, .m-fab-wrap.m-only.d-fab[hid
 .org-table .lg-tags .badge { font-size: 11.5px; white-space: nowrap; }
 .org-table td.actions { width: 1%; white-space: nowrap; }
 
+.uc-chip.leave, .uc-ev.leave { color: var(--t-be185d); }
+.uc-chip.trip, .uc-ev.trip { color: var(--t-0e7490); }   /* Lần 367: lớp "Công tác" (QLNS 1b) */   /* Lần 366: lớp "Nghỉ phép" (QLNS đã duyệt) */
 .uc-chip.hts, .uc-ev.hts { color: var(--t-6d28d9); }   /* Lần 290: lớp "Hệ thống" (bảo trì định kỳ, hạn hợp đồng QLHTTT) trên Lịch công tác */
 
 /* ===== Lần 293: Quản trị → Chức năng theo tổ chức (thẻ từng tổ chức + nút bật / tắt có biểu tượng) ===== */

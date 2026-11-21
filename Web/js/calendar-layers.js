@@ -2,8 +2,8 @@
 // Lấy GET /api/calendar?nomeet=1 (nhiệm vụ có hạn, gói thầu, bảo hành thiết bị, nhắc việc cá nhân; cuộc họp đã có /api/meetings) và đưa cho MeetingPage vẽ.
 // Quyền xem do máy chủ lo (đúng quy tắc từng chức năng). Lớp nào tắt: nhớ trong trình duyệt (khóa calOff). Họp + nhắc việc có giờ nằm trên lưới giờ; còn lại ở hàng "Cả ngày".
 class CalLayers {
-  static KINDS = { meeting: ['Họp', 'fa-calendar-days'], task: ['Nhiệm vụ', 'fa-list-check'], package: ['Gói thầu', 'fa-gavel'], asset: ['Bảo hành', 'fa-laptop'], todo: ['Nhắc việc', 'fa-bell'], hts: ['Hệ thống', 'fa-server'] };
-  static COLOR = { task: 'var(--t-b9770e)', package: 'var(--t-15803d)', asset: 'var(--t-5b21b6)', todo: 'var(--t-0f766e)', hts: 'var(--t-6d28d9)', meeting: 'var(--t-2563eb)' };
+  static KINDS = { meeting: ['Họp', 'fa-calendar-days'], task: ['Nhiệm vụ', 'fa-list-check'], package: ['Gói thầu', 'fa-gavel'], asset: ['Bảo hành', 'fa-laptop'], todo: ['Nhắc việc', 'fa-bell'], hts: ['Hệ thống', 'fa-server'], leave: ['Nghỉ phép', 'fa-umbrella-beach'], trip: ['Công tác', 'fa-plane-departure'] };
+  static COLOR = { task: 'var(--t-b9770e)', package: 'var(--t-15803d)', asset: 'var(--t-5b21b6)', todo: 'var(--t-0f766e)', hts: 'var(--t-6d28d9)', leave: 'var(--t-be185d)', trip: 'var(--t-0e7490)', meeting: 'var(--t-2563eb)' };
   constructor(api) {
     this.api = api; this.events = []; this.err = ''; this.off = new Set();
     try { this.off = new Set(JSON.parse(localStorage.getItem('calOff') || '[]')); } catch { /* bỏ qua */ }

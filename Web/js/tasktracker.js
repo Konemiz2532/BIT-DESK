@@ -378,6 +378,8 @@ class TaskTracker {
           <span class="v">${t.result ? e(t.result) : this.files(t, 'result') ? '' : '<span class="td-muted">Chưa có kết quả</span>'}${this.fileLinks(t, 'result')}</span>
           <span class="k"><i class="fa-regular fa-note-sticky"></i>Ghi chú</span>
           <span class="v">${t.note ? e(t.note) : this.files(t, 'note') ? '' : '<span class="td-muted">Chưa có ghi chú</span>'}${this.fileLinks(t, 'note')}</span>
+          ${t.trip ? `<span class="k"><i class="fa-solid fa-plane-departure"></i>Công tác</span>
+          <span class="v"><a class="hq-tasklink ${e(t.trip.status)}" href="leaves.html?id=${t.trip.id}">${e(t.trip.state_label)}</a> ${e(t.trip.place)} <small>· ${t.trip.from_day.split('-').reverse().join('/')}${t.trip.to_day !== t.trip.from_day ? ' – ' + t.trip.to_day.split('-').reverse().join('/') : ''}</small></span>` : ''}
         </div>
         <div class="td-ck" data-ck></div>
       </div>
@@ -454,20 +456,26 @@ class TaskTracker {
         <div class="wide st-toggles">
           <label class="st-toggle reject"><input type="checkbox" name="reject"${t && t.reject ? ' checked' : ''}><i class="fa-solid fa-ban"></i><span>Từ chối hồ sơ</span></label>
         </div>
+        ${!t && m.hrTrip && window.HrReq ? `<div class="wide hq-tripbox"><label class="st-toggle trip"><input type="checkbox" name="trip_on"><i class="fa-solid fa-plane-departure"></i><span>Đi công tác — tạo lịch công tác và gửi lãnh đạo duyệt</span></label>${HrReq.tripFields()}</div>` : ''}
       </div>
       <p class="hint"><i class="fa-solid fa-circle-info"></i> Không có ngày kết thúc = nhiệm vụ thường xuyên. Ngày bắt đầu sau hôm nay = lên lịch. File đính kèm: Word, Excel, PDF, zip, ảnh; tối đa 20 MB mỗi file, 10 file mỗi mục.</p>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">${t ? 'Lưu' : 'Thêm nhiệm vụ'}</button></div></form>`;
     d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
     const f = d.querySelector('form'), att = this.attachForm(d, t);
+    // Lần 367 (QLNS 1b): tick "Đi công tác" → hiện ô đoàn; ngày đi / về lấy sẵn từ ngày bắt đầu / hạn của nhiệm vụ
+    const tripBox = d.querySelector('.hq-tripbox'), tripOn = tripBox && f.elements.trip_on, trip = tripBox ? HrReq.tripBind(tripBox.querySelector('[data-trip]'), {}) : null;
+    if (trip) { trip.on(false); tripOn.onchange = () => { trip.on(tripOn.checked); if (tripOn.checked) trip.set(f.elements.start_date.value, f.elements.deadline.value || f.elements.start_date.value); }; }
     f.onsubmit = async ev => {
       ev.preventDefault();
       const v = Object.fromEntries(new FormData(f)), b = f.querySelector('button:not([type=button])');
       v.reject = f.elements.reject.checked; v.owner_id = +v.owner_id; v.dl_hour = +v.dl_hour; // tiến độ không nhập trên web: tạo mới mặc định 60% (máy chủ), sửa thì giữ nguyên
+      delete v.trip_on; if (trip && tripOn.checked) v.trip = trip.get();
       b.disabled = true;
       try {
         const r = t ? await this.api.updateTask(t.id, v) : await this.api.createTask(v);
         const bad = await att.save(t ? t.id : r.id); // file: xóa file đã bỏ, tải lên file mới — sau khi đã lưu nhiệm vụ (nhiệm vụ mới mới có id)
-        d.close(); Utils.toast(t ? 'Đã lưu nhiệm vụ' : 'Đã thêm nhiệm vụ'); await this.load();
+        d.close(); Utils.toast(t ? 'Đã lưu nhiệm vụ' : r.trip ? 'Đã thêm nhiệm vụ và gửi yêu cầu công tác cho lãnh đạo duyệt' : 'Đã thêm nhiệm vụ'); await this.load();
+        if (r.trip_error) Dlg.alert(r.trip_error);
         if (bad.length) Dlg.alert('Nhiệm vụ đã lưu, nhưng có file chưa xử lý được:\n' + bad.join('\n'));
       } catch (err) { Dlg.alert(err.message); }
       b.disabled = false;
