@@ -37,3 +37,9 @@ html[data-theme="dark"] body.ats.hts.hr { --sk-page: #1a1015; --sk-card: #2a1a22
 .hr-tg .hr-ch { font-size: 11px; transition: transform .15s; opacity: .7; }
 .hr-tg.shut .hr-ch { transform: rotate(-90deg); }
 .hr-tg .hr-n { margin-left: auto; font-weight: 600; font-size: 12px; color: var(--sk-mut); background: var(--sk-card); padding: 1px 8px; border-radius: 99px; }
+
+/* ===== Lần 368 (QLNS đợt 1c): Lịch nghỉ, Tổng hợp tháng, cảnh báo ===== */
+.hr-note.bad { background: var(--b-fee2e2); color: var(--t-b91c1c); }
+.hr-cal-i { display: inline-block; margin: 2px 2px 2px 0; }
+tr.hr-off > td { background: var(--sk-zebra); }
+tr.hr-tot > td { font-weight: 750; border-top: 2px solid var(--sk-line); }

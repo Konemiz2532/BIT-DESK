@@ -7,7 +7,7 @@ window.PageInit = api => {
 
   const drawTabs = () => {
     $('lvTabs').innerHTML = TABS().map(([k, l]) => `<button type="button" class="lv-tab${k === tab ? ' on' : ''}${k === 'todo' && todoN ? ' warn' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}${k === 'todo' ? ` <b>${todoN}</b>` : ''}</button>`).join('');
-    $('lvAdd').hidden = $('lvTrip').hidden = !!meta.root;
+    $('lvAdd').hidden = $('lvTrip').hidden = $('lvOt').hidden = !!meta.root;
   };
   const drawBal = () => {
     const b = meta.balance, box = $('lvBal'); box.innerHTML = '';
@@ -34,18 +34,19 @@ window.PageInit = api => {
   };
   const load = async () => {
     try {
-      meta = await call('GET', '/api/hr/requests/meta'); todoN = meta.todo;
+      meta = await call('GET', '/api/hr/requests/meta'); todoN = meta.todo; window.dispatchEvent(new Event('hr-todo'));
       if (!TABS().some(t => t[0] === tab)) tab = TABS()[0][0];
       const r = await call('GET', `/api/hr/requests?scope=${tab}&limit=200`); if (dead) return; items = r.items;
       drawTabs(); drawBal(); drawList(); if (!$('lvLedger').firstChild) drawLedger(); Utils.showError('');
     } catch (e) {
-      if (dead) return; $('lvList').innerHTML = `<div class="lv-empty">${esc(e.status === 403 ? 'Quản lý nhân sự chưa được bật cho đơn vị của bạn, hoặc tài khoản chưa thuộc đơn vị nào.' : e.message)}</div>`; $('lvAdd').hidden = $('lvTrip').hidden = true; $('lvTabs').innerHTML = '';
+      if (dead) return; $('lvList').innerHTML = `<div class="lv-empty">${esc(e.status === 403 ? 'Quản lý nhân sự chưa được bật cho đơn vị của bạn, hoặc tài khoản chưa thuộc đơn vị nào.' : e.message)}</div>`; $('lvAdd').hidden = $('lvTrip').hidden = $('lvOt').hidden = true; $('lvTabs').innerHTML = '';
     }
   };
   document.addEventListener('click', async ev => {
     if (dead || !$('page-leaves')) return;
     const t = ev.target.closest('.lv-tab'); if (t) { tab = t.dataset.tab; $('lvLedger').innerHTML = ''; return load(); }
     if (ev.target.closest('#lvAdd')) return HrReq.leaveForm({ onSaved: () => { tab = 'mine'; $('lvLedger').innerHTML = ''; load(); } }).catch(e => Dlg.alert(e.message));
+    if (ev.target.closest('#lvOt')) return HrReq.otForm({ onSaved: () => { tab = 'mine'; $('lvLedger').innerHTML = ''; load(); } }).catch(e => Dlg.alert(e.message));
     if (ev.target.closest('#lvTrip')) return HrReq.tripForm({ onSaved: () => { tab = 'mine'; $('lvLedger').innerHTML = ''; load(); } });
     const o = ev.target.closest('[data-open]'); if (o) return HrReq.open(+o.dataset.open, () => { $('lvLedger').innerHTML = ''; load(); }).catch(e => Dlg.alert(e.message));
     const b = ev.target.closest('button[data-hq]'); if (!b || !b.closest('#lvList')) return;

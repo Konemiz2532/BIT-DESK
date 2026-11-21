@@ -200,6 +200,14 @@ const Account = {
     }
   },
 
+  /** Lần 368 (QLNS 1c): số đơn đang chờ MÌNH duyệt hiện trên mục "Đơn từ" của thanh bên; làm mới mỗi phút và khi trang Đơn từ vừa xử lý xong (sự kiện hr-todo); 403 (chưa bật QLNS) thì thôi hỏi */
+  hrBadge(u) {
+    const a = document.querySelector('.app-sidebar a[href="leaves.html"]'); if (!a || this._hrBadge || (u.features && u.features.hr === false) || u.role === 'root') return;
+    const b = this._hrBadge = document.createElement('span'); b.className = 'nav-count'; b.hidden = true; b.setAttribute('aria-label', 'Đơn chờ bạn duyệt'); a.append(b);
+    let timer = 0; const poll = () => fetch('/api/hr/requests/meta', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'qlcv' } }).then(r => { if (!r.ok) { clearInterval(timer); return null; } return r.json(); }).then(m => { if (m) { b.textContent = m.todo > 99 ? '99+' : m.todo; b.hidden = !m.todo; } }).catch(() => { });
+    poll(); timer = setInterval(() => { if (!document.hidden) poll(); }, 60000); window.addEventListener('hr-todo', poll);
+  },
+
   /** Cập nhật ô tài khoản trên thanh trên cùng (gọi lại sau khi đổi tên / avatar) */
   /** Lần 196: QLTS bật → gỡ các mục chứng thư cũ (đã chuyển sang Quản lý tài sản); mục "Quản lý tài sản" chỉ hiện với người có quyền (root, quản trị viên, người được phân nhóm) */
   qlts(u) {
@@ -222,7 +230,7 @@ const Account = {
     document.body.classList.toggle('tier-otp', otp);
     const pkg = !otp && (isAdminRole(u.role) || Role.isLead(u) || Role.isProv(u) || see.some(d => CONFIG.PKG_DUTIES.some(c => c.toLowerCase() === d.code.toLowerCase())));
     document.body.classList.toggle('duty-pkg', pkg);
-    this.applyFeatures(u); this.applyProv(u);
+    this.applyFeatures(u); this.applyProv(u); this.hrBadge(u);
     this.addTaskButton(u);
     const btn = document.getElementById('btnAccount'), name = document.createElement('span');
     name.className = 'acc-btn-name'; name.textContent = u.fullName;

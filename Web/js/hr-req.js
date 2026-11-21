@@ -31,7 +31,12 @@
         : '<button type="button" class="hq-btn ghost" data-hq="reject">Từ chối</button>' + (c.sign_mode !== 'required' ? '<button type="button" class="hq-btn" data-hq="approve"><i class="fa-solid fa-check" aria-hidden="true"></i> Đồng ý</button>' : '')
           + (c.sign_mode !== 'off' ? '<button type="button" class="hq-btn sign" data-hq="sign"><i class="fa-solid fa-signature" aria-hidden="true"></i> Ký số và đồng ý</button>' : '')) : '';
       const more = opt.open ? `<button type="button" class="hq-btn ghost lv-open" data-open="${c.id}"><i class="fa-regular fa-eye" aria-hidden="true"></i> Chi tiết</button>` : '';
-      const trip = c.kind === 'trip', head = trip
+      const trip = c.kind === 'trip', ot = c.kind === 'ot', head = ot
+        ? `<div class="hq-who"><b>${esc(c.subject.name)}</b>${c.subject.unit ? ` <small>· ${esc(c.subject.unit)}</small>` : ''}${c.proxy ? ` <small>· nhập hộ bởi ${esc(c.by_name)}</small>` : ''}</div>
+        <div class="hq-line"><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(span(c))}${c.after_the_fact ? ' <span class="hq-flag">Xin duyệt bổ sung</span>' : ''}</div>
+        <div class="hq-line"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${esc(c.ot_from)} – ${esc(c.ot_to)} <b>· ${fmtN(c.ot_hours)} giờ</b> <small>(${esc(c.ot_type_label)})</small></div>
+        ${c.reason ? `<div class="hq-line"><i class="fa-regular fa-comment" aria-hidden="true"></i> ${esc(c.reason)}</div>` : ''}`
+        : trip
         ? `<div class="hq-who"><b>${esc(c.by_name)}</b> <small>đề nghị cho ${c.people.length} người đi công tác</small></div>
         <div class="hq-line"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> <b>${esc(c.place)}</b></div>
         <div class="hq-line"><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(span(c))} <b>· ${fmtN(c.days)} ngày làm việc</b>${c.include_off_days ? ' <small>(gồm ngày nghỉ)</small>' : ''}${c.after_the_fact ? ' <span class="hq-flag">Xin duyệt bổ sung</span>' : ''}</div>
@@ -43,7 +48,7 @@
         <div class="hq-line"><i class="fa-solid fa-tag" aria-hidden="true"></i> ${esc(c.type_label)}${c.after_the_fact ? ' <span class="hq-flag">Xin duyệt bổ sung</span>' : ''}</div>
         ${c.reason ? `<div class="hq-line"><i class="fa-regular fa-comment" aria-hidden="true"></i> ${esc(c.reason)}</div>` : c.reason_hidden ? '<div class="hq-line muted"><i class="fa-solid fa-lock" aria-hidden="true"></i> Lý do chỉ người duyệt và Nhân sự xem được</div>' : ''}`;
       return `<div class="hq-card ${esc(c.status)}${trip ? ' trip' : ''}" data-hid="${c.id}">
-        <div class="hq-head"><i class="fa-solid ${trip ? 'fa-plane-departure' : 'fa-calendar-check'}" aria-hidden="true"></i> ${esc(c.kind_label)} #${c.id} ${badge(c)}</div>
+        <div class="hq-head"><i class="fa-solid ${trip ? 'fa-plane-departure' : ot ? 'fa-business-time' : 'fa-calendar-check'}" aria-hidden="true"></i> ${esc(c.kind_label)} #${c.id} ${badge(c)}</div>
         ${head}
         ${c.balance_after != null && c.status === 'pending' ? `<div class="hq-line muted"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Quỹ phép còn ${fmtN(c.balance_after)} ngày (đã trừ đơn chờ duyệt)</div>` : ''}
         ${c.status === 'rejected' || c.status === 'revoked' ? `<div class="hq-note"><b>${c.status === 'revoked' ? 'Thu hồi' : 'Từ chối'}${c.decided_by ? ' bởi ' + esc(c.decided_by) : ''}:</b> ${esc(c.decide_reason || '')}</div>` : ''}
@@ -152,6 +157,45 @@
       d.showModal(); d.querySelector('[data-t="from"]').focus();
     },
 
+    /** Hộp "Đăng ký làm thêm giờ" (Lần 368, đợt 1c): xem trước số giờ + loại ngày + tổng tháng / năm theo Điều 107 */
+    async otForm({ forUser = null, people = null, onSaved = null } = {}) {
+      const meta = await call('GET', '/api/hr/requests/meta'), d = document.createElement('dialog'); d.className = 'hq-dlg hq-form'; const L = meta.otLimits || {};
+      const today = new Date(), p2 = n => String(n).padStart(2, '0'), iso = `${today.getFullYear()}-${p2(today.getMonth() + 1)}-${p2(today.getDate())}`;
+      d.innerHTML = `<form><div class="hq-dh"><h3>${forUser ? 'Nhập hộ đơn làm thêm giờ' : 'Đăng ký làm thêm giờ'}</h3><button type="button" class="hq-x" aria-label="Đóng" data-x><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <div class="hq-db">
+          ${forUser ? `<p class="hq-line"><i class="fa-solid fa-user" aria-hidden="true"></i> Cho <b>${esc(forUser.name)}</b> (vẫn phải qua duyệt)</p>` : ''}
+          ${people ? `<label class="hq-l">Nhập hộ cho<select name="subject" class="hq-in" required><option value="">— Chọn người —</option>${people.map(x => `<option value="${x.id}">${esc(x.name)}${x.up ? ' — ' + esc(x.up) : ''}</option>`).join('')}</select></label>` : ''}
+          <label class="hq-l">Ngày làm thêm<input type="date" name="ot_day" class="hq-in" value="${iso}" required></label>
+          <div class="hq-row"><label class="hq-l">Từ giờ<input type="time" name="ot_from" class="hq-in" value="17:00" required></label><label class="hq-l">Đến giờ<input type="time" name="ot_to" class="hq-in" value="19:00" required></label></div>
+          <label class="hq-l">Loại ngày <small>(hệ thống tự nhận theo lịch, đổi được)</small><select name="ot_day_type" class="hq-in"><option value="">Tự nhận</option>${Object.entries(meta.otTypes || {}).map(([k, v]) => `<option value="${k}">${esc(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+          <label class="hq-l">Công việc / lý do *<textarea name="reason" class="hq-in" rows="2" maxlength="500" required placeholder="Ví dụ: hoàn thiện báo cáo gửi Sở trước hạn"></textarea></label>
+          <div class="hq-pv" aria-live="polite"></div><div class="hq-err" role="alert" hidden></div>
+          <p class="hq-hint"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Giới hạn (Điều 107 Bộ luật Lao động 2019): ngày thường tối đa ${fmtN(L.day ? L.day.normal : 4)} giờ, ngày nghỉ / lễ tối đa ${fmtN(L.day ? L.day.weekend : 8)} giờ, ${L.month || 40} giờ/tháng, ${L.year || 200} giờ/năm. ${L.block ? 'Vượt giới hạn thì không gửi được.' : 'Vượt giới hạn chỉ hiện cảnh báo.'} Chỉ giờ làm thêm đã duyệt mới được tính lương.</p>
+        </div>
+        <div class="hq-df"><button type="button" class="hq-btn ghost" data-x>Hủy</button><button type="submit" class="hq-btn" data-ok><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Gửi duyệt</button></div></form>`;
+      document.body.appendChild(d);
+      const f = d.querySelector('form'), el = n => f.elements[n], pv = d.querySelector('.hq-pv'), err = d.querySelector('.hq-err'), warn = m => { err.textContent = m; err.hidden = !m; };
+      const subj = () => forUser ? forUser.id : people ? +el('subject').value || 0 : 0;
+      const body = () => ({ ot_day: el('ot_day').value, from_day: el('ot_day').value, ot_from: el('ot_from').value, ot_to: el('ot_to').value, ot_day_type: el('ot_day_type').value, reason: el('reason').value, ...(subj() ? { subject_user_id: subj(), user_id: subj() } : {}) });
+      let seq = 0;
+      const sync = async () => {
+        const my = ++seq; if (!el('ot_day').value || !el('ot_from').value || !el('ot_to').value || (people && !subj())) { pv.innerHTML = ''; return; }
+        try {
+          const r = await call('POST', '/api/hr/requests/preview', { kind: 'ot', ...body() }); if (my !== seq) return;
+          pv.innerHTML = `<div><b>${fmtN(r.hours)} giờ</b> · ${esc(r.type_label)}${el('ot_day_type').value === '' ? ' <small>(tự nhận)</small>' : ''}${r.after_the_fact ? ' · <span class="hq-flag">xin duyệt bổ sung</span>' : ''}</div><small>Cộng dồn tháng này: ${fmtN(r.month)} giờ · năm nay: ${fmtN(r.year)} giờ (tính cả đơn đang chờ duyệt)</small>${r.warns.map(w => `<div class="${r.block ? 'bad' : 'hq-warnline'}">${esc(w)}</div>`).join('')}`;
+        } catch (e) { if (my === seq) pv.innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+      };
+      f.addEventListener('input', sync); sync();
+      let closing = false; const shut = () => { if (closing) return; closing = true; if (d.open) d.close(); };
+      d.addEventListener('close', () => d.remove()); d.addEventListener('click', ev => { if (ev.target === d || ev.target.closest('[data-x]')) shut(); });
+      f.addEventListener('submit', async ev => {
+        ev.preventDefault(); warn(''); const ok = d.querySelector('[data-ok]'); ok.disabled = true;
+        try { const r = await call('POST', '/api/hr/requests', { kind: 'ot', ...body() }); shut(); Utils.toast && Utils.toast('Đã gửi đơn làm thêm giờ — chờ lãnh đạo duyệt'); onSaved && onSaved(r); }
+        catch (e) { warn(e.message); ok.disabled = false; }
+      });
+      d.showModal(); el('ot_from').focus();
+    },
+
     /** Hộp "Xin nghỉ phép" (người dùng tự xin; Nhân sự nhập hộ khi truyền forUser = { id, name }) */
     async leaveForm({ forUser = null, people = null, onSaved = null } = {}) {
       const meta = await call('GET', '/api/hr/requests/meta'), d = document.createElement('dialog'); d.className = 'hq-dlg hq-form';
@@ -199,6 +243,6 @@
       d.showModal(); el('from_day').focus();
     }
   };
-  const ACT = { create: 'tạo đơn', create_proxy: 'nhập hộ đơn', approve: 'duyệt', reject: 'từ chối', cancel: 'huỷ đơn', cancel_request: 'xin huỷ đơn đã duyệt', cancel_approve: 'đồng ý huỷ', cancel_reject: 'không đồng ý huỷ', revoke: 'thu hồi', edit: 'sửa nơi đến / mục đích', edit_schedule: 'sửa ngày / danh sách đoàn', no_approver: 'chưa có người duyệt' };
+  const ACT = { create: 'tạo đơn', create_proxy: 'nhập hộ đơn', approve: 'duyệt', reject: 'từ chối', cancel: 'huỷ đơn', cancel_request: 'xin huỷ đơn đã duyệt', cancel_approve: 'đồng ý huỷ', cancel_reject: 'không đồng ý huỷ', revoke: 'thu hồi', edit: 'sửa nơi đến / mục đích', remind: 'nhắc duyệt', edit_schedule: 'sửa ngày / danh sách đoàn', no_approver: 'chưa có người duyệt' };
   window.HrReq = HrReq;
 })();

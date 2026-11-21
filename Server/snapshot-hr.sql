@@ -61,3 +61,4 @@ CREATE INDEX IF NOT EXISTS hr_req_subject ON hr_requests (subject_user_id, statu
 CREATE INDEX IF NOT EXISTS hr_reqlog_req ON hr_request_log (request_id);
 
 CREATE INDEX IF NOT EXISTS hr_reqsign_req ON hr_request_signs (request_id);
+CREATE TABLE IF NOT EXISTS hr_remind_sent (k TEXT PRIMARY KEY, at INTEGER NOT NULL);

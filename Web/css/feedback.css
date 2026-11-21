@@ -206,3 +206,7 @@ textarea.hq-in { resize: vertical; min-height: 72px; } .hq-in:focus, .hq-in:focu
 @media (max-width: 520px) { .hq-trip .hq-row { flex-direction: column; gap: 0; } .lv-btns { width: 100%; } .lv-btns .btn { flex: 1; } }
 .form-grid label.st-toggle.trip { white-space: normal; align-items: center; line-height: 1.35; }   /* chữ dài, cho xuống dòng ở điện thoại */
 .form-grid label.hq-chk, label.hq-chk { flex-direction: row; align-items: flex-start; gap: 10px; }
+.hq-warnline { margin-top: 4px; padding: 6px 10px; border-radius: 10px; background: var(--b-fef3c7); color: var(--t-92400e); font-size: 13px; font-weight: 600; }
+.hq-pv .bad { display: block; margin-top: 4px; color: var(--t-b91c1c); font-weight: 650; }
+.nav-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--b-dc2626); color: var(--b-ffffff); font-size: 11.5px; font-weight: 800; line-height: 1; }
+.nav-count[hidden] { display: none; }

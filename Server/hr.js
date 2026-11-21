@@ -109,8 +109,36 @@ function detail(c, u, r, v) {
   return out;
 }
 
+// ===== Nhập Excel hồ sơ nhân viên =====
+const IMP_HEAD = ['Tên đăng nhập', 'Mã nhân viên', 'Mã chấm công', 'Ngày vào làm (dd/mm/yyyy)', 'Trạng thái', 'Mã số thuế', 'Số CCCD', 'Ghi chú'];
+/** Ngày từ ô Excel: dd/mm/yyyy, yyyy-mm-dd hoặc số ngày của Excel → yyyy-mm-dd ('' nếu trống, null nếu sai) */
+function impDay(v) {
+  v = String(v ?? '').trim(); if (!v) return '';
+  let m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(v); if (m) { const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[1] ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return isNaN(Date.parse(v)) ? null : v;
+  if (/^\d{5}$/.test(v)) return new Date(Date.UTC(1899, 11, 30) + +v * 864e5).toISOString().slice(0, 10);
+  return null;
+}
+function importPlan(c, rows) {
+  const ready = [], errors = [], seenUser = new Set(), seenCode = new Map();
+  if (!rows.length || String(rows[0][0] || '').trim() !== IMP_HEAD[0]) return { ready, errors: [{ row: 1, msg: 'Dòng đầu phải là tiêu đề đúng theo mẫu (cột A: "Tên đăng nhập"). Hãy tải mẫu.' }] };
+  rows.slice(1).forEach((r, i) => {
+    const n = i + 2; if (!r.some(x => String(x || '').trim())) return;
+    const un = txt(r[0], 60).toLowerCase(), ur = un && adb.prepare("SELECT id, username, full_name, position, role, active, department_id, org_id FROM users WHERE lower(username) = ? AND role <> 'root'").get(un);
+    if (!ur) return errors.push({ row: n, msg: `Không có tài khoản "${r[0] || ''}".` });
+    const legal = rowInfo(c, ur).legal; if (!c.root && legal !== c.L) return errors.push({ row: n, msg: `"${un}" không thuộc đơn vị của bạn.` });
+    if (!legal) return errors.push({ row: n, msg: `"${un}" chưa thuộc đơn vị pháp nhân nào.` });
+    if (seenUser.has(ur.id)) return errors.push({ row: n, msg: `"${un}" xuất hiện hai lần trong file.` }); seenUser.add(ur.id);
+    const jd = impDay(r[3]); if (jd === null) return errors.push({ row: n, msg: 'Ngày vào làm không hợp lệ (dùng dd/mm/yyyy).' });
+    const status = txt(r[4], 20) || 'Đang làm'; if (!STATUSES.includes(status)) return errors.push({ row: n, msg: `Trạng thái phải là: ${STATUSES.join(' / ')}.` });
+    const code = txt(r[1], 30); if (code) { const k = legal + ':' + code; if (seenCode.has(k)) return errors.push({ row: n, msg: `Mã nhân viên "${code}" trùng dòng ${seenCode.get(k)}.` }); seenCode.set(k, n); if (hdb.prepare('SELECT 1 FROM hr_employees WHERE legal_id = ? AND emp_code = ? AND user_id <> ?').get(legal, code, ur.id)) return errors.push({ row: n, msg: `Mã nhân viên "${code}" đã có người dùng trong đơn vị.` }); }
+    ready.push({ row: n, user_id: ur.id, legal, username: ur.username, name: ur.full_name || ur.username, update: !!profileOf(ur.id), v: { emp_code: code, att_code: txt(r[2], 30), join_day: jd, status, tax_code: txt(r[5], 20), id_no: txt(r[6], 20), note: txt(r[7], 500) } });
+  });
+  return { ready, errors };
+}
+
 // ===== API =====
-async function handle(req, res, p, u, { readBody, send }) {
+async function handle(req, res, p, u, { readBody, readRaw, send }) {
   if (p !== '/api/hr' && !p.startsWith('/api/hr/')) return false;
   const ok = (code, o) => (send(res, code, o), true), m = req.method, q = new URL(req.url, 'http://x').searchParams;
   if (!enabledFor(u)) return ok(403, { error: 'Chức năng Quản lý nhân sự chưa được bật cho đơn vị của bạn.' });
@@ -120,7 +148,7 @@ async function handle(req, res, p, u, { readBody, send }) {
     const c = ctxOf(u); if (!c.root && c.L === 0) return ok(403, { error: 'Tài khoản chưa thuộc đơn vị nào nên chưa dùng được Quản lý nhân sự.' });
     const ft = features.map(org.of(u), org.defaultOrgId());
     const mine = legalIdFor => (c.root ? legalIdFor : c.L);
-    if (p.startsWith('/api/hr/requests') || p.startsWith('/api/hr/leave/') || p === '/api/hr/settings' || p === '/api/hr/marks') { if (await require('./hr-req').handle(c, u, req, p, m, q, ok, readBody)) return true; }   // Lần 366: đơn từ + quỹ phép (hr-req.js)
+    if (p.startsWith('/api/hr/requests') || p.startsWith('/api/hr/leave/') || p === '/api/hr/settings' || p === '/api/hr/marks') { if (await require('./hr-req').handle(c, u, req, p, m, q, ok, readBody, res)) return true; }   // Lần 366: đơn từ + quỹ phép (hr-req.js)
 
     if (p === '/api/hr/meta' && m === 'GET') {
       const legals = c.root ? [...c.t.by.values()].filter(n => n.legal || n.level === 1).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'vi')).map(n => ({ id: n.id, name: n.name })) : [];
@@ -150,6 +178,27 @@ async function handle(req, res, p, u, { readBody, send }) {
         .filter(x => (!k || `${x.name} ${x.username} ${x.emp_code} ${x.unit}`.toLowerCase().includes(k)) && (!st || (st === '__none' ? !x.has_profile : x.status === st)))
         .sort((a, b) => a.ord - b.ord || a.name.localeCompare(b.name, 'vi'));   // gom theo cơ quan → đơn vị → tên
       return ok(200, { total: items.length, items });
+    }
+
+    // ----- Nhập hồ sơ nhân viên từ Excel (Lần 368): mẫu → xem trước → ghi (chỉ Nhân sự; người thuộc pháp nhân mình, khớp theo tên đăng nhập) -----
+    if (p === '/api/hr/import/template' && m === 'GET') {
+      if (!c.hr) return ok(403, { error: 'Chỉ vai trò Nhân sự nhập được hồ sơ từ Excel.' });
+      const buf = require('./xlsx-write').writeXlsx({ name: 'Hồ sơ nhân viên', head: IMP_HEAD, widths: [22, 16, 16, 18, 14, 16, 18, 30], rows: [['nguyenvana', 'NV001', '0001', '01/03/2024', 'Đang làm', '', '', 'Ví dụ — xoá dòng này trước khi nhập']] });
+      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="Mau-ho-so-nhan-vien.xlsx"', 'Cache-Control': 'no-store' }); res.end(buf); return true;
+    }
+    if (p === '/api/hr/import' && m === 'POST') {
+      if (!c.hr) return ok(403, { error: 'Chỉ vai trò Nhân sự nhập được hồ sơ từ Excel.' });
+      let rows; try { rows = require('./xlsx-read').readXlsx(await readRaw(req, 8 * 1048576)); } catch { return ok(400, { error: 'Không đọc được file. Hãy dùng file .xlsx theo mẫu.' }); }
+      const r = importPlan(c, rows), apply = q.get('apply') === '1';
+      if (apply) {
+        const now = Date.now(); hdb.exec('BEGIN');
+        try { for (const x of r.ready) { const cur = profileOf(x.user_id), v = x.v;
+          if (cur) hdb.prepare('UPDATE hr_employees SET emp_code = ?, att_code = ?, join_day = ?, status = ?, tax_code = ?, id_no = ?, note = ?, updated_at = ? WHERE user_id = ?').run(v.emp_code, v.att_code, v.join_day, v.status, v.tax_code, v.id_no, v.note, now, x.user_id);
+          else hdb.prepare('INSERT INTO hr_employees (user_id, legal_id, emp_code, att_code, join_day, leave_day, status, tax_code, id_no, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(x.user_id, x.legal, v.emp_code, v.att_code, v.join_day, '', v.status, v.tax_code, v.id_no, v.note, now, now); }
+          hdb.exec('COMMIT'); } catch (e) { hdb.exec('ROLLBACK'); throw e; }
+        auth.audit(u, 'hr_import', r.ready.length + ' hồ sơ nhân viên', req);
+      }
+      return ok(200, { applied: apply, ready: r.ready.map(x => ({ row: x.row, username: x.username, name: x.name, update: x.update, ...x.v })), errors: r.errors, total: r.ready.length + r.errors.length });
     }
 
     const me = p.match(/^\/api\/hr\/employees\/(\d+)(?:\/(contracts|dependents))?$/);
