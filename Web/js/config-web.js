@@ -1,6 +1,6 @@
 // js/config-web.js — cấu hình của GIAO DIỆN WEB (dropdown, màu, số dòng mỗi trang...)
 const CONFIG = {
-  VERSION: '12.19.3',                         // số phiên bản hiện ở chân trang (major.minor.patch) — CHỈ sửa ở đây
+  VERSION: '12.19.6',                         // số phiên bản hiện ở chân trang (major.minor.patch) — CHỈ sửa ở đây
   AUTHOR: 'Konemiz2532',                     // tên tác giả ở dòng "Phát triển bởi" (thanh bên) — CHỈ sửa ở đây
   API_BASE: '',                              // cùng địa chỉ với server (http://localhost:3000)
   DEMO: location.protocol === 'file:',       // mở thẳng file .html → chạy dữ liệu mẫu, không cần server

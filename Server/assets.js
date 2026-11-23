@@ -367,6 +367,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
     if (p === '/api/assets/cks' && m === 'GET') { send(res, 200, db.prepare(`${CKS_SELECT}${org.only(u, 'a.org_id')} ORDER BY a.id`).all().map(r => mask(r, u))); return true; }
     if (p === '/api/assets/cks' && m === 'POST') {
       const d = cleanCks(await readBody(req)); if (!d.name) return no(400, 'Thiếu tên chứng thư số');
+      if (!d.issuer && d.type) d.issuer = ctsImport.issuerOf(d.type);   // loại có chữ "MẬT" → Văn phòng Tỉnh ủy cấp; các loại còn lại → Cục cấp
       if (d.password && !secretOk(u)) { send(res, 403, secretErr(u)); return true; }
       const oid = org.mine(u); let id; tx(() => { id = createCks(u, d, oid); ensureUnit(d.manager, oid); });
       auth.audit(u, 'cks_create', `#${id} "${d.name}"${d.password ? ' (có đặt mật khẩu)' : ''}`, req);
@@ -384,6 +385,7 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       const d = cleanCks(await readBody(req));
       if (!Object.keys(d).length) return no(400, 'Không có trường nào để cập nhật');
       if ('name' in d && !d.name) return no(400, 'Tên chứng thư số không được để trống');
+      if ('type' in d && !('issuer' in d) && d.type !== old.type) d.issuer = ctsImport.issuerOf(d.type);   // đổi loại thiết bị → đơn vị cấp tự đổi theo
       if ('password' in d && d.password !== old.password && !secretOk(u)) { send(res, 403, secretErr(u)); return true; }
       if ('password' in d && d.password === old.password) delete d.password;
       // Mã thiết bị do Cục CTS cấp: đã có thì khóa (chỉ root sửa được, để chữa nhập nhầm); chưa có thì nhập một lần
@@ -398,8 +400,9 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       try { fileRows = ctsImport.parse(await readRaw(req)); } catch (e) { return no(400, e.message); }
       const result = ctsImport.plan(fileRows, db.prepare(`${CKS_SELECT}${org.only(u, 'a.org_id')} ORDER BY a.id`).all(), today());
       if (apply) {
-        tx(() => result.ready.forEach(x => saveCks(u, x.id, x.set, 'update')));
-        auth.audit(u, 'cts_import', `${result.ready.length} chứng thư`, req);
+        const oid = org.mine(u);
+        tx(() => { result.ready.forEach(x => saveCks(u, x.id, x.set, 'update')); result.created.forEach(x => { x.id = createCks(u, x.data, oid); ensureUnit(x.data.manager, oid); }); });
+        auth.audit(u, 'cts_import', `${result.ready.length} bổ sung, ${result.created.length} thêm mới`, req);
       }
       send(res, 200, { mode: apply ? 'apply' : 'preview', total: fileRows.length, ...result }); return true;
     }
@@ -415,9 +418,10 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, ({ TOKEN: 'token', MAT: 'mat', SIMPKI: 'simpki' })[minutesDoc.kindOf(chosen[0].type)], org.defaultOrgId()), onode = adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid);
       let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now, { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw err(e.message); }
       const code = txt(d.code, 60), ins = db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, minutes_code, by_user, note) VALUES (?, ?, ?, 'minutes', ?, ?, ?)");
-      tx(() => chosen.forEach(r => ins.run(r.id, r.org_id, Date.now(), code, u.id, `Xuất biên bản ${out.filename}`)));
+      const HANDED = 'ĐÃ BÀN GIAO', toHand = chosen.filter(r => !r.hstate || String(r.hstate).toUpperCase() === 'ĐANG LƯU TRỮ');   // xuất biên bản bàn giao xong: ĐANG LƯU TRỮ / chưa ghi → ĐÃ BÀN GIAO (không đụng chứng thư chờ / đã thu hồi)
+      tx(() => { chosen.forEach(r => ins.run(r.id, r.org_id, Date.now(), code, u.id, `Xuất biên bản ${out.filename}`)); toHand.forEach(r => saveCks(u, r.id, { hstate: HANDED })); });
       auth.audit(u, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
-      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'X-Handover-Filled': String(blank.length),
+      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'X-Handover-Filled': String(blank.length), 'X-Handed-Over': String(toHand.length),
         'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
       res.end(out.buffer); return true;
     }
@@ -655,8 +659,9 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   // ---- Excel: tải mẫu, xuất danh sách, import (xem trước → ghi)
   if (p === '/api/assets/import-template' && m === 'GET' && q.get('group') === 'cks') {   // Lần 334: file mẫu import chứng thư chờ cấp phát (đúng các cột cts-import.js đọc; không có cột Số định danh)
     if (!a.cks) return no(403, 'Nhóm Chứng thư chữ ký số chỉ dành cho người được phân nhóm này.');
-    sendXlsx(res, 'Mau-import-chung-thu-so.xlsx', writeXlsx({ name: 'Chứng thư số', head: ['Tên chứng thư chữ ký số', 'Tổ chức', 'Số hiệu CTCKS', 'Số hiệu thiết bị', 'Mật khẩu thiết bị'], widths: [34, 34, 22, 22, 20],
-      rows: [['Nguyễn Văn A (ví dụ — xóa dòng này)', 'Ủy ban nhân dân phường ...', 'BIT2600000', 'TK2600000', 'Mật khẩu thiết bị']] })); return true;
+    sendXlsx(res, 'Mau-import-chung-thu-so.xlsx', writeXlsx({ name: 'Chứng thư số', head: ['Tên chứng thư chữ ký số', 'Tổ chức', 'Số hiệu CTCKS', 'Số hiệu thiết bị', 'Mật khẩu thiết bị', 'Loại thiết bị', 'Đơn vị cấp', 'Số văn bản đề nghị', 'Thời gian nhận', 'Thời gian bàn giao', 'Tình trạng', 'Thay đổi về bàn giao', 'Ghi chú'],
+      widths: [34, 34, 22, 22, 20, 22, 36, 22, 16, 16, 16, 22, 28],
+      rows: [['Nguyễn Văn A (ví dụ — xóa dòng này)', 'Ủy ban nhân dân phường ...', 'BIT2600000', 'TK2600000', 'Mật khẩu thiết bị', 'CTS TỔ CHỨC', '', '123/ĐN-VP', '', '', '', '', '']] })); return true;
   }
   if (p === '/api/assets/import-template' && m === 'GET') {
     const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);

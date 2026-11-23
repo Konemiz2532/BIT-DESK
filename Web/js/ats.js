@@ -219,10 +219,10 @@
   async function exportDoc(code, rows) {
     try {
       const res = await req('POST', '/api/assets/cks/minutes', { code, ids: rows.map(r => r.id) }, true), m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get('Content-Disposition') || '');
-      const name = m ? decodeURIComponent(m[1]) : `BB_${code}.docx`, a = document.createElement('a'), filled = +res.headers.get('X-Handover-Filled') || 0;
+      const name = m ? decodeURIComponent(m[1]) : `BB_${code}.docx`, a = document.createElement('a'), filled = +res.headers.get('X-Handover-Filled') || 0, handed = +res.headers.get('X-Handed-Over') || 0;
       a.href = URL.createObjectURL(await res.blob()); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      toast(`Đã xuất ${name} (${rows.length} thiết bị)` + (filled ? ` · đã điền ngày bàn giao hôm nay cho ${filled} thiết bị` : ''));
-      if (filled) { await loadCks(); if ($('ctsTable')) drawCts(); else if ($('minTable')) drawMin(); }
+      toast(`Đã xuất ${name} (${rows.length} thiết bị)` + (filled ? ` · đã điền ngày bàn giao hôm nay cho ${filled} thiết bị` : '') + (handed ? ` · ${handed} thiết bị chuyển sang ĐÃ BÀN GIAO` : ''));
+      if (filled || handed) { await loadCks(); if ($('ctsTable')) drawCts(); else if ($('minTable')) drawMin(); }
     } catch (e) { toast('Không xuất được biên bản: ' + e.message, 'err'); }
   }
   function exportSel() { const rows = C.rows.filter(r => C.sel.has(r.id)); if (!rows.length) return toast('Chưa chọn thiết bị nào: tick vào một thiết bị của biên bản cần xuất.', 'err'); exportDoc(rows[0].minutes, rows); }
@@ -257,6 +257,10 @@
     };
     const b = openDlg(row ? 'Sửa chứng thư số' : 'Thêm chứng thư số', `<form class="as-fg" novalidate>${CKS_FORM.map(input).join('')}<p class="as-hint wide"><i class="fa-solid fa-circle-info"></i> Mã biên bản bàn giao tự sinh từ số văn bản, ngày bàn giao (chưa có thì lấy hôm nay, tự điền khi xuất biên bản) và đơn vị quản lý.${lockDev ? ' Mã thiết bị đã có nên khóa.' : ''}</p>
       <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
+    const tSel = b.querySelector('select[name="type"]'), iSel = b.querySelector('select[name="issuer"]');
+    const issuerOf = t => !t ? '' : /(^|\s)MẬT(\s|$)/i.test(t.normalize('NFC')) ? D.issuer[0] : D.issuer[1];   // loại có chữ "MẬT" → Văn phòng Tỉnh ủy cấp; còn lại → Cục cấp
+    const autoIssuer = () => { const v = issuerOf(tSel.value); if (v) iSel.value = v; };
+    tSel.addEventListener('change', autoIssuer); if (!row || !v.issuer) autoIssuer();
     dateInit(b); b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
     const mi = b.querySelector('[name="manager"]'), hint = b.querySelector('[data-newunit]'), lc = s => s.normalize('NFC').toLowerCase();
     const isNew = () => { const t = mi.value.trim().replace(/\s+/g, ' '); return !!t && !C.units.some(u => lc(u.name) === lc(t)); };
@@ -427,7 +431,7 @@
   // ----- Import file Cục CTS (mẫu: import.js cũ; chỉ bổ sung mã thiết bị / mã CTS / mật khẩu cho chứng thư CHỜ CẤP PHÁT)
   function importDlg(first) {   // first: file đã thả sẵn ở trang Nhập Excel → mở hộp và đọc luôn
     let buf = null, plan = null;
-    const b = openDlg('Import chứng thư chờ cấp phát', `<div class="as-imp"><p class="as-sub">File Excel (.xlsx) do Cục Chứng thực số trả về</p><div id="impMain"></div>
+    const b = openDlg('Import chứng thư số', `<div class="as-imp"><p class="as-sub">File Excel (.xlsx): file Cục Chứng thực số trả về hoặc file mẫu đủ các trường</p><div id="impMain"></div>
       <div class="fx-err" id="impErr" role="alert"></div><div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" id="impApply" disabled><i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách</button></div></div>`, { wide: true });
     b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); });
     const main = b.querySelector('#impMain'), apply = b.querySelector('#impApply'), err = b.querySelector('#impErr');
@@ -435,15 +439,16 @@
     const reset = () => {
       buf = plan = null; apply.disabled = true; apply.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách'; err.textContent = '';
       main.innerHTML = `<div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="cks"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" id="impDrop"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div>
-        <div class="as-how"><h5>Cách web xử lý file</h5><div><i class="fa-solid fa-link"></i><span>Ghép theo <b>tên chứng thư</b> với các chứng thư đang ở tình trạng <em>CHỜ CẤP PHÁT</em></span></div>
-        <div><i class="fa-solid fa-pen"></i><span>Bổ sung <b>mã thiết bị (token)</b>, <b>mã CTS</b>, <b>mật khẩu</b>; ghi <b>ngày nhận</b> là hôm nay nếu chưa có</span></div>
+        <div class="as-how"><h5>Cách web xử lý file</h5><div><i class="fa-solid fa-link"></i><span>Ghép theo <b>tên chứng thư</b> với chứng thư đang <em>CHỜ CẤP PHÁT</em> để bổ sung; <b>tên chưa có thì thêm mới</b></span></div>
+        <div><i class="fa-solid fa-pen"></i><span>Nhận đủ trường: mã thiết bị, mã CTS, mật khẩu, loại, đơn vị cấp, số văn bản, ngày nhận / bàn giao, tình trạng, ghi chú; ngày nhận mặc định là hôm nay</span></div>
         <div><i class="fa-solid fa-arrows-rotate"></i><span>Đổi tình trạng thành <b>ĐÃ NHẬN VỀ</b>; bàn giao đang trống chuyển thành <b>ĐANG LƯU TRỮ</b></span></div>
-        <div><i class="fa-solid fa-shield-halved ok"></i><span>Không thêm chứng thư mới, không ghi đè mã đã có</span></div></div>`;
+        <div><i class="fa-solid fa-shield-halved ok"></i><span>Không ghi đè dữ liệu đã có; tên đã có nhưng không còn chờ cấp phát thì bỏ qua (tránh nhân đôi)</span></div></div>`;
       dropZone(main.querySelector('#impDrop'), load, '.xlsx');
       main.querySelector('[data-tpl]').onclick = () => download('/api/assets/import-template?group=cks').catch(e => toast(e.message, 'err'));
     };
     const fileCard = (f, ok, msg) => `<div class="as-file${ok ? '' : ' bad'}"><span class="fi"><i class="fa-solid ${ok ? 'fa-file-excel' : 'fa-triangle-exclamation'}"></i></span><div><b>${esc(f.name)}</b><small>${msg}</small></div><button type="button" class="fx-btn sm" data-reset>Đổi file</button></div>`;
-    const lists = p => [p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} dòng sẽ được ghi</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
+    const lists = p => [(p.created || []).length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.created.length} chứng thư sẽ được THÊM MỚI</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Loại</th><th>Đơn vị cấp</th><th>Đơn vị quản lý</th><th>Mã thiết bị</th></tr></thead><tbody>${p.created.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.data.type)}</td><td>${esc(x.data.issuer)}</td><td>${esc(x.unit)}</td><td>${esc(x.data.device)}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
+      p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} chứng thư chờ cấp phát sẽ được BỔ SUNG</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
       p.skipped.length ? `<div class="as-coll"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.skipped.length} dòng bị bỏ qua (xem lý do)</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên</th><th>Lý do</th></tr></thead><tbody>${p.skipped.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''].join('');
     async function load(f) {
       err.textContent = '';
@@ -451,15 +456,15 @@
       main.innerHTML = fileCard(f, true, '<i class="fa-solid fa-spinner fa-spin"></i> Đang đọc file...'); apply.disabled = true;
       try {
         buf = await f.arrayBuffer(); plan = await req('POST', '/api/assets/cks/import?mode=preview', buf);
-        main.innerHTML = fileCard(f, true, `<i class="fa-solid fa-circle-check"></i> Đã đọc xong · ${kb(f)}`) + `<div class="as-istats"><div class="fx-card as-kpi"><small>Dòng trong file</small><b>${plan.total}</b></div><div class="fx-card as-kpi s"><small>Khớp chứng thư</small><b>${plan.ready.length}</b></div><div class="fx-card as-kpi w"><small>Không khớp</small><b>${plan.skipped.length}</b></div></div>${lists(plan)}`
-          + (plan.ready.length ? '<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Khi ghi: tình trạng → <b>ĐÃ NHẬN VỀ</b>, ngày nhận → hôm nay (nếu chưa có), bàn giao trống → <b>ĐANG LƯU TRỮ</b>.</p>' : '');
-        main.querySelector('[data-reset]').onclick = reset; apply.disabled = !plan.ready.length; apply.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách${plan.ready.length ? ` (${plan.ready.length})` : ''}`;
+        main.innerHTML = fileCard(f, true, `<i class="fa-solid fa-circle-check"></i> Đã đọc xong · ${kb(f)}`) + `<div class="as-istats"><div class="fx-card as-kpi"><small>Dòng trong file</small><b>${plan.total}</b></div><div class="fx-card as-kpi s"><small>Bổ sung</small><b>${plan.ready.length}</b></div><div class="fx-card as-kpi s"><small>Thêm mới</small><b>${plan.created.length}</b></div><div class="fx-card as-kpi w"><small>Bỏ qua</small><b>${plan.skipped.length}</b></div></div>${lists(plan)}`
+          + (plan.ready.length || plan.created.length ? '<p class="as-hint"><i class="fa-solid fa-circle-info"></i> Khi ghi: tình trạng → <b>ĐÃ NHẬN VỀ</b>, ngày nhận → hôm nay (nếu chưa có), <b>chưa có ngày bàn giao</b>, thay đổi về bàn giao → <b>ĐANG LƯU TRỮ</b>; đơn vị cấp tự điền theo loại thiết bị (có chữ MẬT → Văn phòng Tỉnh ủy, còn lại → Cục).</p>' : '');
+        main.querySelector('[data-reset]').onclick = reset; const nOk = plan.ready.length + plan.created.length; apply.disabled = !nOk; apply.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Ghi vào danh sách${nOk ? ` (${nOk})` : ''}`;
         main.querySelectorAll('.as-collh').forEach(h => { h.onclick = () => h.parentNode.classList.toggle('on'); });
       } catch (e) { main.innerHTML = fileCard(f, false, esc(e.message)); main.querySelector('[data-reset]').onclick = reset; apply.disabled = true; }
     }
     apply.onclick = async () => {
       apply.disabled = true;
-      try { const r = await req('POST', '/api/assets/cks/import?mode=apply', buf); dlg.close(); toast(`Đã nhận về ${r.ready.length} chứng thư`); if (location.hash.startsWith('#cks')) { await loadCks(); render(); } }
+      try { const r = await req('POST', '/api/assets/cks/import?mode=apply', buf); dlg.close(); toast(`Đã nhận về ${r.ready.length + r.created.length} chứng thư (${r.ready.length} bổ sung, ${r.created.length} thêm mới)`); if (location.hash.startsWith('#cks')) { await loadCks(); render(); } }
       catch (e) { err.textContent = e.message; apply.disabled = false; }
     };
     reset(); if (first) load(first);
@@ -629,7 +634,7 @@
       view.querySelectorAll('[data-tpl]').forEach(x => { x.onclick = () => download('/api/assets/import-template?group=' + x.dataset.tpl).catch(e => toast(e.message, 'err')); });
       view.querySelectorAll('[data-xl]').forEach(z => dropZone(z, f => xlImport(z.dataset.xl, f), '.xlsx'));
     }, 0);
-    return `<div class="as-imps">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư chờ cấp phát</h3><p class="mut as-p">Tải file mẫu, điền (hoặc dùng file Excel do Cục Chứng thực số trả về), rồi thả file vào đây: chỉ bổ sung mã thiết bị, mã CTS, mật khẩu cho chứng thư đang CHỜ CẤP PHÁT (không thêm chứng thư mới, không ghi đè mã đã có). Có xem trước từng dòng.${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
+    return `<div class="as-imps">${A.groups.cks ? `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid fa-certificate"></i> Chữ ký số — Import chứng thư</h3><p class="mut as-p">Tải file mẫu, điền (hoặc dùng file Excel do Cục Chứng thực số trả về), rồi thả file vào đây: chứng thư đang CHỜ CẤP PHÁT được bổ sung mã thiết bị, mã CTS, mật khẩu; tên chưa có thì thêm mới (không ghi đè dữ liệu đã có). Có xem trước từng dòng.${noSec ? ' <b>Quản trị viên (trừ root) không import được.</b>' : ''}</p>
         ${noSec ? '' : `<div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="cks"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" data-xl="cks"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div>`}</div>` : ''}
       ${['device', 'other'].filter(g => A.groups[g]).map(g => `<div class="fx-card"><h3 class="as-h3"><i class="fa-solid ${G[g].icon}"></i> ${G[g].label} — nhập từ Excel</h3><p class="mut as-p">Tải file mẫu, điền (mỗi dòng một loại, cột <b>Số lượng</b> tạo nhiều tài sản cùng lúc, mỗi cái một mã), rồi thả file vào đây. Có xem trước từng dòng; dòng lỗi được liệt kê lý do, phải sửa hết mới ghi.</p><div class="as-toolbar"><button type="button" class="fx-btn" data-tpl="${g}"><i class="fa-solid fa-download"></i> Tải file Excel mẫu</button></div><div class="as-drop" data-xl="${g}"><span class="cloud"><i class="fa-solid fa-cloud-arrow-up"></i></span><h4>Kéo thả file Excel vào đây</h4><p>hoặc bấm nút bên dưới để chọn từ máy</p><button type="button" class="fx-btn" data-choose><i class="fa-regular fa-folder-open"></i> Chọn tệp</button><small>Chỉ nhận định dạng .xlsx</small></div></div>`).join('')}</div>`;
   }

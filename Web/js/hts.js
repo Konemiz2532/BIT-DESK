@@ -55,11 +55,13 @@
     const w = document.createElement('div'); w.id = 'htsFab'; w.className = 'hts-fab';
     w.innerHTML = `<div class="hts-fab-scrim"></div><div class="hts-fab-menu" role="menu">${M.canCreate ? '<button type="button" class="hts-fab-act" data-fab="sys" role="menuitem"><i class="fa-solid fa-server"></i><span>Thêm hệ thống</span></button>' : ''}<button type="button" class="hts-fab-act inc" data-fab="inc" role="menuitem"><i class="fa-solid fa-triangle-exclamation"></i><span>Thêm sự cố</span></button></div><button type="button" class="hts-fab-btn" aria-label="Thêm nhanh" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-plus"></i></button>`;
     document.body.append(w);
-    const set = on => { w.classList.toggle('open', on); w.querySelector('.hts-fab-btn').setAttribute('aria-expanded', on); };
+    const set = on => { w.classList.toggle('open', on); if (on) w.classList.remove('away'); w.querySelector('.hts-fab-btn').setAttribute('aria-expanded', on); };
     w.querySelector('.hts-fab-btn').onclick = () => set(!w.classList.contains('open'));
     w.querySelector('.hts-fab-scrim').onclick = () => set(false);
     w.querySelectorAll('[data-fab]').forEach(b => { b.onclick = () => { set(false); if (b.dataset.fab === 'sys') sysForm(null); else incNew((view.dataset.v || '').startsWith('system') ? +(location.hash.split('/')[1] || 0) : 0); }; });
-    addEventListener('hashchange', () => set(false)); document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && w.classList.contains('open')) set(false); });
+    // điện thoại: cuộn xuống thì nút cộng ẩn đi (khỏi che dòng cuối / nhãn bên phải), cuộn lên hoặc về đầu trang thì hiện lại
+    let lastY = scrollY; addEventListener('scroll', () => { const y = scrollY, down = y > lastY + 6; if (down || y < lastY - 6 || y < 40) { w.classList.toggle('away', down && y > 80 && !w.classList.contains('open')); lastY = y; } }, { passive: true });
+    addEventListener('hashchange', () => { set(false); w.classList.remove('away'); }); document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && w.classList.contains('open')) set(false); });
   }
 
   // ============ Tổng quan ============

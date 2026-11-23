@@ -143,3 +143,6 @@ div.hts-stat { cursor: default; } div.hts-stat:hover { transform: none; }
 /* Lần 353: cột STT đầu danh sách hệ thống (điện thoại: thẻ không hiện STT) */
 .as-table th.hts-stt, .as-table td.hts-stt { width: 56px; text-align: center; color: var(--sk-mut); font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .as-table.as-cards td.hts-stt { display: none; } }
+
+/* Lần 379: thẻ trên điện thoại cho phép xuống dòng (trước đây giá trị dài bị đẩy ra ngoài mép thẻ) */
+@media (max-width: 860px) { .as-scroll .as-table.as-cards th, .as-scroll .as-table.as-cards td { white-space: normal; overflow-wrap: anywhere; } .as-scroll .as-table.as-cards td[data-l]::before { max-width: 42%; } }

@@ -90,3 +90,9 @@ tr.hr-tot > td { font-weight: 750; border-top: 2px solid var(--sk-line); }
 
 .at-rot { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .at-rot-i { display: grid; gap: 2px; }
+
+/* Lần 379: nút thu gọn nhóm trong danh sách nhân viên đủ cao để chạm trên điện thoại */
+@media (max-width: 700px) { .hr-tg { min-height: 36px; } }
+
+/* Lần 379: thẻ trên điện thoại cho phép xuống dòng (trước đây giá trị dài bị đẩy ra ngoài mép thẻ) */
+@media (max-width: 860px) { .as-scroll .as-table.as-cards th, .as-scroll .as-table.as-cards td { white-space: normal; overflow-wrap: anywhere; } .as-scroll .as-table.as-cards td[data-l]::before { max-width: 42%; } }
