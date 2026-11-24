@@ -51,6 +51,9 @@ module.exports = {
   TRUST_PROXY: process.env.TRUST_PROXY === '1' || LOCAL.TRUST_PROXY === true,
   // Địa chỉ công khai của web (VD: https://ten-may.ten-tailnet.ts.net): được chấp nhận ở kiểm tra Origin chống CSRF. Biến môi trường: phân cách bằng dấu phẩy
   PUBLIC_ORIGINS: [...new Set(String(process.env.PUBLIC_ORIGINS || '').split(',').concat(LOCAL.PUBLIC_ORIGINS || []).map(s => String(s).trim().replace(/\/+$/, '')).filter(Boolean))],
+  // RP ID passkey dùng chung (Lần 390): VD "tail592487.ts.net" → một passkey dùng được cho mọi máy trong tailnet, đổi tên máy không mất passkey.
+  // Để trống = RP ID theo Host của từng lần truy cập (như trước). ĐỔI giá trị này là mọi passkey đã đăng ký đều mất hiệu lực — phải đăng ký lại.
+  PASSKEY_RP_ID: String(process.env.PASSKEY_RP_ID || LOCAL.PASSKEY_RP_ID || '').trim().toLowerCase(),
   // In header proxy của mỗi lần mở trang / gọi /api/auth (để xem proxy gửi gì). Chỉ bật tạm khi cài đặt, xong thì tắt
   DEBUG_HEADERS: process.env.DEBUG_HEADERS === '1' || LOCAL.DEBUG_HEADERS === true,
   // Quyền: admin = quản trị viên (toàn quyền + trang Quản trị); unit_lead = lãnh đạo Sở; dept_lead = lãnh đạo phòng / đơn vị (phòng thuộc Sở, Chi cục, Trung tâm);

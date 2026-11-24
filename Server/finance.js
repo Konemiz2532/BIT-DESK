@@ -58,6 +58,8 @@ CREATE INDEX IF NOT EXISTS fin_save_user ON fin_save (user_id, account_id);
 CREATE TABLE IF NOT EXISTS fin_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, dir TEXT NOT NULL CHECK (dir IN ('owe', 'owed')), person TEXT NOT NULL, principal INTEGER NOT NULL, day TEXT NOT NULL, due TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', tx_id INTEGER, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS fin_loan_pay (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, loan_id INTEGER NOT NULL, amount INTEGER NOT NULL, day TEXT NOT NULL, tx_id INTEGER, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS fin_loan_user ON fin_loans (user_id);
+-- Lần 389: Mốc chi tiêu tháng (month '' = mọi tháng; 'YYYY-MM' = riêng tháng đó, đè lên mức chung — cùng kiểu fin_budgets)
+CREATE TABLE IF NOT EXISTS fin_cap (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, month TEXT NOT NULL DEFAULT '', amount INTEGER NOT NULL, UNIQUE (user_id, month));
 `);
 
 /** Chuẩn hóa tên để so trùng: bỏ khoảng trắng thừa, không phân biệt hoa / thường ("Ăn đêm" = "ăn  đêm") */
@@ -72,7 +74,11 @@ CREATE INDEX IF NOT EXISTS fin_loan_user ON fin_loans (user_id);
   if (!cols.includes('tm')) fdb.exec("ALTER TABLE fin_tx ADD COLUMN tm TEXT NOT NULL DEFAULT ''");
   // Lần 122: giao dịch thuộc hóa đơn nào (NULL = giao dịch lẻ; giao dịch cũ tách từ hóa đơn trước Lần 122 không có thông tin này nên vẫn là giao dịch lẻ)
   if (!cols.includes('invoice_id')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN invoice_id INTEGER');
-  fdb.exec('CREATE INDEX IF NOT EXISTS fin_tx_inv ON fin_tx (invoice_id)'); }
+  fdb.exec('CREATE INDEX IF NOT EXISTS fin_tx_inv ON fin_tx (invoice_id)');
+  // Lần 389: khoản chi LỚN (không tính vào mốc chi tiêu tháng, trừ vào tiết kiệm)
+  if (!cols.includes('big')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN big INTEGER NOT NULL DEFAULT 0'); }
+{ const sc = fdb.prepare('PRAGMA table_info(fin_save)').all().map(c => c.name);   // Lần 389: dòng rút tiết kiệm do khoản chi lớn tạo ra trỏ về khoản chi đó
+  if (!sc.includes('tx_id')) fdb.exec('ALTER TABLE fin_save ADD COLUMN tx_id INTEGER'); }
 /** Bỏ những hóa đơn không còn giao dịch nào (sau khi xóa giao dịch / tài khoản) */
 const pruneInvoices = uid => fdb.prepare('DELETE FROM fin_invoices WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM fin_tx WHERE invoice_id = fin_invoices.id)').run(uid);
 const nameKey = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi');
@@ -187,7 +193,7 @@ function balances(uid) {
 }
 const monthOf = (y, mo) => `${y}-${String(mo).padStart(2, '0')}`;
 const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return monthOf(d.getFullYear(), d.getMonth() + 1); };
-const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, quantity: t.quantity, place: t.place, tm: t.tm, invoiceId: t.invoice_id || null, createdAt: t.created_at });
+const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, quantity: t.quantity, place: t.place, tm: t.tm, invoiceId: t.invoice_id || null, big: t.big ? 1 : 0, bigGoalId: t.big ? ((fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(t.id) || {}).goal_id || null) : null, createdAt: t.created_at });
 /** Nơi mua đã dùng của người dùng (gợi ý khi gõ): gộp cùng tên không phân biệt hoa thường, mới dùng gần đây nhất lên đầu */
 function placeList(uid, col = 'place') { // col = 'note': tên khoản chi đã ghi (Lần 108, gợi ý ô ghi chú — chỉ khoản chi)
   const m = new Map(), c = col === 'note' ? 'note' : 'place';
@@ -221,7 +227,30 @@ function spendWarn(uid, accId) {
   const left = (balances(uid).get(accId) || 0) - sv; if (left >= 0) return null;
   return { account: (own('fin_accounts', accId, uid) || {}).name || '', spendable: left };
 }
-const saveView = r => ({ id: r.id, accountId: r.account_id, goalId: r.goal_id || null, amount: r.amount, day: r.day, note: r.note });
+const saveView = r => ({ id: r.id, accountId: r.account_id, goalId: r.goal_id || null, amount: r.amount, day: r.day, note: r.note, txId: r.tx_id || null });
+// ===== Mốc chi tiêu tháng (Lần 389) =====
+/** Mốc của một tháng: mức riêng của tháng đó, không có thì mức chung; null = chưa đặt */
+const capOf = (uid, month) => {
+  const r = fdb.prepare("SELECT month, amount FROM fin_cap WHERE user_id = ? AND month IN ('', ?)").all(uid, month);
+  const x = r.find(y => y.month === month) || r.find(y => y.month === '');
+  return x && x.amount > 0 ? { amount: x.amount, scope: x.month === '' ? 'default' : 'month' } : null;
+};
+/** Tiền chi sinh hoạt (kind out, KHÔNG phải khoản lớn) của mọi tài khoản, trong khoảng ngày [from, to) */
+const lifeSpend = (uid, from, to) => fdb.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM fin_tx WHERE user_id = ? AND kind = 'out' AND big = 0 AND day >= ? AND day < ?").get(uid, from, to).s;
+/** Mốc tháng + cách chia theo ngày. Luôn tính lại từ giao dịch (không lưu trạng thái). Không làm tròn. Không có mốc → null */
+function capView(uid, month) {
+  const c = capOf(uid, month); if (!c) return null;
+  const [y, mo] = month.split('-').map(Number), N = new Date(Date.UTC(y, mo, 0)).getUTCDate(), td = todayStr(), cm = td.slice(0, 7);
+  const from = month + '-01', to = shiftMonth(month, 1) + '-01', spent = lifeSpend(uid, from, to);
+  const big = fdb.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM fin_tx WHERE user_id = ? AND kind = 'out' AND big = 1 AND day >= ? AND day < ?").get(uid, from, to).s;
+  const out = { month, amount: c.amount, scope: c.scope, days: N, spent, big, left: c.amount - spent, state: month === cm ? 'current' : month < cm ? 'past' : 'future' };
+  if (out.state !== 'current') return out;
+  const d = +td.slice(8, 10), chiTruoc = lifeSpend(uid, from, td), chiHomNay = lifeSpend(uid, td, addDays(td, 1)), chiSau = spent - chiTruoc - chiHomNay, soNgayCon = N - d + 1;
+  const homNayDuocTieu = (c.amount - chiTruoc - chiSau) / soNgayCon;
+  return { ...out, today: td, chiTruoc, chiHomNay, chiSau, soNgayCon, homNayDuocTieu, homNayCon: homNayDuocTieu - chiHomNay, thangCon: c.amount - spent };
+}
+/** Mốc của THÁNG HIỆN TẠI, để báo ngay sau khi ghi khoản chi (không có mốc → null) */
+const capNow = uid => capView(uid, todayStr().slice(0, 7));
 // ===== Ngân sách (Lần 222) =====
 /** Mức ngân sách của một mục trong một tháng: mức riêng của tháng đó, không có thì mức chung; 0 = không đặt */
 const budgetOf = (uid, catId, month) => {
@@ -315,7 +344,7 @@ function summary(uid, month) {
     loans: fdb.prepare("SELECT l.*, COALESCE((SELECT SUM(amount) FROM fin_loan_pay WHERE loan_id = l.id), 0) AS paid FROM fin_loans l WHERE l.user_id = ? ORDER BY l.id DESC LIMIT 200").all(uid).map(r => loanView(r, r.paid)),
     loanPays: fdb.prepare('SELECT id, loan_id AS loanId, amount, day FROM fin_loan_pay WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 200').all(uid),
     saveMoves: fdb.prepare('SELECT * FROM fin_save WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 40').all(uid).map(saveView),
-    budgets: fdb.prepare("SELECT category_id AS categoryId, month, amount FROM fin_budgets WHERE user_id = ? AND month IN ('', ?)").all(uid, month),
+    budgets: fdb.prepare("SELECT category_id AS categoryId, month, amount FROM fin_budgets WHERE user_id = ? AND month IN ('', ?)").all(uid, month), cap: capView(uid, month),
     recurring: (td => fdb.prepare('SELECT * FROM fin_recurring WHERE user_id = ? ORDER BY active DESC, id').all(uid).map(r => recView(r, td)))(todayStr()),
     recent: fdb.prepare('SELECT * FROM fin_tx WHERE user_id = ? ORDER BY day DESC, tm DESC, id DESC LIMIT 8').all(uid).map(txView), places: placeList(uid), notes: placeList(uid, 'note') };
 }
@@ -328,7 +357,11 @@ function cleanTx(d, uid, cur) {
   if (!dayOk(v.day)) throw fail('Ngày không hợp lệ');
   v.tm = String(g('tm') || ''); if (v.tm && !TM_RE.test(v.tm)) throw fail('Giờ không hợp lệ');
   const acc = own('fin_accounts', g('account_id'), uid); if (!acc) throw fail('Hãy chọn tài khoản');
-  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null; v.quantity = 1; v.place = '';
+  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null; v.quantity = 1; v.place = ''; v.big = 0; v.goal_id = null;
+  if (kind === 'out' && g('big')) { // Lần 389: khoản lớn — không tính vào mốc tháng, trừ vào tiết kiệm (được phép làm tiết kiệm âm)
+    v.big = 1; const gid = 'goal_id' in d ? d.goal_id : cur ? (fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(cur.id) || {}).goal_id : null;
+    if (gid) { const gl = own('fin_goals', gid, uid); if (!gl) throw fail('Mục tiêu không hợp lệ'); v.goal_id = gl.id; }
+  }
   if (kind === 'out') { // số lượng (mặc định 1) + nơi mua: chỉ khoản chi
     const q0 = g('quantity'), q = q0 === undefined || q0 === null || q0 === '' ? 1 : +String(q0).replace(',', '.');
     if (!(q > 0) || q > 1e6) throw fail('Số lượng phải lớn hơn 0');
@@ -341,6 +374,11 @@ function cleanTx(d, uid, cur) {
   if (kind === 'out' && g('category_id')) { const c = own('fin_categories', g('category_id'), uid); if (!c) throw fail('Mục chi không hợp lệ'); v.category_id = c.id; }
   if (kind === 'in' && g('source_id')) { const s = own('fin_sources', g('source_id'), uid); if (!s) throw fail('Nguồn thu không hợp lệ'); v.source_id = s.id; }
   return v;
+}
+/** Lần 389: khoản chi lớn ↔ một dòng rút tiết kiệm (âm) cùng số tiền, cùng tài khoản, trỏ về khoản chi qua tx_id. Gọi sau khi ghi / sửa khoản chi: xóa dòng cũ rồi ghi lại theo trạng thái mới (bỏ dấu lớn / đổi loại → chỉ xóa = hoàn lại hũ) */
+function syncBig(uid, txId, v) {
+  fdb.prepare('DELETE FROM fin_save WHERE tx_id = ? AND user_id = ?').run(txId, uid);
+  if (v.kind === 'out' && v.big) fdb.prepare('INSERT INTO fin_save (user_id, account_id, goal_id, amount, day, note, tx_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(uid, v.account_id, v.goal_id || null, -v.amount, v.day, ('Khoản lớn' + (v.note ? ': ' + v.note : '')).slice(0, 200), txId, Date.now());
 }
 const pick = (v, list, def) => list.includes(v) ? v : def;
 /** Danh sách id tài khoản hợp lệ của chính người dùng (bỏ id lạ / của người khác) */
@@ -411,7 +449,7 @@ async function handle(req, res, p, u, { readBody, send }) {
   }
   if (p === '/api/fin/data' && m === 'DELETE') { // xóa toàn bộ dữ liệu của CHÍNH MÌNH (được cả khi đã tắt / bị thu hồi)
     fdb.prepare('DELETE FROM fin_cat_accounts WHERE category_id IN (SELECT id FROM fin_categories WHERE user_id = ?)').run(uid);
-    for (const t of ['fin_tx', 'fin_invoices', 'fin_budgets', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay', 'fin_categories', 'fin_sources', 'fin_accounts', 'fin_profile']) fdb.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
+    for (const t of ['fin_tx', 'fin_invoices', 'fin_budgets', 'fin_cap', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay', 'fin_categories', 'fin_sources', 'fin_accounts', 'fin_profile']) fdb.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
     A('fin_wipe', 'xóa toàn bộ dữ liệu chi tiêu của mình');
     return ok(200, stateFor(u));
   }
@@ -454,9 +492,13 @@ async function handle(req, res, p, u, { readBody, send }) {
   }
   if (p === '/api/fin/tx' && m === 'POST') {
     const v = cleanTx(await readBody(req), uid), now = Date.now();
-    const id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, now, now).lastInsertRowid;
-    return ok(201, { ...txView(own('fin_tx', id, uid)), budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
+    let id; fdb.exec('BEGIN');
+    try {
+      id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, big, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, now, now).lastInsertRowid;
+      syncBig(uid, +id, v); fdb.exec('COMMIT');
+    } catch (e) { fdb.exec('ROLLBACK'); throw e; }
+    return ok(201, { ...txView(own('fin_tx', id, uid)), cap: v.kind === 'out' ? capNow(uid) : null, budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
   }
   // Lần 108: top 5 thứ mua nhiều nhất = khoản chi cùng tên (ghi chú, không phân biệt hoa thường) xếp theo số lần mua; ?month=YYYY-MM hoặc cả thời gian
   if (p === '/api/fin/top' && m === 'GET') {
@@ -500,7 +542,7 @@ async function handle(req, res, p, u, { readBody, send }) {
       for (const v of rows) ids.push(ins.run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, invId, now, now).lastInsertRowid);
       fdb.exec('COMMIT');
     } catch (e) { fdb.exec('ROLLBACK'); throw e; }
-    return ok(201, { id: invId, count: ids.length, total: rows.reduce((a, v) => a + v.amount, 0), budget: budgetAlert(uid, rows[0].category_id, rows[0].day), spend: spendWarn(uid, rows[0].account_id), items: ids.map(id => txView(own('fin_tx', id, uid))) });
+    return ok(201, { id: invId, cap: capNow(uid), count: ids.length, total: rows.reduce((a, v) => a + v.amount, 0), budget: budgetAlert(uid, rows[0].category_id, rows[0].day), spend: spendWarn(uid, rows[0].account_id), items: ids.map(id => txView(own('fin_tx', id, uid))) });
   }
   // Lần 122: danh sách hóa đơn (tab Hóa đơn ở trang Giao dịch): lọc theo tháng / tài khoản / từ khóa (nơi mua hoặc tên món); mỗi hóa đơn kèm các giao dịch của nó
   if (p === '/api/fin/invoices' && m === 'GET') {
@@ -527,11 +569,15 @@ async function handle(req, res, p, u, { readBody, send }) {
     const cur = own('fin_tx', tm[1], uid); if (!cur) return ok(404, { error: 'Không tìm thấy giao dịch' });
     if (m === 'PATCH') {
       const v = cleanTx(await readBody(req), uid, cur);
-      fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, quantity = ?, place = ?, tm = ?, updated_at = ? WHERE id = ? AND user_id = ?')
-        .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, Date.now(), cur.id, uid);
-      return ok(200, { ...txView(own('fin_tx', cur.id, uid)), budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
+      fdb.exec('BEGIN');
+      try {
+        fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, quantity = ?, place = ?, tm = ?, big = ?, updated_at = ? WHERE id = ? AND user_id = ?')
+          .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, Date.now(), cur.id, uid);
+        syncBig(uid, cur.id, v); fdb.exec('COMMIT');
+      } catch (e) { fdb.exec('ROLLBACK'); throw e; }
+      return ok(200, { ...txView(own('fin_tx', cur.id, uid)), cap: v.kind === 'out' ? capNow(uid) : null, budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
     }
-    if (m === 'DELETE') { fdb.prepare('DELETE FROM fin_tx WHERE id = ? AND user_id = ?').run(cur.id, uid); pruneInvoices(uid); return ok(200, { deleted: cur.id }); }
+    if (m === 'DELETE') { fdb.prepare('DELETE FROM fin_save WHERE tx_id = ? AND user_id = ?').run(cur.id, uid); fdb.prepare('DELETE FROM fin_tx WHERE id = ? AND user_id = ?').run(cur.id, uid); pruneInvoices(uid); return ok(200, { deleted: cur.id }); }
   }
 
   // ----- So sánh tháng với tháng trước / năm với năm trước (Lần 224) -----
@@ -594,6 +640,15 @@ async function handle(req, res, p, u, { readBody, send }) {
       } catch (e) { fdb.exec('ROLLBACK'); throw e; }
     }
   }
+  // ----- Mốc chi tiêu tháng (Lần 389): đặt / bỏ mốc (month '' = mọi tháng, 'YYYY-MM' = riêng tháng đó); amount trống / 0 = bỏ -----
+  if (p === '/api/fin/cap' && m === 'POST') {
+    const d = await readBody(req), month = d.month ? String(d.month) : '';
+    if (month && !MONTH_RE.test(month)) return ok(400, { error: 'Tháng không hợp lệ' });
+    const raw = String(d.amount ?? '').replace(/[.,\s₫]/g, '');
+    if (raw === '' || raw === '0') fdb.prepare('DELETE FROM fin_cap WHERE user_id = ? AND month = ?').run(uid, month);
+    else fdb.prepare('INSERT INTO fin_cap (user_id, month, amount) VALUES (?,?,?) ON CONFLICT (user_id, month) DO UPDATE SET amount = excluded.amount').run(uid, month, money(raw));
+    return ok(200, { cap: capView(uid, MONTH_RE.test(String(d.view || '')) ? d.view : (month || todayStr().slice(0, 7))) });
+  }
   // ----- Tiết kiệm trong cùng tài khoản (Lần 223): gửi vào / rút về; số dư tài khoản không đổi -----
   if (p === '/api/fin/save' && m === 'POST') {
     const d = await readBody(req), acc = own('fin_accounts', d.account_id, uid); if (!acc) return ok(400, { error: 'Hãy chọn tài khoản' });
@@ -609,6 +664,7 @@ async function handle(req, res, p, u, { readBody, send }) {
   const svm = p.match(/^\/api\/fin\/save\/(\d+)$/);
   if (svm && m === 'DELETE') { // hoàn tác một lần gửi / rút — không được làm tiết kiệm (của tài khoản hoặc của mục tiêu) âm
     const x = own('fin_save', svm[1], uid); if (!x) return ok(404, { error: 'Không tìm thấy' });
+    if (x.tx_id) return ok(400, { error: 'Dòng rút này do một khoản chi lớn tạo ra. Hãy sửa hoặc xóa khoản chi đó (bỏ dấu "Khoản lớn") để hoàn lại.' });
     if (x.amount > 0 && (savedMap(uid).get(x.account_id) || 0) - x.amount < 0) return ok(400, { error: 'Không hoàn tác được: đã rút phần tiết kiệm này ra rồi. Hãy hoàn tác các lần rút trước.' });
     if (x.amount > 0 && x.goal_id && goalSaved(uid, x.goal_id) - x.amount < 0) return ok(400, { error: 'Không hoàn tác được: mục tiêu này đã rút phần tiền đó ra rồi.' });
     fdb.prepare('DELETE FROM fin_save WHERE id = ? AND user_id = ?').run(x.id, uid);
@@ -662,7 +718,7 @@ async function handle(req, res, p, u, { readBody, send }) {
         insTx.run(uid, 'out', amount, day, r.account_id, r.category_id || null, r.name, r.place, '', now, now);
       }
       fdb.prepare('UPDATE fin_recurring SET last_done = ? WHERE id = ? AND user_id = ?').run(day, r.id, uid);
-      return ok(200, { day, budget: rcm[2] === 'confirm' ? budgetAlert(uid, r.category_id, day) : null });
+      return ok(200, { day, cap: capNow(uid), budget: rcm[2] === 'confirm' ? budgetAlert(uid, r.category_id, day) : null });
     }
     if (m === 'PATCH') {
       const v = cleanRec(await readBody(req), uid, r), moved = v.start_day !== r.start_day || v.freq !== r.freq;
@@ -766,12 +822,12 @@ async function handle(req, res, p, u, { readBody, send }) {
 /** Lần 145 (chuyển công tác): gán lại CHỦ SỞ HỮU toàn bộ dữ liệu QLCT từ tài khoản cũ sang tài khoản mới. Chỉ đổi cột user_id ở máy chủ, KHÔNG đọc nội dung (kể cả người gọi hàm).
  *  Tài khoản mới phải chưa có giao dịch / tài khoản tiền (chỉ có danh mục mặc định tự sinh thì được: xóa đi, lấy dữ liệu cũ). Trả { ok: true } | { error } */
 function transferOwner(from, to) {
-  const T = ['fin_accounts', 'fin_categories', 'fin_sources', 'fin_tx', 'fin_invoices', 'fin_budgets', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay'], has = (id, t) => !!fdb.prepare(`SELECT 1 FROM ${t} WHERE user_id = ? LIMIT 1`).get(id);
+  const T = ['fin_accounts', 'fin_categories', 'fin_sources', 'fin_tx', 'fin_invoices', 'fin_budgets', 'fin_cap', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay'], has = (id, t) => !!fdb.prepare(`SELECT 1 FROM ${t} WHERE user_id = ? LIMIT 1`).get(id);
   if (!T.some(t => has(from, t)) && !accessOf(from)) return { error: 'Tài khoản cũ chưa dùng Quản lý chi tiêu, không có gì để chuyển.' };
   if (has(to, 'fin_tx') || has(to, 'fin_accounts')) return { error: 'Tài khoản mới đã có dữ liệu Quản lý chi tiêu — không chuyển đè được.' };
   fdb.exec('BEGIN');
   try {
-    for (const t of ['fin_categories', 'fin_sources', 'fin_invoices', 'fin_budgets', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay', 'fin_profile', 'fin_access']) fdb.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(to);   // danh mục mặc định tự sinh của tài khoản mới
+    for (const t of ['fin_categories', 'fin_sources', 'fin_invoices', 'fin_budgets', 'fin_cap', 'fin_recurring', 'fin_save', 'fin_goals', 'fin_loans', 'fin_loan_pay', 'fin_profile', 'fin_access']) fdb.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(to);   // danh mục mặc định tự sinh của tài khoản mới
     for (const t of [...T, 'fin_profile', 'fin_access']) fdb.prepare(`UPDATE ${t} SET user_id = ? WHERE user_id = ?`).run(to, from);
     fdb.exec('COMMIT');
   } catch (e) { fdb.exec('ROLLBACK'); throw e; }

@@ -671,3 +671,27 @@ main:focus { outline: none; }
 .fx-dlg-b .fx-flash:not(.fx-amt) { animation: fx-autofill 1s ease-out; }
 .fx-export { margin-left: auto; white-space: nowrap; } .fx-export i { color: var(--pri); }
 @media (max-width: 860px) { .fx-filters .fx-export { flex: 1 1 100%; justify-content: center; min-height: 44px; margin-left: 0; } }
+/* Lần 389: Mốc chi tiêu tháng (thẻ ở Tổng quan / Ngân sách) + ô "Khoản lớn" ở form chi. Màu qua biến theme (sáng + tối): bình thường = xanh ngọc, sắp hết = hổ phách, đã vượt = đỏ */
+.fx-cap { --cc: var(--pri); --cc-l: var(--pri-l); --cc-ink: var(--pri-ink); margin-bottom: 20px; }
+.fx-cap.warn { --cc: var(--t-d97706); --cc-l: var(--b-fffbeb); --cc-ink: var(--t-b45309); }
+.fx-cap.over { --cc: var(--red); --cc-l: var(--red-l); --cc-ink: var(--red); }
+.fx-cap h3 { gap: 10px; flex-wrap: wrap; }
+.fx-cap-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px; background: var(--cc-l); }
+.fx-cap-big { min-width: 0; } .fx-cap-big small { display: block; font-size: 12.5px; font-weight: 700; color: var(--cc-ink); }
+.fx-cap-big b { display: block; margin-top: 2px; font-size: 32px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; color: var(--cc-ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fx-cap-big em { display: block; margin-top: 6px; font-size: 12.5px; font-style: normal; color: var(--mute); }
+.fx-cap-side { display: flex; gap: 22px; } .fx-cap-side small { display: block; font-size: 12px; color: var(--mute); } .fx-cap-side b { display: block; margin-top: 2px; font-size: 15px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fx-cap-bar { --c: var(--cc); height: 8px; margin-top: 14px; }
+.fx-cap-sub { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 12.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.fx-cap-note { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--mute); } .fx-cap-note i { color: var(--pri); }
+.fx-big { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--b-ffffff); cursor: pointer; min-height: 44px; }
+.fx-big input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--pri); cursor: pointer; }
+.fx-big-t b { display: block; font-size: 14px; color: var(--ink); } .fx-big-t small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.fx-big:has(input:checked) { border-color: var(--pri); background: var(--pri-l); } .fx-big:has(input:focus-visible) { outline: 2px solid var(--pri); outline-offset: 2px; }
+.fx-big-goals { margin-top: 10px; }
+.fx-bigtag { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 99px; background: var(--pri-l); color: var(--pri-ink); font-size: 11.5px; font-weight: 700; line-height: 18px; } .fx-bigtag i { font-size: 10px; }
+@media (max-width: 860px) {
+  .fx-cap-main { padding: 12px 14px; } .fx-cap-big b { font-size: 28px; } .fx-cap-side { width: 100%; justify-content: space-between; gap: 12px; }
+  .fx-cap h3 .fx-btn { min-height: 36px; }
+}
+@media (prefers-reduced-motion: no-preference) { .fx-cap-bar i { transition: width .35s ease; } }

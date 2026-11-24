@@ -926,7 +926,12 @@ async function handle(req, res, p, readBody, send) {
 
   // ----- Bước 2 bằng passkey (Lần 215) → cũng phiên 'token' (toàn quyền): Face ID / vân tay / Windows Hello của CHÍNH thiết bị đang đăng nhập.
   // Dùng khi máy không cắm được token VGCA (điện thoại) — mỗi thiết bị một khóa riêng, không phải mã dùng chung. Đăng ký thiết bị: xem khối /api/auth/2fa/* bên dưới (cần tier 'token' trước) -----
-  const rpIdOf = () => String(req.headers.host || '').split(':')[0];
+  // RP ID dùng chung (Lần 390): đặt PASSKEY_RP_ID=tail592487.ts.net (Data/config.json hoặc biến môi trường) → một passkey dùng được cho MỌI máy trong tailnet (đổi tên máy không mất passkey).
+  // Chỉ áp khi Host đúng là con của RP ID đó (trình duyệt cũng đòi vậy); truy cập kiểu khác (localhost, IP) vẫn dùng Host như cũ.
+  const rpIdOf = () => {
+    const h = String(req.headers.host || '').split(':')[0].toLowerCase(), c = cfg.PASSKEY_RP_ID;
+    return c && (h === c || h.endsWith('.' + c)) ? c : h;
+  };
   const originOf = () => `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`;
   if (p === '/api/auth/2fa/passkey-challenge' && m === 'POST') {
     const s = step2(); if (!s) return true;
