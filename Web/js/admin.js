@@ -1036,7 +1036,25 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
       const d = h.backups.daily, dAge = d && d.at ? (h.now - d.at) / 3600000 : null;
       const pct = x => x ? Math.round(x.free / x.total * 100) : null, dk = h.disk, bk = h.backups.disk;
       const diskSt = x => !x ? 'warn' : x.free < 2 * 1073741824 || pct(x) < 5 ? 'bad' : pct(x) < 15 || x.free < 8 * 1073741824 ? 'warn' : 'ok';
+      // Lần 392: Production đang chạy ở đâu (server / laptop dự phòng) — xem DESIGN-may-chu-du-phong.md
+      const sbRow = x => {
+        if (!x || x.where === 'unknown') return '';
+        const t = v => v ? e(Fmt.time(v)) : '?';
+        if (x.where === 'server') {
+          const l = x.laptop, ls = !l ? 'không thấy trong Tailscale' : l.online ? 'online, sẵn sàng chạy thay' : 'mất liên lạc' + (l.lastSeen ? ' từ ' + t(l.lastSeen) : '');
+          return row(l && l.online ? 'ok' : 'warn', 'fa-server', 'Production đang chạy trên', `<b>Server</b> (${e(x.machine)})`,
+            `Laptop dự phòng: ${ls} • bản sao dữ liệu gần nhất: ${x.lastPull ? `${t(x.lastPull)} (${ago(x.lastPull)})` : 'chưa có'}`);
+        }
+        const s = x.server; let st, sub;
+        if (x.mode === 'returning') { st = 'warn'; sub = 'Đang trả tên cho server (gián đoạn khoảng 1–2 phút)'; }
+        else if (!s || !s.online) { st = 'bad'; sub = 'Server: chưa kết nối được' + (s && s.lastSeen ? ` (thấy lần cuối ${t(s.lastSeen)})` : ''); }
+        else if (x.serverBackSince) { st = 'warn'; sub = `Server: đã online từ ${t(x.serverBackSince)}, sẽ tự lấy lại tên lúc ${t(x.returnAt)} nếu ổn định đủ ${x.returnWaitMin} phút`; }
+        else { st = 'warn'; sub = 'Server: đã online, bắt đầu đếm giờ lấy lại tên ở lần kiểm tra kế tiếp (≤ 5 phút)'; }
+        if (x.lastReturnError) sub += ` • lần trả tên trước hỏng: ${e(x.lastReturnError.replace(/^\S+ /, ''))}`;
+        return row(st, 'fa-laptop', 'Production đang chạy trên', `<b>Laptop dự phòng</b> (${e(x.machine)}) từ ${t(x.promotedAt)}`, sub + (x.promotedFrom ? ` • dữ liệu từ bản ${e(x.promotedFrom)}` : ''));
+      };
       const rows = [
+        sbRow(h.standby),
         h.backups.dir ? row(dAge == null ? 'bad' : dAge < 30 ? 'ok' : dAge < 54 ? 'warn' : 'bad', 'fa-database', 'Sao lưu CSDL tự động', d ? `Bản gần nhất: ${e(Fmt.time(d.at))} (${ago(d.at)})` : 'Chưa có bản nào', `${d ? d.count : 0} bản hằng ngày (giữ 14) • bản trước mỗi lần deploy: ${h.backups.predeploy ? ago(h.backups.predeploy.at) : 'chưa có'} • thư mục sao lưu ${GB(h.backups.size)}`)
           : row('warn', 'fa-database', 'Sao lưu CSDL tự động', 'Không áp dụng cho máy chủ thử / chưa có thư mục Backups/DB-backups', ''),
         row(diskSt(dk), 'fa-hard-drive', 'Ổ đĩa chứa dữ liệu', dk ? `Còn trống ${GB(dk.free)} / ${GB(dk.total)} (${pct(dk)}%)` : 'Không đọc được', ''),

@@ -2,6 +2,7 @@
 // root (quản trị hệ thống): toàn bộ. admin (quản trị viên phòng / đơn vị, Lần 80): chỉ trong phòng / đơn vị mình kể cả phòng con (auth.adminScope) —
 // tài khoản (trừ root / quản trị viên khác), admin_key, lĩnh vực, chức vụ thuộc phòng, phòng con, phiên, nhật ký; KHÔNG có Token, Hệ thống, sao lưu.
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
+const standbyInfo = require('./standby-info');   // Lần 392: Production đang chạy trên server hay laptop dự phòng
 const vgca = require('./vgca'), tokenwatch = require('./tokenwatch'), { writeXlsx } = require('./xlsx-write');
 const cfg = require('./config-server'), auth = require('./auth'), { adb } = auth, org = require('./org');
 const log = (...a) => console.log(new Date().toLocaleString('vi-VN'), ...a);
@@ -699,7 +700,8 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       now, backups: { dir: hasB ? bdir : null, daily: latest('daily'), predeploy: latest('predeploy'), size: hasB ? dirSize(bdir) : 0, disk: hasB ? disk(bdir) : null },
       disk: disk(cfg.DATA_DIR), dbs: { data: fileSize(path.join(cfg.DATA_DIR, 'data.db')), accounts: fileSize(cfg.ACCOUNTS_DB), finance: fileSize(path.join(cfg.DATA_DIR, 'finance.db')) },
       attachments: attachments.stats(), errors, logSize, rss: m0.rss, uptime: Math.round(process.uptime()), node: process.version,
-      syncedAt: meta.tasks_synced_at || null, digest: reminders.status(), assetAlertDate: meta.assets_alert_date || null
+      syncedAt: meta.tasks_synced_at || null, digest: reminders.status(), assetAlertDate: meta.assets_alert_date || null,
+      standby: await standbyInfo.info()
     });
   }
   // ===== Hệ thống =====
