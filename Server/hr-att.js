@@ -37,20 +37,47 @@ const localMin = ts => { const d = new Date(ts); return d.getHours() * 60 + d.ge
 
 // ===== Giới hạn theo mạng văn phòng (Lần 376): chỉ áp cho NÚT chấm công trên web; mã QR (đã phải có mặt tại màn hình văn phòng) và vị trí (có bán kính) không bị hạn chế thêm =====
 const v4n = s => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s)); if (!m || m.slice(1).some(x => +x > 255)) return null; return ((+m[1] << 24) >>> 0) + (+m[2] << 16) + (+m[3] << 8) + +m[4]; };
-/** Chuẩn hoá danh sách IP / dải IPv4 (a.b.c.d hoặc a.b.c.d/n) / IPv6 nguyên dạng, phân tách bằng dấu phẩy, xuống dòng hoặc khoảng trắng; ném lỗi nếu có mục sai */
+/** IPv6 → số 128 bit (BigInt), hoặc null nếu không hợp lệ. Hiểu dạng rút gọn "::" và đuôi IPv4 nhúng; bỏ phần "%vùng" (Lần 386) */
+const v6n = s => {
+  s = String(s).trim().replace(/%.*$/, '').toLowerCase();
+  if (!s.includes(':') || !/^[0-9a-f:.]+$/.test(s)) return null;
+  const m4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (m4) { const n = v4n(m4[1]); if (n == null) return null; s = s.slice(0, -m4[1].length) + ((n >>> 16) & 0xffff).toString(16) + ':' + (n & 0xffff).toString(16); }
+  const parts = s.split('::'); if (parts.length > 2) return null;
+  const head = parts[0] ? parts[0].split(':') : [], tail = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  if (parts.length === 1 && head.length !== 8) return null;
+  if (parts.length === 2 && head.length + tail.length > 7) return null;
+  const groups = parts.length === 2 ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  if (groups.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.reduce((a, g) => (a << 16n) | BigInt(parseInt(g, 16)), 0n);
+};
+const V6ALL = (1n << 128n) - 1n;
+/** Chuẩn hoá danh sách IP / dải IP, phân tách bằng dấu phẩy, xuống dòng hoặc khoảng trắng: IPv4 (a.b.c.d, a.b.c.d/n) và IPv6 (địa chỉ hoặc dải x::/n, n ≤ 128); ném lỗi nếu có mục sai */
 function ipListNorm(v) {
   const out = []; for (let e of String(v ?? '').split(/[\s,;]+/).filter(Boolean)) {
     e = e.replace(/^::ffff:/i, '');
-    if (e.includes('/')) { const [b, k] = e.split('/'); if (v4n(b) == null || !/^\d{1,2}$/.test(k) || +k > 32) throw fail(`"${e}" không phải dải IP hợp lệ (ví dụ 203.0.113.0/24).`); }
-    else if (v4n(e) == null && !(e.includes(':') && /^[0-9a-f:]+$/i.test(e))) throw fail(`"${e}" không phải địa chỉ IP hợp lệ.`);
-    out.push(e);
+    if (e.includes('/')) {
+      const [b, k] = e.split('/'), v6 = b.includes(':');
+      if (!/^\d{1,3}$/.test(k) || (v6 ? v6n(b) == null || +k > 128 : v4n(b) == null || +k > 32)) throw fail(`"${e}" không phải dải IP hợp lệ (ví dụ 203.0.113.0/24 hoặc 2001:db8:abcd::/48).`);
+    }
+    else if (v4n(e) == null && v6n(e) == null) throw fail(`"${e}" không phải địa chỉ IP hợp lệ.`);
+    out.push(e.toLowerCase());
   }
   if (out.length > 20) throw fail('Tối đa 20 địa chỉ / dải IP.'); return [...new Set(out)].join(',');
 }
 function ipAllowed(list, ip) {
-  ip = String(ip || '').replace(/^::ffff:/i, ''); const n = v4n(ip);
+  ip = String(ip || '').replace(/^::ffff:/i, ''); const n = v4n(ip), n6 = n == null ? v6n(ip) : null;
   for (const e of String(list || '').split(',').filter(Boolean)) {
-    if (e.includes('/')) { const [b, k] = e.split('/'), bn = v4n(b); if (bn == null || n == null) continue; const mask = +k === 0 ? 0 : (0xFFFFFFFF << (32 - +k)) >>> 0; if (((n & mask) >>> 0) === ((bn & mask) >>> 0)) return true; }
+    if (e.includes('/')) {
+      const [b, k] = e.split('/');
+      if (b.includes(':')) {   // dải IPv6: so các bit đầu
+        const bn = v6n(b); if (bn == null || n6 == null || !(+k >= 0 && +k <= 128)) continue;
+        const mask = +k === 0 ? 0n : (V6ALL << BigInt(128 - +k)) & V6ALL; if ((n6 & mask) === (bn & mask)) return true;
+      } else {
+        const bn = v4n(b); if (bn == null || n == null) continue; const mask = +k === 0 ? 0 : (0xFFFFFFFF << (32 - +k)) >>> 0; if (((n & mask) >>> 0) === ((bn & mask) >>> 0)) return true;
+      }
+    }
+    else if (e.includes(':')) { const en = v6n(e); if (en != null && n6 != null && en === n6) return true; }   // địa chỉ IPv6 nguyên: so theo giá trị, không so chữ (khác cách viết rút gọn vẫn khớp)
     else if (e.toLowerCase() === ip.toLowerCase()) return true;
   }
   return false;
