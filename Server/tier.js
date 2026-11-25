@@ -44,6 +44,7 @@ const ALLOW = [
   ['POST', /^\/api\/assets(\/cks|\/units)?$/],
   ['PATCH', /^\/api\/assets\/(cks\/|units\/)?\d+$/],
   ['POST', /^\/api\/assets\/\d+\/events$/],
+  ['POST', /^\/api\/assets\/handover$/],   // Lần 398: cấp phát / thu hồi nhiều tài sản + biên bản (thiết bị, tài sản khác — không có mật khẩu)
   ['POST', /^\/api\/assets\/stocktakes(\/\d+\/(scan|close))?$/],   // Lần 248: kiểm kê — tạo đợt, quét mã, đóng đợt (KHÔNG xóa đợt)
   ['PUT', /^\/api\/assets\/stocktakes\/\d+\/items\/\d+$/],
   // Lịch họp: xem, thêm, sửa (không hủy họp, không xóa phòng họp)

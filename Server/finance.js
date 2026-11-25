@@ -79,6 +79,32 @@ CREATE TABLE IF NOT EXISTS fin_cap (id INTEGER PRIMARY KEY AUTOINCREMENT, user_i
   if (!cols.includes('big')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN big INTEGER NOT NULL DEFAULT 0'); }
 { const sc = fdb.prepare('PRAGMA table_info(fin_save)').all().map(c => c.name);   // Lần 389: dòng rút tiết kiệm do khoản chi lớn tạo ra trỏ về khoản chi đó
   if (!sc.includes('tx_id')) fdb.exec('ALTER TABLE fin_save ADD COLUMN tx_id INTEGER'); }
+// Lần 395: khoản định kỳ chia 2 loại — kind 'bill' (chi tiêu định kỳ) | 'sub' (subscription: hằng tháng / hằng năm, mục chi "Subscription", trừ ở ĐÚNG MỘT tài khoản ngân hàng gắn với mục đó).
+// Mục chi đặc biệt: fin_categories.special = 'sub' (mỗi người tối đa một). Lần đầu: mục tên "Subscription" có sẵn → đánh dấu, chỉ giữ 1 liên kết ngân hàng, khoản định kỳ thuộc mục đó → kind 'sub'.
+{ const rc = fdb.prepare('PRAGMA table_info(fin_recurring)').all().map(c => c.name), cc = fdb.prepare('PRAGMA table_info(fin_categories)').all().map(c => c.name);
+  if (!rc.includes('kind')) fdb.exec("ALTER TABLE fin_recurring ADD COLUMN kind TEXT NOT NULL DEFAULT 'bill'");
+  if (!cc.includes('special')) {
+    fdb.exec("ALTER TABLE fin_categories ADD COLUMN special TEXT NOT NULL DEFAULT ''");
+    fdb.exec('BEGIN');
+    try {
+      const seen = new Set();
+      for (const c of fdb.prepare('SELECT id, user_id, name FROM fin_categories ORDER BY id').all()) {
+        if (seen.has(c.user_id) || String(c.name).normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase() !== 'subscription') continue;
+        seen.add(c.user_id);
+        fdb.prepare("UPDATE fin_categories SET special = 'sub' WHERE id = ?").run(c.id);
+        const banks = fdb.prepare("SELECT a.id FROM fin_cat_accounts l JOIN fin_accounts a ON a.id = l.account_id WHERE l.category_id = ? AND a.kind = 'bank' ORDER BY a.id").all(c.id).map(r => r.id);
+        const used = (fdb.prepare("SELECT account_id FROM fin_recurring WHERE category_id = ? AND freq IN ('month', 'year') ORDER BY id").get(c.id) || {}).account_id;
+        const keep = banks.includes(used) ? used : banks[0];
+        if (keep) {
+          fdb.prepare('DELETE FROM fin_cat_accounts WHERE category_id = ? AND account_id <> ?').run(c.id, keep);
+          fdb.prepare("UPDATE fin_recurring SET kind = 'sub', account_id = ? WHERE category_id = ? AND freq IN ('month', 'year')").run(keep, c.id);
+        }
+      }
+      fdb.exec('COMMIT');
+    } catch (e) { fdb.exec('ROLLBACK'); throw e; }
+  } }
+const subCat = uid => fdb.prepare("SELECT * FROM fin_categories WHERE user_id = ? AND special = 'sub'").get(uid) || null;
+const subBanks = catId => fdb.prepare("SELECT a.id FROM fin_cat_accounts l JOIN fin_accounts a ON a.id = l.account_id WHERE l.category_id = ? AND a.kind = 'bank' ORDER BY a.id").all(catId).map(r => r.id);
 /** Bỏ những hóa đơn không còn giao dịch nào (sau khi xóa giao dịch / tài khoản) */
 const pruneInvoices = uid => fdb.prepare('DELETE FROM fin_invoices WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM fin_tx WHERE invoice_id = fin_invoices.id)').run(uid);
 const nameKey = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi');
@@ -297,19 +323,33 @@ function runRecurring(uid) {
 const recView = (r, td) => {
   const p = r.active && r.mode === 'confirm' ? dues(r, r.last_done, td, 12) : [];
   const nx = r.active ? dues(r, p.length ? p[p.length - 1] : (td > r.last_done ? td : r.last_done), addDays(td, 60), 1)[0] || null : null;
-  return { id: r.id, name: r.name, amount: r.amount, accountId: r.account_id, categoryId: r.category_id || null, place: r.place, freq: r.freq, startDay: r.start_day, endDay: r.end_day, mode: r.mode, active: !!r.active,
-    pending: p.length ? { day: p[0], count: p.length } : null, next: nx };
+  return { id: r.id, kind: r.kind || 'bill', name: r.name, amount: r.amount, accountId: r.account_id, categoryId: r.category_id || null, place: r.place, freq: r.freq, startDay: r.start_day, endDay: r.end_day, mode: r.mode, active: !!r.active,
+    pending: p.length ? { day: p[0], count: p.length } : null, next: nx,
+    renew: r.kind === 'sub' && r.active ? dues(r, p.length ? p[p.length - 1] : (td > r.last_done ? addDays(td, -1) : r.last_done), '9999-12-31', 1)[0] || null : null };   // subscription: lần gia hạn kế tiếp (kể cả hôm nay, không giới hạn 60 ngày)
 };
 function cleanRec(d, uid, cur) {
   const g = k => (k in d ? d[k] : cur ? cur[k] : undefined);
-  const v = { name: clean(g('name'), 60), amount: money(g('amount')), place: clean(g('place'), 100), freq: pick(g('freq'), ['week', 'month', 'year'], null), mode: pick(g('mode'), ['confirm', 'auto'], 'confirm'),
+  const kind = cur ? (cur.kind || 'bill') : pick(d.kind, ['bill', 'sub'], 'bill');   // loại không đổi sau khi tạo
+  const v = { kind, name: clean(g('name'), 60), amount: money(g('amount')), place: clean(g('place'), 100), freq: pick(g('freq'), kind === 'sub' ? ['month', 'year'] : ['week', 'month', 'year'], null), mode: pick(g('mode'), ['confirm', 'auto'], 'confirm'),
     start_day: String(g('start_day') || ''), end_day: String(g('end_day') || ''), active: 'active' in d ? (d.active ? 1 : 0) : cur ? cur.active : 1 };
-  if (!v.name) throw fail('Hãy ghi tên khoản chi');
-  if (!v.freq) throw fail('Hãy chọn chu kỳ');
+  if (!v.name) throw fail(kind === 'sub' ? 'Hãy ghi tên dịch vụ' : 'Hãy ghi tên khoản chi');
+  if (!v.freq) throw fail(kind === 'sub' ? 'Subscription chỉ gia hạn hằng tháng hoặc hằng năm' : 'Hãy chọn chu kỳ');
   if (!dayOk(v.start_day)) throw fail('Ngày bắt đầu không hợp lệ');
   if (v.end_day && (!dayOk(v.end_day) || v.end_day < v.start_day)) throw fail('Ngày kết thúc phải sau ngày bắt đầu');
+  if (kind === 'sub') {   // tài khoản = ngân hàng duy nhất gắn với mục "Subscription"; chưa có mục → tạo, gắn với ngân hàng người dùng chọn
+    let c = subCat(uid);
+    if (c && !subBanks(c.id).length) { const acc = own('fin_accounts', d.account_id, uid); if (acc && acc.kind === 'bank') { fdb.prepare('DELETE FROM fin_cat_accounts WHERE category_id = ?').run(c.id); setLinks(c.id, [acc.id]); } }   // mục có rồi nhưng mất ngân hàng (vd đã xóa tài khoản)
+    if (!c) {
+      const acc = own('fin_accounts', d.account_id, uid); if (!acc || acc.kind !== 'bank') throw fail('Hãy chọn tài khoản ngân hàng trả tiền subscription');
+      const same = fdb.prepare('SELECT id FROM fin_categories WHERE user_id = ?').all(uid).find(x => nameKey(x.name) === 'subscription');
+      const id = same ? same.id : fdb.prepare("INSERT INTO fin_categories (user_id, account_id, name, icon, color, sort) VALUES (?, 0, 'Subscription', 'laptop-code', '#7C3AED', ?)").run(uid, fdb.prepare('SELECT COUNT(*) AS c FROM fin_categories WHERE user_id = ?').get(uid).c).lastInsertRowid;
+      fdb.prepare("UPDATE fin_categories SET special = 'sub' WHERE id = ?").run(id); setLinks(id, [acc.id]); c = subCat(uid);
+    }
+    const banks = subBanks(c.id); if (banks.length !== 1) throw fail(`Mục chi "${c.name}" phải gắn đúng một tài khoản ngân hàng (Cài đặt → Mục chi → Sửa).`);
+    v.account_id = banks[0]; v.category_id = c.id; return v;
+  }
   const acc = own('fin_accounts', g('account_id'), uid); if (!acc) throw fail('Hãy chọn tài khoản'); v.account_id = acc.id;
-  v.category_id = null; if (g('category_id')) { const c = own('fin_categories', g('category_id'), uid); if (!c) throw fail('Mục chi không hợp lệ'); v.category_id = c.id; }
+  v.category_id = null; if (g('category_id')) { const c = own('fin_categories', g('category_id'), uid); if (!c) throw fail('Mục chi không hợp lệ'); if (c.special === 'sub') throw fail(`Mục "${c.name}" dành cho subscription: hãy thêm ở phần Subscription.`); v.category_id = c.id; }
   return v;
 }
 
@@ -333,7 +373,7 @@ function summary(uid, month) {
   const rows = fdb.prepare("SELECT substr(day, 1, 7) AS m, kind, SUM(amount) AS s FROM fin_tx WHERE user_id = ? AND day >= ? AND day < ? AND kind IN ('in', 'out') GROUP BY m, kind").all(uid, start, to);
   for (let i = -5; i <= 0; i++) { const m = shiftMonth(month, i); series.push({ month: m, in: (rows.find(r => r.m === m && r.kind === 'in') || {}).s || 0, out: (rows.find(r => r.m === m && r.kind === 'out') || {}).s || 0 }); }
   return { month, accounts: acc, total: acc.reduce((s, a) => s + a.balance, 0),
-    categories: (links => fdb.prepare('SELECT id, name, icon, color, sort FROM fin_categories WHERE user_id = ? ORDER BY sort, id').all(uid).map(c => ({ ...c, accounts: links.filter(l => l.category_id === c.id).map(l => l.account_id) })))(
+    categories: (links => fdb.prepare('SELECT id, name, icon, color, sort, special FROM fin_categories WHERE user_id = ? ORDER BY sort, id').all(uid).map(c => ({ ...c, accounts: links.filter(l => l.category_id === c.id).map(l => l.account_id) })))(
       fdb.prepare('SELECT l.category_id, l.account_id FROM fin_cat_accounts l JOIN fin_categories c ON c.id = l.category_id WHERE c.user_id = ?').all(uid)),
     sources: fdb.prepare('SELECT id, name, icon, sort FROM fin_sources WHERE user_id = ? ORDER BY sort, id').all(uid),
     monthIn: acc.reduce((s, a) => s + a.monthIn, 0), monthOut: acc.reduce((s, a) => s + a.monthOut, 0),
@@ -703,8 +743,8 @@ async function handle(req, res, p, u, { readBody, send }) {
   if (p === '/api/fin/recurring' && m === 'POST') {
     if (fdb.prepare('SELECT COUNT(*) AS c FROM fin_recurring WHERE user_id = ?').get(uid).c >= 40) return ok(400, { error: 'Tối đa 40 khoản định kỳ' });
     const v = cleanRec(await readBody(req), uid), before = dues(v, '', addDays(todayStr(), -1), 6000);   // ngày bắt đầu trong quá khứ: chỉ tính từ hôm nay, không đòi bù các kỳ đã qua
-    fdb.prepare('INSERT INTO fin_recurring (user_id, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(uid, v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, before.length ? before[before.length - 1] : '', Date.now());
+    fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(uid, v.kind, v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, before.length ? before[before.length - 1] : '', Date.now());
     return ok(201, { ok: true });
   }
   const rcm = p.match(/^\/api\/fin\/recurring\/(\d+)(?:\/(confirm|skip))?$/);
@@ -742,7 +782,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     // Mục chi mặc định: đã có mục cùng tên (từ tài khoản khác) → chỉ bật mục đó cho tài khoản mới; chưa có → tạo. Lần đầu (tài khoản thứ nhất) mới tạo đủ 5 mục
     const mine = fdb.prepare('SELECT id, name FROM fin_categories WHERE user_id = ?').all(uid);
     if (!mine.length) DEF_CATS.forEach(([c, i, col], k) => mine.push({ id: fdb.prepare('INSERT INTO fin_categories (user_id, account_id, name, icon, color, sort) VALUES (?, 0, ?, ?, ?, ?)').run(uid, c, i, col, k).lastInsertRowid, name: c }));
-    mine.forEach(c => fdb.prepare('INSERT OR IGNORE INTO fin_cat_accounts (category_id, account_id) VALUES (?, ?)').run(c.id, id)); // tài khoản mới: hiện mọi mục đang có
+    const subId = (subCat(uid) || {}).id;   // mục "Subscription" chỉ gắn một ngân hàng: không tự bật cho tài khoản mới
+    mine.forEach(c => { if (c.id !== subId) fdb.prepare('INSERT OR IGNORE INTO fin_cat_accounts (category_id, account_id) VALUES (?, ?)').run(c.id, id); }); // tài khoản mới: hiện mọi mục đang có
     return ok(201, { id });
   }
   const acm = p.match(/^\/api\/fin\/accounts\/(\d+)(\/adjust)?$/);
@@ -784,6 +825,7 @@ async function handle(req, res, p, u, { readBody, send }) {
       const same = fdb.prepare(`SELECT id, name FROM ${table} WHERE user_id = ?`).all(uid).find(x => nameKey(x.name) === nameKey(name));
       if (cat) {
         const accs = accIds(d.account_ids, uid); if (!accs.length) return ok(400, { error: 'Hãy chọn ít nhất một tài khoản dùng mục này' });
+        if (same && (subCat(uid) || {}).id === same.id) return ok(400, { error: `Đã có mục "${same.name}" (dành cho subscription, chỉ một tài khoản ngân hàng). Đổi tài khoản trả ở chính mục đó.` });
         if (same) { setLinks(same.id, accs, true); return ok(200, { id: same.id, merged: true, name: same.name }); } // đã có mục cùng tên → bật thêm cho các tài khoản đã chọn
         const n = fdb.prepare('SELECT COUNT(*) AS c FROM fin_categories WHERE user_id = ?').get(uid).c; if (n >= 60) return ok(400, { error: 'Tối đa 60 mục chi' });
         const id = fdb.prepare('INSERT INTO fin_categories (user_id, account_id, name, icon, color, sort) VALUES (?, 0, ?, ?, ?, ?)').run(uid, name, pick(d.icon, ICONS, 'ellipsis'), pick(d.color, COLORS, COLORS[n % COLORS.length]), n).lastInsertRowid;
@@ -800,15 +842,20 @@ async function handle(req, res, p, u, { readBody, send }) {
       const icon = 'icon' in d ? pick(d.icon, ICONS, x.icon) : x.icon, sort = 'sort' in d ? Math.max(0, Math.min(99, +d.sort | 0)) : x.sort;
       const accs = cat && 'account_ids' in d ? accIds(d.account_ids, uid) : null;
       if (accs && !accs.length) return ok(400, { error: 'Hãy chọn ít nhất một tài khoản dùng mục này' });
-      const same = fdb.prepare(`SELECT id, name FROM ${table} WHERE user_id = ? AND id <> ?`).all(uid, x.id).find(y => nameKey(y.name) === nameKey(name));
+      const isSub = cat && x.special === 'sub';
+      if (isSub && accs && (accs.length !== 1 || (own('fin_accounts', accs[0], uid) || {}).kind !== 'bank')) return ok(400, { error: `Mục "${x.name}" dành cho subscription: chọn đúng MỘT tài khoản ngân hàng (subscription sẽ trừ tiền ở tài khoản đó).` });
+      const same = fdb.prepare(`SELECT id, name, ${cat ? 'special' : "'' AS special"} FROM ${table} WHERE user_id = ? AND id <> ?`).all(uid, x.id).find(y => nameKey(y.name) === nameKey(name));
+      if (same && (isSub || same.special === 'sub')) return ok(400, { error: 'Mục dành cho subscription không gộp được với mục khác: hãy chọn tên khác.' });
       if (same) { // đổi thành tên của mục / nguồn khác → gộp vào đó
         fdb.exec('BEGIN'); try { if (accs) setLinks(x.id, accs); mergeInto(table, uid, x.id, same.id); fdb.exec('COMMIT'); } catch (e) { fdb.exec('ROLLBACK'); throw e; }
         return ok(200, { id: same.id, merged: true, name: same.name });
       }
-      if (cat) { fdb.prepare('UPDATE fin_categories SET name = ?, icon = ?, color = ?, sort = ? WHERE id = ? AND user_id = ?').run(name, icon, 'color' in d ? pick(d.color, COLORS, x.color) : x.color, sort, x.id, uid); if (accs) setLinks(x.id, accs); }
+      if (cat) { fdb.prepare('UPDATE fin_categories SET name = ?, icon = ?, color = ?, sort = ? WHERE id = ? AND user_id = ?').run(name, icon, 'color' in d ? pick(d.color, COLORS, x.color) : x.color, sort, x.id, uid); if (accs) setLinks(x.id, accs);
+        if (isSub && accs) fdb.prepare("UPDATE fin_recurring SET account_id = ? WHERE user_id = ? AND kind = 'sub'").run(accs[0], uid); }   // đổi ngân hàng trả → mọi subscription trừ ở ngân hàng mới
       else fdb.prepare('UPDATE fin_sources SET name = ?, icon = ?, sort = ? WHERE id = ? AND user_id = ?').run(name, icon, sort, x.id, uid);
       return ok(200, { id: x.id });
     }
+    if (m === 'DELETE' && cat && x.special === 'sub' && fdb.prepare("SELECT 1 FROM fin_recurring WHERE user_id = ? AND kind = 'sub'").get(uid)) return ok(400, { error: `Còn subscription dùng mục "${x.name}": xóa các subscription trước.` });
     if (m === 'DELETE') { // giao dịch đã gắn mục / nguồn này vẫn giữ, chuyển thành "Chưa phân loại"
       fdb.prepare(`UPDATE fin_tx SET ${cat ? 'category_id' : 'source_id'} = NULL WHERE user_id = ? AND ${cat ? 'category_id' : 'source_id'} = ?`).run(uid, x.id);
       if (cat) { fdb.prepare('DELETE FROM fin_cat_accounts WHERE category_id = ?').run(x.id); fdb.prepare('DELETE FROM fin_budgets WHERE user_id = ? AND category_id = ?').run(uid, x.id); fdb.prepare('UPDATE fin_recurring SET category_id = NULL WHERE user_id = ? AND category_id = ?').run(uid, x.id); }

@@ -51,7 +51,8 @@ window.PageInit = api => {
   async function loadOrgCfg() {
     let c; try { c = await api.req('GET', '/api/admin/org-config'); } catch (err) { $('ocBody').innerHTML = `<p class="muted-s">${e(err.message)}</p>`; return; }
     $('ocName').textContent = c.orgName;
-    const SRC = { org: '<span class="badge s-ok">Mẫu riêng của tổ chức</span>', default: '<span class="badge s-info">Mẫu chung (tổ chức mặc định)</span>', none: '<span class="badge s-warn">Chưa có — chưa xuất được</span>' };
+    const SRC = { org: '<span class="badge s-ok">Mẫu riêng của tổ chức</span>', default: '<span class="badge s-info">Mẫu chung (tổ chức mặc định)</span>', none: '<span class="badge s-warn">Chưa có — chưa xuất được</span>',
+      builtin: '<span class="badge s-info">Mẫu có sẵn</span> <a class="muted-s" href="/api/assets/handover/template" download>Tải về để sửa</a>' };   // Lần 398: biên bản tài sản có mẫu dựng sẵn
     $('ocBody').innerHTML = `<h3>Logo</h3><div class="oc-logo"><img id="ocImg" alt="Logo tổ chức" src="${c.logoV ? '/api/org/logo?v=' + c.logoV : 'asset/logo_cds.png'}" style="height:72px;max-width:220px;object-fit:contain;background:var(--card, #fff);border:1px solid var(--line, #ddd);border-radius:8px;padding:6px">
         <div class="oc-act"><label class="btn ghost"><i class="fa-solid fa-upload"></i> Tải logo (PNG / JPG / WEBP, ≤ 400 KB)<input type="file" id="ocLogo" accept="image/png,image/jpeg,image/webp" hidden></label>
         ${c.logoV ? '<button type="button" class="btn ghost danger" id="ocLogoDel"><i class="fa-solid fa-trash"></i> Dùng logo mặc định</button>' : '<span class="muted-s">Đang dùng logo mặc định</span>'}</div></div>

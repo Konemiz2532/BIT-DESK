@@ -24,6 +24,10 @@ const today = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-$
 const sqlNow = () => new Date().toISOString().replace('T', ' ').slice(0, 19);   // cùng dạng CURRENT_TIMESTAMP (UTC) như dữ liệu cts cũ
 const nkey = s => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 const txt = (v, max = 500) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// Lần 398: biên bản bàn giao / thu hồi thiết bị + tài sản khác. data = ảnh chụp JSON lúc lập (in lại đúng nội dung cũ): { kind, at, orgName, giver, receiver, note, items }
+db.exec(`CREATE TABLE IF NOT EXISTS asset_minutes (id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER NOT NULL, group_key TEXT NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL, at INTEGER NOT NULL, by_user INTEGER, data TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS asset_minutes_org ON asset_minutes (org_id, code);`);
+const unmark = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 
 // ===== Quyền =====
 const grantsOf = uid => new Set(adb.prepare('SELECT group_key FROM user_asset_groups WHERE user_id = ?').all(uid).map(r => r.group_key));
@@ -57,7 +61,7 @@ const getCks = id => db.prepare(CKS_SELECT + ' AND a.id = ?').get(id);
 const mask = (r, u) => { const { group_key, dept_id, ...x } = r; return secretOk(u) ? x : { ...x, password: '', hasPassword: !!r.password }; };
 const cleanCks = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => { const v = String(d[k] ?? '').trim(); return [k, k === 'manager' ? v.replace(/\s+/g, ' ') : v]; }));
 const CKS_LABEL = { name: 'Tên', device: 'Mã thiết bị', code: 'Mã CTS', password: 'Mật khẩu', issuer: 'Đơn vị cấp', doc: 'Số văn bản đề nghị', received: 'Thời gian nhận', handover: 'Thời gian bàn giao',
-  manager: 'Đơn vị quản lý', type: 'Loại thiết bị', state: 'Tình trạng', hstate: 'Thay đổi về bàn giao', note: 'Ghi chú' };
+  manager: 'Cơ quan quản lý trực tiếp', type: 'Loại thiết bị', state: 'Tình trạng', hstate: 'Thay đổi về bàn giao', note: 'Ghi chú' };
 /** Ghi một chứng thư (đã kiểm quyền): chia trường vào assets / asset_cks, đồng bộ status, ghi sự kiện (mật khẩu: chỉ ghi "đổi", không ghi giá trị) */
 function saveCks(u, id, set, kind = 'update') {
   const old = getCks(id), ks = Object.keys(set).filter(k => (set[k] ?? '') !== (old[k] ?? ''));
@@ -146,7 +150,7 @@ function detailOf(r) {
   if (r.group_key === 'cks') return null;
   const t = DETAIL[r.group_key]; return db.prepare(`SELECT ${t.cols.join(', ')} FROM ${t.table} WHERE asset_id = ?`).get(r.id) || {};
 }
-const eventsOf = id => db.prepare('SELECT id, at, kind, from_text, to_text, minutes_code, by_user, note FROM asset_events WHERE asset_id = ? ORDER BY at DESC, id DESC LIMIT 200').all(id)
+const eventsOf = id => db.prepare("SELECT e.id, e.at, e.kind, e.from_text, e.to_text, e.minutes_code, e.by_user, e.note, (SELECT m.id FROM asset_minutes m WHERE m.org_id = e.org_id AND m.code = e.minutes_code AND e.minutes_code <> '') AS minutes_id FROM asset_events e WHERE e.asset_id = ? ORDER BY e.at DESC, e.id DESC LIMIT 200").all(id)
   .map(e => ({ ...e, kindLabel: EVENT_LABEL[e.kind] || e.kind, byName: e.by_user ? userName(e.by_user) : 'Hệ thống' }));
 
 /** Cây tổ chức (cơ quan cấp 1 → tổ chức → phòng / đơn vị → phòng con) trong phạm vi người xem: [{ id, name, level, parent }] — nút của tổ chức khác không lọt vào (non-root: chỉ tổ chức mình + tổ tiên) */
@@ -414,12 +418,18 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       if (got.size !== ids.length) return no(404, 'Có thiết bị không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.');
       const chosen = ids.map(id => got.get(id)), now = new Date(), day = today(now), blank = chosen.filter(r => !r.handover);
       if (new Set(chosen.map(r => r.org_id)).size > 1) return no(400, 'Biên bản chỉ gồm chứng thư của một tổ chức.');
+      if (new Set(chosen.map(r => nkey(r.manager))).size > 1) return no(400, 'Biên bản bàn giao chỉ gồm chứng thư của CÙNG một cơ quan quản lý trực tiếp.');   // Lần 396
+      d.code = String(d.code || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');   // mã biên bản không dấu
       if (blank.length) tx(() => blank.forEach(r => { saveCks(u, r.id, { handover: day }); r.handover = day; }));   // chưa có ngày bàn giao: lấy hôm nay, ghi luôn
       const oid = chosen[0].org_id, tf = orgcfg.templateFile(oid, ({ TOKEN: 'token', MAT: 'mat', SIMPKI: 'simpki' })[minutesDoc.kindOf(chosen[0].type)], org.defaultOrgId()), onode = adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid);
       let out; try { out = minutesDoc.build(String(d.code || ''), chosen, now, { file: tf ? tf.file : null, orgName: onode ? onode.name : '' }); } catch (e) { throw err(e.message); }
       const code = txt(d.code, 60), ins = db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, minutes_code, by_user, note) VALUES (?, ?, ?, 'minutes', ?, ?, ?)");
       const HANDED = 'ĐÃ BÀN GIAO', toHand = chosen.filter(r => !r.hstate || String(r.hstate).toUpperCase() === 'ĐANG LƯU TRỮ');   // xuất biên bản bàn giao xong: ĐANG LƯU TRỮ / chưa ghi → ĐÃ BÀN GIAO (không đụng chứng thư chờ / đã thu hồi)
-      tx(() => { chosen.forEach(r => ins.run(r.id, r.org_id, Date.now(), code, u.id, `Xuất biên bản ${out.filename}`)); toHand.forEach(r => saveCks(u, r.id, { hstate: HANDED })); });
+      tx(() => {
+        chosen.forEach(r => ins.run(r.id, r.org_id, Date.now(), code, u.id, `Xuất biên bản ${out.filename}`));
+        toHand.forEach(r => saveCks(u, r.id, { hstate: HANDED }));
+        if (code) chosen.forEach(r => db.prepare('UPDATE asset_cks SET legacy_minutes = ? WHERE asset_id = ? AND legacy_minutes IS NULL').run(code, r.id));   // Lần 399: khóa mã biên bản đã phát hành (không tính lại về sau)
+      });
       auth.audit(u, 'minutes_export', `${out.filename} (${out.count} thiết bị)`, req);
       res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'X-Handover-Filled': String(blank.length), 'X-Handed-Over': String(toHand.length),
         'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
@@ -687,6 +697,71 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
       auth.audit(u, 'asset_import', `${LABEL[g]}: ${ready.length} dòng, ${total} tài sản`, req); parsed.created = total;
     }
     send(res, 200, { mode: apply ? 'apply' : 'preview', total: parsed.total, created: parsed.created, ready: ready.map(({ data, ...x }) => x), skipped: parsed.skipped }); return true;
+  }
+  // ---- Lần 398: biên bản BÀN GIAO (cấp phát) / THU HỒI thiết bị điện tử + tài sản khác: chọn nhiều tài sản → một lần đổi trạng thái + một biên bản .docx
+  if (p === '/api/assets/handover/template' && m === 'GET') {   // mẫu có sẵn — tải về sửa rồi tải lên ở Quản trị → Cấu hình tổ chức
+    res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="taisan.docx"' });
+    res.end(minutesDoc.defaultAssetTemplate()); return true;
+  }
+  if (p === '/api/assets/handover' && m === 'POST') {
+    const d = await readBody(req), g = String(d.group || ''), kind = d.kind === 'recall' ? 'recall' : 'issue';
+    if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);
+    const ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Number.isInteger))];
+    if (!ids.length) return no(400, 'Chưa chọn tài sản nào.'); if (ids.length > 200) return no(400, 'Mỗi biên bản tối đa 200 tài sản.');
+    const rows = ids.map(id => db.prepare('SELECT * FROM assets WHERE id = ?').get(id));
+    if (rows.some(r => !r || r.group_key !== g || !sees(u, a, r))) return no(404, 'Có tài sản không còn trong danh sách (đã bị xóa?). Hãy tải lại trang.');
+    if (new Set(rows.map(r => r.org_id)).size > 1) return no(400, 'Biên bản chỉ gồm tài sản của một tổ chức.');
+    const ev = kind === 'issue' ? 'issue' : FLOW[g].recall ? 'recall' : 'stock', f = FLOW[g][ev], verb = kind === 'issue' ? 'cấp phát' : 'thu hồi';
+    const bad = rows.filter(r => r.status === DISPOSED || (f[1] !== '*' && !f[1].includes(r.status)));
+    if (bad.length) return no(400, `Không ${verb} được ${bad.length} tài sản: ${bad.slice(0, 3).map(r => `${r.code} (${r.status})`).join('; ')}${bad.length > 3 ? '…' : ''}`);
+    let dept = null, holder = null;
+    if (kind === 'issue') {
+      dept = intOrNull(d.dept_id); holder = intOrNull(d.holder_id);
+      if (Number.isNaN(dept) || Number.isNaN(holder) || (dept == null && holder == null)) return no(400, 'Hãy chọn phòng / người nhận.');
+      checkHolder(a, g, rows[0].org_id, dept, holder);
+    } else if (new Set(rows.map(r => `${r.dept_id || ''}:${r.holder_id || ''}`)).size > 1) return no(400, 'Biên bản thu hồi chỉ gồm tài sản đang do CÙNG một phòng / người giữ. Hãy lọc hoặc chọn lại.');
+    const oid = rows[0].org_id, orgName = (adb.prepare('SELECT name FROM departments WHERE id = ?').get(oid) || {}).name || '';
+    const person = id => id ? adb.prepare('SELECT full_name, username, position, department_id FROM users WHERE id = ?').get(id) || null : null;
+    const side = (deptId, userId) => { const x = person(userId), dn = deptName(deptId || (x && x.department_id)); return { unit: dn ? `${dn} - ${orgName}` : orgName, name: x ? x.full_name || x.username : '', position: x ? x.position || '' : '' }; };
+    const meSide = side(null, u.id);
+    let giver = kind === 'issue' ? meSide : side(rows[0].dept_id, rows[0].holder_id), receiver = kind === 'issue' ? side(dept, holder) : meSide;
+    const over = (s, o) => o && typeof o === 'object' ? { unit: txt(o.unit, 200) || s.unit, name: txt(o.name, 100) || s.name, position: txt(o.position, 100) || s.position } : s;   // người lập sửa được trước khi xuất
+    giver = over(giver, d.giver); receiver = over(receiver, d.receiver);
+    const now = new Date(), ymd = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${String(now.getFullYear()).slice(2)}`;
+    const ac = unmark((adb.prepare('SELECT asset_code FROM departments WHERE id = ?').get(oid) || {}).asset_code || 'TS').replace(/[^\w-]/g, '');
+    const pre = `${ac}-${kind === 'issue' ? 'BG' : 'TH'}-${ymd}-`, n0 = db.prepare('SELECT COUNT(*) AS c FROM asset_minutes WHERE org_id = ? AND code LIKE ?').get(oid, pre + '%').c + 1, code = pre + pad(n0);   // <mã TC>-BG|TH-ddmmyy-số thứ tự trong ngày
+    const condition = txt(d.condition, 100) || 'Bình thường', note = txt(d.note, 500);
+    const items = rows.map(r => { const det = detailOf(r) || {}; return { id: r.id, code: r.code, name: r.name, model: g === 'device' ? [det.brand, det.model].filter(Boolean).join(' ') : det.kind || '', serial: g === 'device' ? det.serial || '' : '', condition, note: '' }; });
+    const snap = { kind, at: now.getTime(), orgName, giver, receiver, note, items }, tf = orgcfg.templateFile(oid, 'taisan', org.defaultOrgId());
+    let out; try { out = minutesDoc.buildAsset({ ...snap, code }, tf ? tf.file : null); } catch (e) { return no(400, e.message); }   // dựng TRƯỚC khi ghi: mẫu lỗi thì chưa đổi gì
+    let mid;
+    tx(() => {
+      mid = Number(db.prepare('INSERT INTO asset_minutes (org_id, group_key, kind, code, at, by_user, data) VALUES (?, ?, ?, ?, ?, ?, ?)').run(oid, g, kind, code, now.getTime(), u.id, JSON.stringify(snap)).lastInsertRowid);
+      for (const r of rows) {
+        const nd = kind === 'issue' ? dept : null, nh = kind === 'issue' ? holder : null;
+        const before = r.status + (holderText(r.dept_id, r.holder_id) ? ' · ' + holderText(r.dept_id, r.holder_id) : ''), after = f[0] + (holderText(nd, nh) ? ' · ' + holderText(nd, nh) : '');
+        db.prepare('UPDATE assets SET status = ?, dept_id = ?, holder_id = ?, updated_at = ? WHERE id = ?').run(f[0], nd, nh, sqlNow(), r.id);
+        db.prepare('INSERT INTO asset_events (asset_id, org_id, at, kind, from_text, to_text, minutes_code, by_user, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(r.id, r.org_id, now.getTime(), ev, before, after, code, u.id, `Biên bản ${code}${note ? ' · ' + note : ''}`.slice(0, 1000));
+      }
+    });
+    auth.audit(u, 'asset_handover', `${code}: ${verb} ${rows.length} ${LABEL[g].toLowerCase()}`, req);
+    send(res, 201, { id: mid, code, count: rows.length }); return true;
+  }
+  if (p === '/api/assets/handover' && m === 'GET') {   // các biên bản đã lập (mới nhất trước)
+    const g = DETAIL[q.get('group')] ? q.get('group') : null, gs = (g ? [g] : ['device', 'other']).filter(k => a[k]);
+    if (!gs.length) return no(403, 'Bạn không quản lý nhóm tài sản này.');
+    const rs = db.prepare(`SELECT id, group_key, kind, code, at, by_user, data FROM asset_minutes WHERE group_key IN (${gs.map(() => '?').join(',')})${org.only(u, 'org_id')} ORDER BY id DESC LIMIT 200`).all(...gs);
+    send(res, 200, rs.map(r => { const x = JSON.parse(r.data); return { id: r.id, group: r.group_key, kind: r.kind, code: r.code, at: r.at, byName: userName(r.by_user) || 'Hệ thống', count: x.items.length, giver: x.giver.unit, receiver: x.receiver.unit }; })); return true;
+  }
+  const hdm = p.match(/^\/api\/assets\/handover\/(\d+)\/doc$/);
+  if (hdm && m === 'GET') {   // tải / in lại biên bản (đúng nội dung lúc lập, theo mẫu hiện tại của tổ chức)
+    const r = db.prepare('SELECT * FROM asset_minutes WHERE id = ?').get(+hdm[1]);
+    if (!r || !org.ok(u, r) || !a[r.group_key]) return no(404, 'Không tìm thấy biên bản');
+    const tf = orgcfg.templateFile(r.org_id, 'taisan', org.defaultOrgId());
+    let out; try { out = minutesDoc.buildAsset({ ...JSON.parse(r.data), code: r.code }, tf ? tf.file : null); } catch (e) { return no(400, e.message); }
+    res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(out.filename)}` });
+    res.end(out.buffer); return true;
   }
   const im = p.match(/^\/api\/assets\/(\d+)(\/events)?$/);
   if (im) {

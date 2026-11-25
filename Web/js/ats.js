@@ -11,9 +11,9 @@
     device: { label: 'Thiết bị điện tử', full: 'Thiết bị điện tử', icon: 'fa-laptop' },
     other: { label: 'Tài sản khác', full: 'Tài sản khác', icon: 'fa-chair' }
   };
-  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Đơn vị quản lý CTS', access: 'Phân quyền nhóm', account: 'Cài đặt' };
+  const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Cơ quan quản lý trực tiếp', access: 'Phân quyền nhóm', account: 'Cài đặt' };
   const CKS_FORM = [['name', 'Tên chứng thư số *', 'text'], ['device', 'Mã thiết bị', 'text'], ['code', 'Mã CTS', 'text'], ['issuer', 'Đơn vị cấp', 'select'], ['doc', 'Số văn bản đề nghị', 'text'],
-    ['received', 'Thời gian nhận', 'date'], ['handover', 'Thời gian bàn giao', 'date'], ['manager', 'Đơn vị quản lý CTS', 'manager'], ['type', 'Loại thiết bị', 'select'],
+    ['received', 'Thời gian nhận', 'date'], ['handover', 'Thời gian bàn giao', 'date'], ['manager', 'Cơ quan quản lý trực tiếp', 'manager'], ['type', 'Loại thiết bị', 'select'],
     ['state', 'Tình trạng', 'select'], ['hstate', 'Thay đổi về bàn giao', 'select'], ['password', 'Mật khẩu thiết bị', 'password'], ['note', 'Ghi chú', 'textarea']];
   let ME = null, A = null;   // tài khoản; quyền QLTS (/api/assets/me)
   const groups = () => ['cks', 'device', 'other'].filter(g => A.groups[g]);
@@ -23,11 +23,11 @@
   function buildNav() {
     const gs = groups(), a = (v, icon, t, lock) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${icon}"></i> ${t}${lock ? ' <i class="fa-solid fa-lock lk" title="Nhóm nhạy cảm: chỉ người được phân"></i>' : ''}</a>`;
     $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Tài sản</div>' + gs.map(g => a(g, G[g].icon, G[g].label, G[g].sec)).join('')
-      + (A.groups.device || A.groups.other ? '<div class="as-sep">Nghiệp vụ</div>' + a('stock', 'fa-clipboard-check', 'Kiểm kê') + a('depr', 'fa-chart-line', 'Khấu hao') : '') + '<div class="as-sep">Quản lý</div>' + a('import', 'fa-file-import', 'Nhập Excel') + (A.groups.cks ? a('units', 'fa-building', 'Đơn vị quản lý CTS') : '') + (A.canAssign ? a('access', 'fa-user-shield', 'Phân quyền') : '');
+      + (A.groups.device || A.groups.other ? '<div class="as-sep">Nghiệp vụ</div>' + a('stock', 'fa-clipboard-check', 'Kiểm kê') + a('depr', 'fa-chart-line', 'Khấu hao') : '') + '<div class="as-sep">Quản lý</div>' + a('import', 'fa-file-import', 'Nhập Excel') + (A.groups.cks ? a('units', 'fa-building', 'Cơ quan quản lý trực tiếp') : '') + (A.canAssign ? a('access', 'fa-user-shield', 'Phân quyền') : '');
     const more = [['overview', 'fa-table-cells-large', 'Tổng quan'], ...gs.slice(0, 3).map(g => [g, G[g].icon, G[g].label]), ['more', 'fa-ellipsis', 'Thêm']];
     $('fxBnav').innerHTML = more.map(([v, i, t]) => v === 'more' ? `<button type="button" data-more class="as-bn"><i class="fa-solid ${i}"></i>${t}</button>` : `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t.replace('Thiết bị điện tử', 'Thiết bị').replace('Tài sản khác', 'Khác')}</a>`).join('');
     $('fxBnav').querySelector('[data-more]').onclick = () => {
-      const b = openDlg('Thêm', `<div class="as-more">${[(A.groups.device || A.groups.other) && ['stock', 'fa-clipboard-check', 'Kiểm kê'], (A.groups.device || A.groups.other) && ['depr', 'fa-chart-line', 'Khấu hao'], ['import', 'fa-file-import', 'Nhập Excel'], A.groups.cks && ['units', 'fa-building', 'Đơn vị quản lý CTS'], A.canAssign && ['access', 'fa-user-shield', 'Phân quyền']].filter(Boolean)
+      const b = openDlg('Thêm', `<div class="as-more">${[(A.groups.device || A.groups.other) && ['stock', 'fa-clipboard-check', 'Kiểm kê'], (A.groups.device || A.groups.other) && ['depr', 'fa-chart-line', 'Khấu hao'], ['import', 'fa-file-import', 'Nhập Excel'], A.groups.cks && ['units', 'fa-building', 'Cơ quan quản lý trực tiếp'], A.canAssign && ['access', 'fa-user-shield', 'Phân quyền']].filter(Boolean)
         .map(([v, i, t]) => `<a class="fx-btn big" href="#${v}" data-close><i class="fa-solid ${i}"></i> ${t}</a>`).join('')}${A.groups.cks ? '<a class="fx-btn big" href="https://docs.google.com/forms/d/e/1FAIpQLSet0KrDj5kRnZjHsn-5sVIKjzSzAsixzJ8F2P4EEGyWp2X98A/viewform" target="_blank" rel="noopener"><i class="fa-solid fa-sim-card"></i> Kích hoạt SIMPKI</a>' : ''}<a class="fx-btn big" href="index.html"><i class="fa-solid fa-arrow-left"></i> Về Quản lý công việc</a></div>`);
       b.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', () => dlg.close()));
     };
@@ -133,7 +133,7 @@
       <div class="as-kpis">${['CTS mã hóa', 'SIMPKI', 'CTS cá nhân', 'CTS tổ chức'].map(t => kpi(t, by[t] || 0)).join('')}</div>
       <div class="as-two"><div class="fx-card"><h3 class="as-h3">Tình trạng bàn giao</h3><div class="as-donutwrap"><div class="as-donut" style="background:conic-gradient(${stops || 'var(--as-grey) 0 100%'})" role="img" aria-label="Biểu đồ tình trạng bàn giao"></div>
         <ul class="as-lg">${Object.entries(h).map(([k, v]) => `<li><i style="background:${colour(k)}"></i>${e(k)} · ${num(v)}</li>`).join('')}</ul></div></div>
-        <div class="fx-card"><h3 class="as-h3">10 đơn vị quản lý nhiều CTS nhất</h3><ul class="as-hb">${top.map(([k, v]) => `<li><span title="${e(k)}">${e(k)}</span><div class="fx-bar"><i style="width:${Math.round(v / max * 100)}%"></i></div><b>${v}</b></li>`).join('') || '<li class="mut">Chưa có dữ liệu</li>'}</ul></div></div>
+        <div class="fx-card"><h3 class="as-h3">10 cơ quan quản lý trực tiếp nhiều CTS nhất</h3><ul class="as-hb">${top.map(([k, v]) => `<li><span title="${e(k)}">${e(k)}</span><div class="fx-bar"><i style="width:${Math.round(v / max * 100)}%"></i></div><b>${v}</b></li>`).join('') || '<li class="mut">Chưa có dữ liệu</li>'}</ul></div></div>
       <h2 class="as-sh">II. Danh mục chứng thư chờ thu hồi</h2>${list(r.filter(x => x.hstate === 'CHỜ THU HỒI'), [['Tên chứng thư số', x => x.name], ['Mã thiết bị', x => x.device], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => x.doc], ['Ngày nhận', x => fd(x.received)]]) || '<p class="mut">Không có chứng thư chờ thu hồi.</p>'}
       <h2 class="as-sh">III. Danh mục chứng thư chờ cấp phát</h2>${list(r.filter(x => x.state === 'CHỜ CẤP PHÁT'), [['Tên chứng thư số', x => x.name], ['Đơn vị yêu cầu', x => x.manager], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => x.doc], ['Đơn vị cấp phát', x => x.issuer]]) || '<p class="mut">Không có chứng thư chờ cấp phát.</p>'}`;
   }
@@ -151,7 +151,7 @@
       <div class="as-toolbar"><button type="button" class="fx-btn pri" id="ctsAdd"><i class="fa-solid fa-plus"></i> Thêm chứng thư</button>
         <button type="button" class="fx-btn" id="ctsImp"${noSec ? ' disabled title="Quản trị viên (trừ root) không import được file Cục CTS (có mật khẩu)"' : ''}><i class="fa-solid fa-file-import"></i> Import chứng thư</button>
         <button type="button" class="fx-btn" id="ctsExp" disabled${exp}><i class="fa-solid fa-file-word"></i> Xuất biên bản</button><button type="button" class="fx-btn" id="ctsClr" hidden>Bỏ chọn</button></div>
-      <div class="fx-card as-tw"><table class="as-table as-cards" id="ctsTable"><colgroup><col style="width:2.5%"><col style="width:3%"><col style="width:9%"><col style="width:6%"><col style="width:9.5%"><col style="width:9%"><col style="width:8.5%"><col style="width:6%"><col style="width:6%"><col style="width:8%"><col style="width:6.5%"><col style="width:10.5%"><col style="width:10.5%"><col style="width:124px"></colgroup><thead><tr><th></th><th>TT</th><th>Tên chứng thư số</th><th>Mã TB</th><th>Loại TB</th><th>Đơn vị quản lý</th><th>Văn bản đề nghị</th><th>Ngày nhận</th><th>Ngày bàn giao</th><th>Mã biên bản</th>
+      <div class="fx-card as-tw"><table class="as-table as-cards" id="ctsTable"><colgroup><col style="width:2.5%"><col style="width:3%"><col style="width:9%"><col style="width:6%"><col style="width:9.5%"><col style="width:9%"><col style="width:8.5%"><col style="width:6%"><col style="width:6%"><col style="width:8%"><col style="width:6.5%"><col style="width:10.5%"><col style="width:10.5%"><col style="width:124px"></colgroup><thead><tr><th></th><th>TT</th><th>Tên chứng thư số</th><th>Mã TB</th><th>Loại TB</th><th>Cơ quan quản lý trực tiếp</th><th>Văn bản đề nghị</th><th>Ngày nhận</th><th>Ngày bàn giao</th><th>Mã biên bản</th>
         <th><button type="button" class="as-pwh" id="pwHead"></button></th><th>Tình trạng</th><th>Bàn giao</th><th class="as-act-h">Thao tác</th></tr></thead><tbody></tbody></table></div>
       <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="ctsSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === C.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span id="ctsTotal"></span><nav class="as-pager" id="ctsPager" aria-label="Phân trang"></nav></div>
       <p class="as-note">${noSec ? 'Quản trị viên (không phải root) xem được danh sách nhưng không xem mật khẩu và không xuất biên bản chữ ký số. ' : ''}Mã thiết bị / mã CTS do người dùng nhập khi nhận bàn giao từ Cục Chứng thực số.</p>`;
@@ -163,7 +163,7 @@
     const items = f.slice((C.page - 1) * C.size, C.page * C.size), e = esc, D = CONFIG.DROPDOWNS;
     $('ctsTable').querySelector('tbody').innerHTML = items.length ? items.map(x => {
       const on = C.sel.has(x.id), pw = x.password ? `<td class="as-pw" data-l="Mật khẩu">${e(x.password)}</td>` : `<td class="as-pw masked" data-l="Mật khẩu">${x.hasPassword ? '******' : ''}</td>`;
-      return `<tr data-id="${x.id}"${on ? ' class="sel"' : ''}><td class="as-c"><input type="checkbox" class="as-cb row-cb" aria-label="Chọn chứng thư"${on ? ' checked' : ''}${x.minutes ? '' : ' disabled title="Chưa có mã biên bản (thiếu số văn bản, đơn vị quản lý, loại thiết bị, hoặc thiết bị đang chờ / đã thu hồi)"'}></td>
+      return `<tr data-id="${x.id}"${on ? ' class="sel"' : ''}><td class="as-c"><input type="checkbox" class="as-cb row-cb" aria-label="Chọn chứng thư"${on ? ' checked' : ''}${x.minutes ? '' : ' disabled title="Chưa có mã biên bản (thiếu số văn bản, cơ quan quản lý trực tiếp, loại thiết bị, hoặc thiết bị đang chờ / đã thu hồi)"'}></td>
         <td data-l="TT">${C.noOf.get(x.id)}</td><td class="as-name" data-l="Tên" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.name)}</td><td data-l="Mã TB" class="as-code">${e(x.device)}</td><td data-l="Loại">${cell('type', x.type, D.type)}</td>
         <td data-l="Đơn vị" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.manager)}</td><td data-l="Văn bản" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.doc)}</td><td data-l="Ngày nhận">${fd(x.received)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td>
         <td data-l="Mã biên bản"${x.pending ? ' class="pend" title="Mã tạm theo ngày hôm nay: chưa có ngày bàn giao, sẽ tự điền khi xuất biên bản"' : ''}>${e(x.minutes)}</td>${pw}
@@ -195,7 +195,7 @@
     const tb = $('ctsTable').querySelector('tbody'), rowOf = el => C.rows.find(r => r.id === +el.closest('tr').dataset.id);
     tb.addEventListener('change', ev => {
       const cb = ev.target.closest('.row-cb');
-      if (cb) { const r = rowOf(cb); C.sel.clear(); if (cb.checked && r.minutes) C.rows.filter(x => x.minutes === r.minutes).forEach(x => C.sel.add(x.id)); drawCts(); return; }   // chỉ MỘT nhóm mã biên bản mỗi lần
+      if (cb) { const r = rowOf(cb); C.sel.clear(); if (cb.checked && r.minutes) { const mk = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toUpperCase(); C.rows.filter(x => x.minutes === r.minutes && mk(x.manager) === mk(r.manager)).forEach(x => C.sel.add(x.id)); } drawCts(); return; }   // chỉ MỘT nhóm mỗi lần: cùng mã biên bản VÀ cùng cơ quan quản lý trực tiếp
       const s = ev.target.closest('.as-cell'); if (s) patchCks(rowOf(s), { [s.dataset.f]: s.value });
     });
     tb.addEventListener('click', ev => {
@@ -234,7 +234,7 @@
     const sec = (title, body, cls = '') => `<section class="as-cd-s${cls}"><h2>${title}</h2><div class="as-cd-sg">${body}</div></section>`;
     const b = openDlg(row.name, `<div class="as-cd-g">
         ${sec('Định danh', f('Mã CTS', row.code) + f('Mã thiết bị', row.device) + f('Loại thiết bị', row.type))}
-        ${sec('Đơn vị', f('Đơn vị cấp', row.issuer) + f('Đơn vị quản lý CTS', row.manager))}
+        ${sec('Đơn vị', f('Đơn vị cấp', row.issuer) + f('Cơ quan quản lý trực tiếp', row.manager))}
         ${sec('Văn bản &amp; biên bản', f('Số văn bản đề nghị', row.doc) + f('Mã biên bản', row.minutes))}
         ${sec('Bàn giao', f('Thời gian nhận', fd(row.received)) + f('Thời gian bàn giao', fd(row.handover)) + f('Thay đổi về bàn giao', row.hstate ? { html: pill(row.hstate) } : '') + f('Mật khẩu thiết bị', pw))}
         ${sec('Ghi chú', f('Nội dung ghi chú', row.note), ' full')}
@@ -255,7 +255,7 @@
       }
       return `<label class="as-f"><span class="fx-lbl">${label}</span><input class="fx-in" name="${k}" type="text" value="${esc(v[k] || '')}"${k === 'name' ? ' required' : ''}${k === 'device' && lockDev ? ' readonly title="Mã thiết bị đã có thì khóa (chỉ root sửa)"' : ''}></label>`;
     };
-    const b = openDlg(row ? 'Sửa chứng thư số' : 'Thêm chứng thư số', `<form class="as-fg" novalidate>${CKS_FORM.map(input).join('')}<p class="as-hint wide"><i class="fa-solid fa-circle-info"></i> Mã biên bản bàn giao tự sinh từ số văn bản, ngày bàn giao (chưa có thì lấy hôm nay, tự điền khi xuất biên bản) và đơn vị quản lý.${lockDev ? ' Mã thiết bị đã có nên khóa.' : ''}</p>
+    const b = openDlg(row ? 'Sửa chứng thư số' : 'Thêm chứng thư số', `<form class="as-fg" novalidate>${CKS_FORM.map(input).join('')}<p class="as-hint wide"><i class="fa-solid fa-circle-info"></i> Mã biên bản bàn giao tự sinh từ số văn bản, ngày bàn giao (chưa có thì lấy hôm nay, tự điền khi xuất biên bản) và cơ quan quản lý trực tiếp.${lockDev ? ' Mã thiết bị đã có nên khóa.' : ''}</p>
       <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`, { wide: true });
     const tSel = b.querySelector('select[name="type"]'), iSel = b.querySelector('select[name="issuer"]');
     const issuerOf = t => !t ? '' : /(^|\s)MẬT(\s|$)/i.test(t.normalize('NFC')) ? D.issuer[0] : D.issuer[1];   // loại có chữ "MẬT" → Văn phòng Tỉnh ủy cấp; còn lại → Cục cấp
@@ -303,7 +303,7 @@
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="rcQ" value="${esc(R.q)}" placeholder="Tìm theo tên, mã thiết bị, mã CTS, văn bản, đơn vị..." aria-label="Tìm chứng thư cần thu hồi" autocomplete="off"></label>
       ${rf('rcH', 'Tất cả bàn giao', [...new Set(rcRows().map(x => x.hstate).filter(Boolean))].sort(), R.h)}${rf('rcT', 'Tất cả loại TB', [...new Set(rcRows().map(x => x.type).filter(Boolean))].sort(), R.t)}${mgrBox('rcM', R.m)}</div>
       <div class="as-toolbar"><button type="button" class="fx-btn pri" id="rcGo" disabled${dis}><i class="fa-solid fa-rotate-left"></i> Thu hồi</button><button type="button" class="fx-btn" id="rcClr" hidden>Bỏ chọn</button><span class="as-sel" id="rcSel" aria-live="polite"></span></div>
-      <div class="fx-card as-tw"><table class="as-table as-cards" id="rcTable"><thead><tr><th class="as-c"><input type="checkbox" class="as-cb" id="rcAll" aria-label="Chọn tất cả chứng thư đang lọc"></th><th>TT</th><th>Tên chứng thư số</th><th>Mã thiết bị</th><th>Loại</th><th>Đơn vị quản lý</th><th>Ngày bàn giao</th><th>Bàn giao</th></tr></thead><tbody></tbody></table></div>
+      <div class="fx-card as-tw"><table class="as-table as-cards" id="rcTable"><thead><tr><th class="as-c"><input type="checkbox" class="as-cb" id="rcAll" aria-label="Chọn tất cả chứng thư đang lọc"></th><th>TT</th><th>Tên chứng thư số</th><th>Mã thiết bị</th><th>Loại</th><th>Cơ quan quản lý trực tiếp</th><th>Ngày bàn giao</th><th>Bàn giao</th></tr></thead><tbody></tbody></table></div>
       <div class="as-foot"><label>Hiển thị <select class="fx-sel" id="rcSize" aria-label="Số dòng mỗi trang">${[20, 50, 100].map(n => `<option${n === R.size ? ' selected' : ''}>${n}</option>`).join('')}</select> dòng</label><span id="rcTotal"></span><nav class="as-pager" id="rcPager" aria-label="Phân trang"></nav></div>
       <h2 class="as-sh">Biên bản thu hồi đã lập</h2><div id="rcLog"></div>
       <p class="as-note">Chọn từng chứng thư cần thu hồi (có thể chọn nhiều chứng thư cho một biên bản), bấm "Thu hồi" để nhập lý do. Biên bản tải về dạng Word để in ra và ký tay; chứng thư chuyển sang "ĐÃ THU HỒI".</p>`;
@@ -382,9 +382,9 @@
     m.addEventListener('mousedown', ev => { ev.preventDefault(); const b = ev.target.closest('button[data-i]'); if (b) pick(+b.dataset.i); });
   }
   const reasonList = () => [{ text: RC_DEFAULT, n: 0 }, ...R.reasons.filter(r => r.text !== RC_DEFAULT)];
-  /** Ô lọc đơn vị quản lý: gõ để lọc VÀ bấm chọn từ gợi ý (kiểu ô "Nơi mua" bên QLCT); rỗng = tất cả */
+  /** Ô lọc cơ quan quản lý trực tiếp: gõ để lọc VÀ bấm chọn từ gợi ý (kiểu ô "Nơi mua" bên QLCT); rỗng = tất cả */
   const mgrList = rows => () => { const n = new Map(); rows().forEach(x => { if (x.manager) n.set(x.manager, (n.get(x.manager) || 0) + 1); }); return [...n].sort((a, b) => a[0].localeCompare(b[0], 'vi')).map(([text, c]) => ({ text, n: c })); };
-  const mgrBox = (id, cur) => `<div class="fx-combo as-mgr"><input class="fx-in" id="${id}" value="${esc(cur)}" placeholder="Tất cả đơn vị quản lý" autocomplete="off" role="combobox" aria-autocomplete="list" aria-label="Lọc theo đơn vị quản lý"><div class="fx-combo-m" role="listbox" hidden></div></div>`;
+  const mgrBox = (id, cur) => `<div class="fx-combo as-mgr"><input class="fx-in" id="${id}" value="${esc(cur)}" placeholder="Tất cả cơ quan quản lý trực tiếp" autocomplete="off" role="combobox" aria-autocomplete="list" aria-label="Lọc theo cơ quan quản lý trực tiếp"><div class="fx-combo-m" role="listbox" hidden></div></div>`;
   function mgrBind(id, rows, set) { const i = $(id); let t; comboAttach(i, i.nextElementSibling, mgrList(rows), 'building', () => set(i.value), 40); i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => set(i.value), 150); }); }
   function recallDlg(rows) {
     const e = esc, line = r => `<div class="rc-row" data-id="${r.id}"><div class="rc-i"><b>${e(r.name)}</b><small>${e([r.device && 'Số hiệu ' + r.device, r.manager].filter(Boolean).join(' · ') || 'Chưa có mã thiết bị')}</small></div>
@@ -447,7 +447,7 @@
       main.querySelector('[data-tpl]').onclick = () => download('/api/assets/import-template?group=cks').catch(e => toast(e.message, 'err'));
     };
     const fileCard = (f, ok, msg) => `<div class="as-file${ok ? '' : ' bad'}"><span class="fi"><i class="fa-solid ${ok ? 'fa-file-excel' : 'fa-triangle-exclamation'}"></i></span><div><b>${esc(f.name)}</b><small>${msg}</small></div><button type="button" class="fx-btn sm" data-reset>Đổi file</button></div>`;
-    const lists = p => [(p.created || []).length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.created.length} chứng thư sẽ được THÊM MỚI</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Loại</th><th>Đơn vị cấp</th><th>Đơn vị quản lý</th><th>Mã thiết bị</th></tr></thead><tbody>${p.created.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.data.type)}</td><td>${esc(x.data.issuer)}</td><td>${esc(x.unit)}</td><td>${esc(x.data.device)}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
+    const lists = p => [(p.created || []).length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.created.length} chứng thư sẽ được THÊM MỚI</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Loại</th><th>Đơn vị cấp</th><th>Cơ quan quản lý trực tiếp</th><th>Mã thiết bị</th></tr></thead><tbody>${p.created.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.data.type)}</td><td>${esc(x.data.issuer)}</td><td>${esc(x.unit)}</td><td>${esc(x.data.device)}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
       p.ready.length ? `<div class="as-coll on"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.ready.length} chứng thư chờ cấp phát sẽ được BỔ SUNG</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên chứng thư</th><th>Đơn vị</th><th>Mã thiết bị</th><th>Mã CTS</th><th>Mật khẩu</th></tr></thead><tbody>${p.ready.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td>${esc(x.set.device || '')}</td><td>${esc(x.set.code || '')}</td><td class="as-pw">${esc(x.set.password || '')}</td></tr>`).join('')}</tbody></table></div></div></div>` : '',
       p.skipped.length ? `<div class="as-coll"><button type="button" class="as-collh"><i class="fa-solid fa-chevron-down"></i> ${p.skipped.length} dòng bị bỏ qua (xem lý do)</button><div class="as-collb"><div class="as-tw as-scroll"><table class="as-table"><thead><tr><th>Dòng</th><th>Tên</th><th>Lý do</th></tr></thead><tbody>${p.skipped.map(x => `<tr><td>${x.line}</td><td>${esc(x.name)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''].join('');
     async function load(f) {
@@ -482,6 +482,9 @@
       <select class="fx-sel" id="aSt" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option>${d.statuses.map(x => `<option${x === s.status ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
       ${g === 'device' ? `<select class="fx-sel" id="aWr" aria-label="Lọc bảo hành"><option value="">Bảo hành: tất cả</option><option value="soon"${s.warranty === 'soon' ? ' selected' : ''}>Sắp hết (≤ 60 ngày)</option><option value="expired"${s.warranty === 'expired' ? ' selected' : ''}>Đã hết</option></select>` : ''}
       <button type="button" class="fx-btn" id="aLab" title="In nhãn có mã QR dán lên tài sản"><i class="fa-solid fa-qrcode"></i> In nhãn QR<span id="aLabN"></span></button>
+      <button type="button" class="fx-btn" id="aIss" hidden title="Cấp phát các tài sản đã chọn cho một phòng / người, kèm biên bản bàn giao"><i class="fa-solid fa-hand-holding"></i> Cấp phát<span data-n></span></button>
+      <button type="button" class="fx-btn" id="aRec" hidden title="Thu hồi các tài sản đã chọn về kho, kèm biên bản thu hồi"><i class="fa-solid fa-rotate-left"></i> Thu hồi<span data-n></span></button>
+      <button type="button" class="fx-btn" id="aMin" title="Các biên bản bàn giao / thu hồi đã lập"><i class="fa-solid fa-file-signature"></i> Biên bản</button>
       <button type="button" class="fx-btn" id="aXls"><i class="fa-solid fa-file-excel"></i> Tải Excel</button>
       <button type="button" class="fx-btn pri" id="aAdd"><i class="fa-solid fa-plus"></i> Thêm ${g === 'device' ? 'thiết bị' : 'tài sản'}</button></div>
       <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th class="as-c"><input type="checkbox" class="as-cb" id="aAll" aria-label="Chọn cả trang"></th>${g === 'device' ? '<th>Mã tài sản</th><th>Tên / Model</th><th>Loại</th><th>Serial</th><th>Đang giữ</th><th>Trạng thái</th><th>Bảo hành</th>'
@@ -498,10 +501,11 @@
     $('aAdd').onclick = () => assetForm(g);
     if ($('aWr')) $('aWr').onchange = ev => { s.warranty = ev.target.value; s.page = 1; render(); };
     $('aXls').onclick = () => download(`/api/assets/export?${new URLSearchParams({ group: g, q: s.q, status: s.status })}`).catch(e => toast(e.message, 'err'));
-    const sel = s.sel, upd = () => { $('aLabN').textContent = sel.size ? ` (${sel.size})` : ''; const bx = [...view.querySelectorAll('.row-cb')]; $('aAll').checked = bx.length > 0 && bx.every(b => b.checked); }, bxs = () => [...view.querySelectorAll('.row-cb')];
+    const sel = s.sel, upd = () => { $('aLabN').textContent = sel.size ? ` (${sel.size})` : ''; for (const k of ['aIss', 'aRec']) { $(k).hidden = !sel.size; $(k).querySelector('[data-n]').textContent = sel.size ? ` (${sel.size})` : ''; } const bx = [...view.querySelectorAll('.row-cb')]; $('aAll').checked = bx.length > 0 && bx.every(b => b.checked); }, bxs = () => [...view.querySelectorAll('.row-cb')];
     view.querySelectorAll('td.as-c').forEach(td => { td.onclick = ev => ev.stopPropagation(); });
-    bxs().forEach(b => { b.onchange = () => { const x = s.data.items.find(i => i.id === +b.dataset.sel); if (b.checked) sel.set(x.id, { code: x.code, name: x.name }); else sel.delete(x.id); upd(); }; });
+    bxs().forEach(b => { b.onchange = () => { const x = s.data.items.find(i => i.id === +b.dataset.sel); if (b.checked) sel.set(x.id, { id: x.id, code: x.code, name: x.name, status: x.status, holder: x.holder }); else sel.delete(x.id); upd(); }; });
     $('aAll').onchange = ev => { bxs().forEach(b => { if (b.checked !== ev.target.checked) { b.checked = ev.target.checked; b.onchange(); } }); }; $('aLab').onclick = () => printLabels(g); upd();
+    $('aIss').onclick = () => handoverDlg(g, 'issue', [...sel.values()]); $('aRec').onclick = () => handoverDlg(g, 'recall', [...sel.values()]); $('aMin').onclick = () => minutesList(g);
     const open = tr => assetDetail(g, +tr.dataset.id);
     view.querySelectorAll('tr.row').forEach(tr => { tr.onclick = () => open(tr); tr.onkeydown = ev => { if (ev.key === 'Enter') open(tr); }; });
   }
@@ -589,7 +593,7 @@
       : `<div class="as-cd-note"><b aria-hidden="true">!</b><span>Chưa tính khấu hao: ${e(dp.reason)}. Bấm Sửa thông tin để bổ sung.</span></div>`;
     const secs = SECS[g].map(([title, keys, kind]) => cdsec(title, (kind === 'fin' && dp && !dp.ok ? deprHtml : '') + keys.map(k => { const [, l, t] = FIELDS[g].find(x => x[0] === k); return cdf(lab(l), fmt(k, t)); }).join('') + (kind === 'fin' && dp && dp.ok ? deprHtml : ''))).join('')
       + cdsec('Ghi chú', cdf('Nội dung ghi chú', a.note), ' full');
-    const hist = `<div class="as-tl">${d.events.map(x => `<div><b>${e(x.kindLabel)}</b>${x.from_text || x.to_text ? `<br><small>${e(x.from_text || '')}${x.from_text && x.to_text ? ' → ' : ''}${e(x.to_text || '')}</small>` : ''}<br><small class="mut">${when(x.at)} · ${e(x.byName)}${x.note ? ' · ' + e(x.note) : ''}</small></div>`).join('') || '<p class="mut">Chưa có lịch sử.</p>'}</div>`;
+    const hist = `<div class="as-tl">${d.events.map(x => `<div><b>${e(x.kindLabel)}</b>${x.from_text || x.to_text ? `<br><small>${e(x.from_text || '')}${x.from_text && x.to_text ? ' → ' : ''}${e(x.to_text || '')}</small>` : ''}<br><small class="mut">${when(x.at)} · ${e(x.byName)}${x.note ? ' · ' + e(x.note) : ''}</small>${x.minutes_id ? `<div class="as-mdoc"><button type="button" class="fx-btn sm" data-mdoc="${x.minutes_id}"><i class="fa-solid fa-file-word"></i> Tải biên bản ${e(x.minutes_code)}</button></div>` : ''}</div>`).join('') || '<p class="mut">Chưa có lịch sử.</p>'}</div>`;
     const stockBar = sk ? `<div class="as-skbar"><div><b><i class="fa-solid fa-clipboard-check"></i> Đang kiểm kê: ${e(sk.name)}</b><small>${sk.result ? 'Đã ghi: ' + RES[sk.result][0] : 'Chưa kiểm — chọn kết quả'}</small></div><div class="as-skbtns">${Object.entries(RES).map(([k, v]) => `<button type="button" class="fx-btn sm${sk.result === k ? ' pri' : ''}" data-sk="${k}"><i class="fa-solid ${v[2]}"></i> ${v[0]}</button>`).join('')}</div></div>` : '';
     const b = openDlg(a.name, `<div class="as-cd-tabs" role="tablist"><button type="button" role="tab" data-t="info" aria-selected="${tab === 'info'}">Thông tin</button><button type="button" role="tab" data-t="hist" aria-selected="${tab === 'hist'}">Lịch sử (${d.events.length})</button></div>
       ${stockBar}${tab === 'info' ? `<div class="as-cd-g">${secs}</div>` : hist}
@@ -610,21 +614,55 @@
       try { await req('DELETE', '/api/assets/' + id); dlg.close(); toast('Đã xóa'); render(); } catch (er) { toast(er.message, 'err'); }
     };
     b.querySelectorAll('[data-ev]').forEach(x => { x.onclick = () => doEvent(g, id, a, x.dataset.ev, x.textContent.trim()); });
+    b.querySelectorAll('[data-mdoc]').forEach(x => { x.onclick = () => download(`/api/assets/handover/${x.dataset.mdoc}/doc`).catch(er => toast(er.message, 'err')); });
   }
   async function doEvent(g, id, a, kind, label) {
-    if (kind === 'issue') {
-      let hp; try { hp = await holderPick(g, {}, true); } catch (e) { return toast(e.message, 'err'); }
-      const b = openDlg(`${label}: ${a.name}`, `<form class="as-fg" novalidate>${hp}<label class="as-f wide"><span class="fx-lbl">Ghi chú / mã biên bản (không bắt buộc)</span><input class="fx-in" name="note" type="text" autocomplete="off"></label>
-        <div class="fx-form-acts wide"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">${esc(label)}</button></div></form>`, { wide: true });
-      b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); }); wireHolder(b, g);
-      b.querySelector('form').onsubmit = async ev => {
-        ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target));
-        try { await req('POST', `/api/assets/${id}/events`, { kind, dept_id: f.dept_id || null, holder_id: f.holder_id || null, note: f.note }); dlg.close(); toast('Đã cấp phát'); render(); } catch (e) { toast(e.message, 'err'); }
-      };
-      return;
-    }
+    // Lần 398: cấp phát / thu hồi (tài sản khác: nhập lại kho từ "đang sử dụng") đi qua hộp lập biên bản
+    if (kind === 'issue' || kind === 'recall' || (g === 'other' && kind === 'stock' && a.status === 'ĐANG SỬ DỤNG')) return handoverDlg(g, kind === 'issue' ? 'issue' : 'recall', [{ id, code: a.code, name: a.name, status: a.status, holder: a.holder }]);
     const note = await ask(`${label}: ${a.name} (${a.code})`, { prompt: true, placeholder: 'Ghi chú (không bắt buộc)', ok: label, danger: kind === 'dispose' }); if (note === null) return;
     try { await req('POST', `/api/assets/${id}/events`, { kind, note }); toast(`Đã ${label.toLowerCase()}`); await assetDetail(g, id, 'hist'); render(); } catch (e) { toast(e.message, 'err'); }
+  }
+
+  /** Lần 398: cấp phát / thu hồi một hoặc nhiều tài sản + biên bản Word (mẫu của tổ chức hoặc mẫu có sẵn). items: [{ id, code, name, status, holder }] */
+  async function handoverDlg(g, kind, items) {
+    if (!items.length) return;
+    const issue = kind === 'issue', verb = issue ? 'cấp phát' : 'thu hồi', lb = G[g].label.toLowerCase(), e = esc;
+    let hp = ''; if (issue) { try { hp = await holderPick(g, {}, true); } catch (er) { return toast(er.message, 'err'); } }
+    const inp = (name, label, ph, val = '') => `<label class="as-f"><span class="fx-lbl">${label}</span><input class="fx-in" name="${name}" type="text" value="${e(val)}" placeholder="${e(ph)}" autocomplete="off"></label>`;
+    const list = `<div class="as-hov-list">${items.map(x => `<div><b class="as-code">${e(x.code)}</b><span>${e(x.name)}</span><small>${e(x.status || '')}${x.holder ? ' · ' + e(x.holder) : ''}</small></div>`).join('')}</div>`;
+    const b = openDlg(`${issue ? 'Cấp phát' : 'Thu hồi'} ${lb}`, `<form class="as-sf" novalidate>
+      ${cdsec(`${items.length} ${lb} sẽ ${verb}`, list)}
+      ${issue ? cdsec('Bên nhận', `<div class="as-sg2">${hp}</div>`) : ''}
+      ${cdsec('Đại diện hai bên trên biên bản', `<div class="as-sg2">
+        ${inp('g_name', 'Đại diện bên giao', issue ? 'Để trống: bạn' : 'Để trống: người đang giữ')}${inp('g_pos', 'Chức vụ bên giao', 'Để trống: theo tài khoản')}
+        ${inp('r_name', 'Đại diện bên nhận', issue ? 'Để trống: người nhận đã chọn' : 'Để trống: bạn')}${inp('r_pos', 'Chức vụ bên nhận', 'Để trống: theo tài khoản')}
+        <p class="as-hint wide">Tên, chức vụ, phòng tự điền theo tài khoản. Người khác ký thay thì gõ vào đây.</p></div>`)}
+      ${cdsec('Nội dung biên bản', `<div class="as-sg2">${inp('condition', `Tình trạng khi ${issue ? 'bàn giao' : 'thu hồi'}`, 'Bình thường', 'Bình thường')}${inp('note', 'Ghi chú', 'Không bắt buộc')}</div>`)}
+      <p class="as-hint"><i class="fa-solid fa-file-word"></i> Bấm nút là ${verb} luôn và tải biên bản Word về. In lại được ở nút "Biên bản" hoặc tab Lịch sử của từng tài sản.</p>
+      <div class="as-cd-foot"><div class="as-cd-two"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri"><i class="fa-solid fa-file-signature"></i> ${issue ? 'Cấp phát' : 'Thu hồi'} &amp; xuất biên bản</button></div></div></form>`, { wide: true, cls: 'as-cd-dlg as-sf-dlg' });
+    dlg.querySelector('.fx-dlg-h h3').innerHTML = `<span class="as-cd-eb">Biên bản ${issue ? 'bàn giao' : 'thu hồi'}</span><span class="as-cd-t">${issue ? 'Cấp phát' : 'Thu hồi'} ${items.length > 1 ? items.length + ' ' : ''}${e(lb)}</span>`;
+    b.querySelectorAll('[data-close]').forEach(x => { x.onclick = () => dlg.close(); }); if (issue) wireHolder(b, g);
+    b.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target)), go = ev.target.querySelector('.pri');
+      if (issue && !f.dept_id && !f.holder_id) return toast('Hãy chọn phòng / người nhận.', 'err');
+      go.disabled = true;
+      try {
+        const r = await req('POST', '/api/assets/handover', { group: g, kind, ids: items.map(x => x.id), dept_id: f.dept_id || null, holder_id: f.holder_id || null,
+          giver: { name: f.g_name, position: f.g_pos }, receiver: { name: f.r_name, position: f.r_pos }, condition: f.condition, note: f.note });
+        dlg.close(); L[g].sel.clear(); toast(`Đã ${verb} ${r.count} ${lb} · biên bản ${r.code}`);
+        try { await download(`/api/assets/handover/${r.id}/doc`); } catch (er) { toast('Đã ghi nhưng chưa tải được biên bản: ' + er.message + ' (tải lại ở nút "Biên bản")', 'err'); }
+        render();
+      } catch (er) { go.disabled = false; toast(er.message, 'err'); }
+    };
+  }
+  /** Danh sách biên bản bàn giao / thu hồi đã lập (tải lại file) */
+  async function minutesList(g) {
+    let rs; try { rs = await req('GET', '/api/assets/handover?group=' + g); } catch (er) { return toast(er.message, 'err'); }
+    const e = esc, b = openDlg(`Biên bản ${G[g].label.toLowerCase()}`, rs.length ? `<div class="as-tw as-scroll"><table class="as-table as-cards as-mlist"><thead><tr><th>Mã biên bản</th><th>Loại</th><th>Ngày lập</th><th>Số tài sản</th><th>Bên giao → bên nhận</th><th>Người lập</th><th></th></tr></thead><tbody>
+      ${rs.map(r => `<tr><td data-l="Mã" class="as-code"><b>${e(r.code)}</b></td><td data-l="Loại">${r.kind === 'issue' ? 'Bàn giao' : 'Thu hồi'}</td><td data-l="Ngày lập">${when(r.at)}</td><td data-l="Số tài sản">${r.count}</td><td data-l="Hai bên">${e(r.giver)} → ${e(r.receiver)}</td><td data-l="Người lập">${e(r.byName)}</td>
+        <td><button type="button" class="fx-btn sm" data-mdoc="${r.id}"><i class="fa-solid fa-file-word"></i> Tải</button></td></tr>`).join('')}</tbody></table></div>`
+      : empty('fa-file-signature', 'Chưa có biên bản nào', 'Chọn tài sản trong danh sách rồi bấm "Cấp phát" hoặc "Thu hồi" để lập biên bản.'), { wide: true });
+    b.querySelectorAll('[data-mdoc]').forEach(x => { x.onclick = () => download(`/api/assets/handover/${x.dataset.mdoc}/doc`).catch(er => toast(er.message, 'err')); });
   }
 
   // ============ Nhập Excel ============
@@ -665,7 +703,7 @@
     };
   }
 
-  // ============ Đơn vị quản lý CTS ============
+  // ============ Cơ quan quản lý trực tiếp ============
   const U = { q: '' };
   async function vUnits() {
     if (!A.groups.cks) return empty('lock', 'Chỉ người được phân nhóm chữ ký số xem được');
@@ -682,11 +720,11 @@
       };
     }, 0);
     return `<div class="as-toolbar"><label class="as-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="uQ" value="${esc(U.q)}" placeholder="Tìm tên đơn vị..." aria-label="Tìm đơn vị" autocomplete="off"></label><button type="button" class="fx-btn pri" id="uAdd"><i class="fa-solid fa-plus"></i> Thêm đơn vị</button></div>
-      <p class="as-note top"><i class="fa-solid fa-circle-info"></i> Danh mục dùng để gợi ý khi nhập "Đơn vị quản lý CTS" (gõ chữ đầu là hiện gợi ý, không phân biệt hoa thường). Vẫn có thể gõ tên mới khi nhập chứng thư.</p>
+      <p class="as-note top"><i class="fa-solid fa-circle-info"></i> Danh mục dùng để gợi ý khi nhập "Cơ quan quản lý trực tiếp" (gõ chữ đầu là hiện gợi ý, không phân biệt hoa thường). Vẫn có thể gõ tên mới khi nhập chứng thư.</p>
       <div class="fx-card as-tw"><table class="as-table as-cards"><thead><tr><th>STT</th><th>Tên đơn vị</th><th>Số chứng thư</th><th>Thao tác</th></tr></thead><tbody id="uBody"></tbody></table></div>`;
   }
   function unitDlg(x) {
-    const b = openDlg(x ? 'Sửa đơn vị' : 'Thêm đơn vị', `<form novalidate><label class="fx-lbl" for="uName">Tên đơn vị</label><input class="fx-in" id="uName" value="${esc(x ? x.name : '')}" autocomplete="off" required>${x ? '<p class="as-hint">Đổi tên sẽ cập nhật tên đơn vị quản lý trên mọi chứng thư đang dùng.</p>' : ''}
+    const b = openDlg(x ? 'Sửa đơn vị' : 'Thêm đơn vị', `<form novalidate><label class="fx-lbl" for="uName">Tên đơn vị</label><input class="fx-in" id="uName" value="${esc(x ? x.name : '')}" autocomplete="off" required>${x ? '<p class="as-hint">Đổi tên sẽ cập nhật tên cơ quan quản lý trực tiếp trên mọi chứng thư đang dùng.</p>' : ''}
       <div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Hủy</button><button class="fx-btn big pri">Lưu</button></div></form>`);
     b.querySelectorAll('[data-close]').forEach(y => { y.onclick = () => dlg.close(); }); b.querySelector('input').focus();
     b.querySelector('form').onsubmit = async ev => { ev.preventDefault(); try { await req(x ? 'PATCH' : 'POST', '/api/assets/units' + (x ? '/' + x.id : ''), { name: $('uName').value }); dlg.close(); toast('Đã lưu đơn vị'); render(); } catch (e) { toast(e.message, 'err'); } };

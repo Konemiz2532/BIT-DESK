@@ -295,6 +295,12 @@ dialog.fx-dlg.as-cd-dlg { scrollbar-width: none; } dialog.fx-dlg.as-cd-dlg::-web
 .as-cd-s .as-depr { margin: 4px 0 0; } .as-cd-s .fx-bar { margin-top: 2px; }
 .as-cd-dlg .as-tl { margin-bottom: 8px; }
 .as-sf .as-cd-s { margin-bottom: 14px; }
+/* Lần 398: hộp lập biên bản bàn giao / thu hồi tài sản — danh sách tài sản đã chọn (cuộn khi dài), nút biên bản trong lịch sử */
+.as-hov-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; padding-right: 4px; }
+.as-hov-list > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px; border: 1px solid var(--sk-line); border-radius: 10px; background: var(--sk-solid); font-size: 14px; }
+.as-hov-list small { color: var(--sk-mut); font-size: 12.5px; }
+.as-tl .as-mdoc { margin-top: 6px; }
+.as-mlist td .fx-btn { white-space: nowrap; }
 .as-sg2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; } .as-sg2 .wide { grid-column: 1 / -1; } .as-sg2 .as-f { min-width: 0; }
 .as-sf .fx-in { height: 46px; border-radius: 12px; } .as-sf textarea.fx-in { height: auto; min-height: 84px; padding: 12px 14px; resize: vertical; }
 .as-sf .fx-lbl { font-size: 13px; font-weight: 600; } .as-req { color: var(--pri); font-style: normal; }

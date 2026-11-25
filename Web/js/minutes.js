@@ -8,6 +8,7 @@ const Minutes = (() => {
   const revoked = r => REVOKED.includes(U(r.hstate));
   let TODAY = ''; // ngày dùng thay cho "ngày bàn giao" khi thiết bị chưa có ngày (sẽ tự điền vào DB khi xuất biên bản)
   const hd = r => r.handover || TODAY;
+  const plain = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');   // mã biên bản KHÔNG dấu (Ủ → U, Đ → D)
   const dcode = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${+m[3]}${+m[2]}${m[1].slice(2)}` : ''; }; // TEXT(H,"dMyy")
 
   /** Công thức 2.5.1 — thiết bị loại "MẬT": <số VB>-M-<dMyy>-<viết tắt đơn vị, tối đa 6 ký tự> */
@@ -17,7 +18,7 @@ const Minutes = (() => {
     const abbr = /sở ngoại vụ/i.test(unit) ? 'SNgV'
       : unit.split(' và ').join(' ').split(' VÀ ').join(' ').split(' Và ').join(' ')
           .split(' ').filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 6);
-    return `${num}-M-${d}-${abbr}`;
+    return plain(`${num}-M-${d}-${abbr}`);
   }
 
   /** Thiết bị thường: <số VB của dòng>-<TK|SI>-<dMyy>-<viết tắt đơn vị>. VD: 3540/SKHCN-CĐS + 30/10/2026 + Sở Khoa học và Công nghệ → 3540-TK-301026-SKHCN */
@@ -25,7 +26,7 @@ const Minutes = (() => {
     if (!T(r.doc) || !hd(r) || !T(r.manager) || !T(r.type) || isMat(r)) return '';
     const doc = T(r.doc), slash = doc.indexOf('/'), sim = U(r.type) === 'SIMPKI';
     const num = (slash >= 0 ? doc.slice(0, slash) : doc).trim(), abbr = T(r.manager).split(' ').map(w => U(w) === 'VÀ' ? '' : U(w)[0]).join('');
-    return `${num}-${sim ? 'SI' : 'TK'}-${dcode(hd(r))}-${abbr}`;
+    return plain(`${num}-${sim ? 'SI' : 'TK'}-${dcode(hd(r))}-${abbr}`);
   }
 
   /** Mã biên bản của 1 dòng. Dòng đã có mã cũ (legacy_minutes) giữ nguyên vì biên bản đã phát hành. */
@@ -40,6 +41,21 @@ const Minutes = (() => {
     TODAY = today || '';
     rows.sort((a, b) => a.id - b.id);
     rows.forEach(r => { r.minutes = code(r, rows); r.pending = !!r.minutes && !r.handover && r.legacy_minutes == null; }); // pending: mã tạm theo ngày hôm nay
+    // Lần 397: hai cơ quan quản lý trực tiếp khác nhau ra CÙNG mã (viết tắt tối đa 6 chữ) → mỗi cơ quan thêm hậu tố -A00, -A01, … -A99, -B00…
+    // theo thứ tự chứng thư nhập sớm nhất của từng cơ quan (rows đã sắp theo id). Mã cũ đã phát hành (legacy_minutes) giữ nguyên.
+    // Lần 399: mã được LƯU CỐ ĐỊNH (legacy_minutes) khi xuất biên bản → các dòng đã xuất giữ nguyên mã; dòng chưa xuất tránh mọi mã đã dùng.
+    const mk = s => U(s).replace(/\s+/g, ' '), taken = new Map(), by = new Map(), used = new Set();   // taken: mã đã khóa → cơ quan giữ mã đó
+    rows.forEach(r => { if (r.minutes && r.legacy_minutes != null) taken.set(r.minutes, mk(r.manager)); });
+    rows.forEach(r => { if (!r.minutes || r.legacy_minutes != null) return; const m = by.get(r.minutes) || by.set(r.minutes, new Map()).get(r.minutes); if (!m.has(mk(r.manager))) m.set(mk(r.manager), null); });
+    for (const [base, m] of by) {
+      const locked = taken.get(base);
+      for (const k of m.keys()) {
+        if (locked === k || (m.size === 1 && locked === undefined)) { m.set(k, base); continue; }   // cùng cơ quan với nhóm đã khóa, hoặc cơ quan duy nhất dùng mã này → giữ mã gốc
+        let i = 0, c; do { c = `${base}-${String.fromCharCode(65 + Math.floor(i / 100))}${String(i % 100).padStart(2, '0')}`; i++; } while (taken.has(c) || used.has(c));
+        used.add(c); m.set(k, c);
+      }
+    }
+    rows.forEach(r => { const m = r.minutes && r.legacy_minutes == null && by.get(r.minutes); if (m) r.minutes = m.get(mk(r.manager)); });
     return rows;
   }
 
