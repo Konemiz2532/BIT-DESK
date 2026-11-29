@@ -19,13 +19,29 @@
   const hasList = () => !!(M.canSeeAll || M.isLead);
 
   // ============ Khung ============
+  /** Nhóm menu thu gọn được (Lần 407, sửa Lần 408: kiểu "accordion" — mở nhóm này thì nhóm khác tự đóng). Nhớ nhóm đang mở trong trình duyệt (qlns.nav2);
+   *  nhóm chứa trang đang xem luôn tự mở khi chuyển trang (không ghi đè lựa chọn đã lưu). Người dùng bấm lại nhóm đang mở → gấp hết. */
+  const NAVK = 'qlns.nav2';
+  const navSaved = () => { try { return localStorage.getItem(NAVK) || ''; } catch { return ''; } };
+  const navSave = id => { try { localStorage.setItem(NAVK, id || ''); } catch { /* không lưu được thì thôi */ } };
+  const grpSet = (g, on) => { g.classList.toggle('open', on); g.querySelector('.as-toggle').setAttribute('aria-expanded', on ? 'true' : 'false'); };
+  const grpOnly = (g, save) => { $('fxNav').querySelectorAll('.as-grp').forEach(x => grpSet(x, x === g)); if (save) navSave(g ? g.dataset.g : ''); };
+  function navReveal() { const a = $('fxNav').querySelector('a.on'), g = a && a.closest('.as-grp'); if (g && !g.classList.contains('open')) grpOnly(g, false); }
+  function navGroups() {
+    const nav = $('fxNav'), id = navSaved(); grpOnly(id ? nav.querySelector(`.as-grp[data-g="${id}"]`) : null, false);
+    nav.onclick = ev => { const t = ev.target.closest('.as-toggle'); if (!t) return; const g = t.closest('.as-grp'); grpOnly(g.classList.contains('open') ? null : g, true); moveInd(); };
+    nav.addEventListener('transitionend', ev => { if (ev.propertyName === 'grid-template-rows') moveInd(); });
+  }
   function buildNav() {
     const a = (v, icon, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${icon}"></i> ${t}</a>`;
-    $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + '<div class="as-sep">Nhân sự</div>' + a('employee/' + M.myId, 'fa-id-card', 'Hồ sơ của tôi') + (hasList() ? a('employees', 'fa-users', 'Nhân sự') : '')
-      + '<div class="as-sep">Đơn từ</div>' + a('requests', 'fa-umbrella-beach', 'Đơn từ') + a('leave', 'fa-scale-balanced', 'Quỹ phép') + (M.isHr || M.canSeeAll || M.isLead ? a('calendar', 'fa-calendar-days', 'Lịch nghỉ') : '') + (M.isHr || M.canSeeAll ? a('summary', 'fa-table-list', 'Tổng hợp tháng') : '')
-      + (M.parts.att ? '<div class="as-sep">Chấm công</div>' + a('attend', 'fa-fingerprint', 'Chấm công của tôi') + a('timesheet', 'fa-table-cells', 'Bảng công tháng') + (M.isHr ? a('attcfg', 'fa-gears', 'Ca và cách chấm công') + a('qrscreen', 'fa-qrcode', 'Màn hình mã QR') : '') : '')
-      + (M.parts.pay ? '<div class="as-sep">Tiền lương</div>' + a('slips', 'fa-file-invoice-dollar', 'Phiếu lương của tôi') + (payRole() ? a('payroll', 'fa-money-check-dollar', 'Kỳ lương') + a('payyear', 'fa-calendar-check', 'Tổng hợp năm') : '') + (payPay() ? a('paypeople', 'fa-address-book', 'Hồ sơ lương') : '') + (payRole() ? a('paycfg', 'fa-sliders', 'Cấu hình lương') : '') : '')
-      + '<div class="as-sep">Cấu hình</div>' + a('holidays', 'fa-calendar-day', 'Ngày lễ') + (M.isHr || M.canGrant ? a('reqcfg', 'fa-sliders', 'Cấu hình đơn từ') : '') + (M.canGrant ? a('roles', 'fa-user-shield', 'Phân quyền') : '') + (M.root ? a('log', 'fa-eye', 'Nhật ký xem') : '');
+    // Lần 407: mỗi nhóm = một khối thu gọn được (tiêu đề bấm để xổ / gấp, nhớ trạng thái; nhóm đang xem tự mở) — menu dài gọn lại
+    const grp = (id, title, items) => `<section class="as-grp" data-g="${id}"><button type="button" class="as-sep as-toggle" id="asg-${id}" aria-expanded="false" aria-controls="asi-${id}"><span>${title}</span><i class="fa-solid fa-chevron-down as-chev" aria-hidden="true"></i></button><div class="as-items" id="asi-${id}" role="group" aria-labelledby="asg-${id}"><div class="as-inner">${items}</div></div></section>`;
+    $('fxNav').innerHTML = a('overview', 'fa-table-cells-large', 'Tổng quan') + grp('people', 'Nhân sự', a('employee/' + M.myId, 'fa-id-card', 'Hồ sơ của tôi') + (hasList() ? a('employees', 'fa-users', 'Nhân sự') : ''))
+      + grp('req', 'Đơn từ', a('requests', 'fa-umbrella-beach', 'Đơn từ') + a('leave', 'fa-scale-balanced', 'Quỹ phép') + (M.isHr || M.canSeeAll || M.isLead ? a('calendar', 'fa-calendar-days', 'Lịch nghỉ') : '') + (M.isHr || M.canSeeAll ? a('summary', 'fa-table-list', 'Tổng hợp tháng') : ''))
+      + (M.parts.att ? grp('att', 'Chấm công', a('attend', 'fa-fingerprint', 'Chấm công của tôi') + a('timesheet', 'fa-table-cells', 'Bảng công tháng') + (M.isHr ? a('attcfg', 'fa-gears', 'Ca và cách chấm công') + a('qrscreen', 'fa-qrcode', 'Màn hình mã QR') : '')) : '')
+      + (M.parts.pay ? grp('pay', 'Tiền lương', a('slips', 'fa-file-invoice-dollar', 'Phiếu lương của tôi') + (payRole() ? a('payroll', 'fa-money-check-dollar', 'Kỳ lương') + a('payyear', 'fa-calendar-check', 'Tổng hợp năm') : '') + (payPay() ? a('paypeople', 'fa-address-book', 'Hồ sơ lương') : '') + (payRole() ? a('paycfg', 'fa-sliders', 'Cấu hình lương') : '')) : '')
+      + grp('cfg', 'Cấu hình', a('holidays', 'fa-calendar-day', 'Ngày lễ') + (M.isHr || M.canGrant ? a('reqcfg', 'fa-sliders', 'Cấu hình đơn từ') : '') + (M.canGrant ? a('roles', 'fa-user-shield', 'Phân quyền') : '') + (M.root ? a('log', 'fa-eye', 'Nhật ký xem') : ''));
+    navGroups();
     const MAIN = ['overview', hasList() ? 'employees' : 'employee/' + M.myId, 'holidays'];
     const b = (v, i, t) => `<a href="#${v}" data-v="${v}"><i class="fa-solid ${i}"></i>${t}</a>`;
     $('fxBnav').innerHTML = b('overview', 'fa-table-cells-large', 'Tổng quan') + (hasList() ? b('employees', 'fa-users', 'Nhân sự') : b('employee/' + M.myId, 'fa-id-card', 'Hồ sơ')) + b('holidays', 'fa-calendar-day', 'Ngày lễ')
@@ -350,7 +366,7 @@
     if (v === 'employee' && !+sub) v = 'overview';
     const tab = v === 'employee' ? (+sub === M.myId ? 'employee/' + M.myId : hasList() ? 'employees' : 'employee/' + M.myId) : v;
     $('fxTitle').textContent = TITLES[v]; document.title = TITLES[v] + ' · Quản lý nhân sự';
-    document.querySelectorAll('#fxNav a, #fxBnav a, #htsMore a').forEach(a => a.classList.toggle('on', a.dataset.v === tab)); const mb = $('htsMoreB'); if (mb) mb.classList.toggle('on', !!$('htsMore').querySelector('a.on')); moveInd();
+    document.querySelectorAll('#fxNav a, #fxBnav a, #htsMore a').forEach(a => a.classList.toggle('on', a.dataset.v === tab)); const mb = $('htsMoreB'); if (mb) mb.classList.toggle('on', !!$('htsMore').querySelector('a.on')); navReveal(); moveInd();
     const my = ++busy, y = view.scrollTop, key = v + (sub || '');
     if (!keep && view.dataset.v !== key) view.innerHTML = '<div class="fx-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải…</div>';
     try {
@@ -363,6 +379,9 @@
   }
   function moveInd() {
     const nav = $('fxNav'), a = nav.querySelector('a.on'); if (!a || !a.offsetHeight) return;
+    const g = a.closest('.as-grp');
+    if (g && !g.classList.contains('open')) { nav.classList.remove('ind'); return; }   // Lần 409: mục đang chọn nằm trong nhóm đã gấp → ẩn vạch (không để vạch nằm lại đè lên tiêu đề nhóm khác)
+    if (!nav.classList.contains('ind')) nav.classList.remove('ready');   // hiện lại từ trạng thái ẩn: đặt thẳng chỗ, không trượt từ vị trí cũ
     nav.style.setProperty('--ind-t', a.offsetTop + 'px'); nav.style.setProperty('--ind-h', a.offsetHeight + 'px'); nav.classList.add('ind');
     if (!nav.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => nav.classList.add('ready')));
   }

@@ -247,21 +247,24 @@ class TaskTracker {
   /** Vẽ bảng: items = các dòng của trang, total = số dòng sau lọc, scopeTotal = số nhiệm vụ trong phạm vi xem */
   drawRows(items, total, scopeTotal, page, pages) {
     const fd = d => Utils.formatDate(d), e = Utils.esc, fields = CONFIG.FIELDS.map(x => x[0]);
+    if (!this.sel) this.sel = new Set();
+    const here = new Set(items.filter(t => t.editable).map(t => t.id)); this.sel = new Set([...this.sel].filter(id => here.has(id)));   // chỉ giữ dòng đang hiện (đổi trang / lọc → bỏ chọn)
     // Nhiệm vụ nhập trên web không có Danh mục (Lần 254): chỉ còn nhiệm vụ web trong phạm vi xem → ẩn cột + ô lọc; lẫn nhiệm vụ Sheet → giữ cột, dòng web để trống
     const noField = !this.mixed && items.length > 0 && items.every(t => t.source === 'web'), ff = document.getElementById('filterField');
     document.getElementById('taskTable').classList.toggle('no-field', noField); if (ff) ff.hidden = noField;
     document.querySelector('#taskTable tbody').innerHTML = items.length ? items.map(t => `
       <tr data-id="${t.id}">
-        <td class="stk-l1">${this.noOf.get(t.id)}</td><td class="stk-l2 col-task">${e(t.task)}${this.mixed && t.source === 'sheet' ? ' <span class="src-tag" title="Lấy từ Google Sheet">Sheet</span>' : ''}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
+        <td class="stk-l1"><label class="bk"><input type="checkbox" class="bk-cb" data-id="${t.id}" aria-label="Chọn nhiệm vụ ${this.noOf.get(t.id)}"${this.sel.has(t.id) ? ' checked' : ''}${t.editable ? '' : ' disabled'}></label><span class="bk-no">${this.noOf.get(t.id)}</span></td><td class="stk-l2 col-task">${e(t.task)}${this.mixed && t.source === 'sheet' ? ' <span class="src-tag" title="Lấy từ Google Sheet">Sheet</span>' : ''}</td><td class="lead-only owner-cell">${e(t.owner)}</td>
         <td>${Utils.select('priority', t.priority, CONFIG.PRIORITIES, !t.editable)}</td>
         <td>${t.source === 'web' ? '' : Utils.select('field', t.field, fields, !t.editable)}</td>
-        <td>${e(t.basis)}</td><td>${e(t.result)}${this.clip(t, 'result')}</td><td>${e(t.note)}${this.clip(t, 'note')}</td>
+        <td>${e(t.basis)}</td><td>${e(t.result)}${this.clip(t, 'result')}</td>
         <td class="c"><input type="checkbox" class="reject-cb" aria-label="Reject"${t.reject ? ' checked' : ''}${t.editable ? '' : ' disabled'}></td>
         <td>${fd(t.deadline)}</td><td>${Utils.remaining(t)}</td>
         <td class="c"><button type="button" class="badge status-btn status-${this.statusClass(this.statusText(t))}" data-act="detail" title="Xem chi tiết nhiệm vụ">${this.statusText(t)}</button></td></tr>`).join('')
-      : '<tr><td colspan="12" class="empty">Không có nhiệm vụ phù hợp</td></tr>';
+      : '<tr><td colspan="11" class="empty">Không có nhiệm vụ phù hợp</td></tr>';
     document.getElementById('taskTotal').textContent = `Tổng: ${total}` + (total !== scopeTotal ? ` (lọc từ ${scopeTotal})` : '');
-    Utils.pager(document.getElementById('taskPager'), page, pages, p => { this.page = p; this.renderTasks(); });
+    Utils.pager(document.getElementById('taskPager'), page, pages, p => { this.page = p; this.sel.clear(); this.renderTasks(); });
+    this.bulkSync();
   }
 
   /** Sửa Ưu tiên / Lĩnh vực / Reject trực tiếp trong bảng, đổi là lưu ngay */
@@ -567,8 +570,72 @@ class TaskTracker {
     if (!d.open) d.showModal();
   }
 
+  // ===== Sửa hàng loạt Ưu tiên / Danh mục (Lần 413): tick dòng → thanh dưới trang → Áp dụng; có Hoàn tác 10 giây. Gọi lại PATCH từng nhiệm vụ nên quyền / nhật ký / ghi ngược Sheet đúng như sửa từng ô.
+  bulkSync() {
+    const $ = id => document.getElementById(id), bar = $('bulkBar'); if (!bar) return;
+    const cbs = [...document.querySelectorAll('#taskTable .bk-cb:not(:disabled)')], n = this.sel.size, all = $('bulkAll');
+    if (all) { all.checked = !!cbs.length && cbs.every(c => c.checked); all.indeterminate = n > 0 && !all.checked; all.disabled = !cbs.length; }
+    bar.hidden = !n; if (!n) return;
+    $('bulkN').textContent = `Đã chọn ${n} nhiệm vụ`;
+    const keep = (id, vals) => { const el = $(id), v = el.value; el.innerHTML = '<option value="">— giữ nguyên —</option>' + vals.map(x => `<option>${Utils.esc(x)}</option>`).join(''); el.value = vals.includes(v) ? v : ''; };
+    keep('bulkPri', CONFIG.PRIORITIES); keep('bulkField', CONFIG.FIELDS.map(x => x[0]));
+    $('bulkFieldBox').hidden = $('taskTable').classList.contains('no-field');
+  }
+  bulkRead() { this.sel = new Set([...document.querySelectorAll('#taskTable .bk-cb:checked')].map(c => +c.dataset.id)); this.bulkSync(); }
+  /** Chạy các lệnh PATCH song song 4 luồng; trả { ok: [job], fail: [{ job, msg }] } */
+  async bulkRun(jobs, pick) {
+    const ok = [], fail = []; let i = 0;
+    const worker = async () => { while (i < jobs.length) { const j = jobs[i++]; try { await this.api.updateTask(j.t.id, pick(j)); ok.push(j); } catch (err) { fail.push({ job: j, msg: err.message }); } } };
+    await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, worker));
+    return { ok, fail };
+  }
+  async bulkApply() {
+    const $ = id => document.getElementById(id), pri = $('bulkPri').value, fld = $('bulkFieldBox').hidden ? '' : $('bulkField').value;
+    if (!pri && !fld) { Utils.toast('Chọn Ưu tiên hoặc Danh mục mới để áp dụng.', 'err'); return; }
+    const jobs = this.tasks.filter(t => this.sel.has(t.id)).map(t => {
+      const d = {}, was = {};
+      if (pri && (t.priority || '') !== pri) { d.priority = pri; was.priority = t.priority || ''; }
+      if (fld && t.source !== 'web' && (t.field || '') !== fld) { d.field = fld; was.field = t.field || ''; }   // nhiệm vụ nhập trên web không có Danh mục
+      return Object.keys(d).length ? { t, d, was } : null;
+    }).filter(Boolean);
+    if (!jobs.length) { Utils.toast('Các nhiệm vụ đã chọn đã đúng giá trị này rồi.'); return; }
+    const what = [pri && `Ưu tiên → ${pri}`, fld && `Danh mục → ${fld}`].filter(Boolean).join(', ');
+    if (!await Dlg.confirm(`Đổi ${what} cho ${jobs.length} nhiệm vụ?`, { ok: 'Áp dụng', danger: false })) return;
+    const done = Utils.busy($('bulkApply'), 'Đang lưu…');
+    const r = await this.bulkRun(jobs, j => j.d); done();
+    r.ok.forEach(j => Object.assign(j.t, j.d));
+    this.sel.clear(); this.fillFieldFilter(); this.renderTasks();
+    if (r.fail.length) Dlg.alert(`Đã đổi ${r.ok.length}/${jobs.length} nhiệm vụ. ${r.fail.length} nhiệm vụ không đổi được: ${r.fail[0].msg}`);
+    if (r.ok.length) this.bulkUndoShow(r.ok, `Đã cập nhật ${r.ok.length} nhiệm vụ (${what})`);
+  }
+  bulkUndoShow(jobs, msg) {
+    const box = document.getElementById('bulkUndo'), btn = document.getElementById('bulkUndoBtn'); if (!box) return;
+    clearTimeout(this._undoT); document.getElementById('bulkUndoMsg').textContent = msg; box.hidden = false;
+    const hide = () => { clearTimeout(this._undoT); box.hidden = true; };
+    this._undoT = setTimeout(hide, 10000);
+    btn.onclick = async () => {
+      hide(); const rb = await this.bulkRun(jobs, j => j.was);
+      jobs.filter(j => rb.ok.includes(j)).forEach(j => Object.assign(j.t, j.was));
+      this.fillFieldFilter(); this.renderTasks();
+      Utils.toast(rb.fail.length ? `Hoàn tác được ${rb.ok.length}/${jobs.length} nhiệm vụ.` : `Đã hoàn tác ${rb.ok.length} nhiệm vụ.`, rb.fail.length ? 'err' : '');
+    };
+  }
   bindTasks() {
     if (this.bound) return; this.bound = true;
+    if (!this.sel) this.sel = new Set();
+    const tt = document.getElementById('taskTable');
+    tt.addEventListener('click', ev => {   // Shift + tick: chọn cả dải dòng từ ô tick trước
+      const cb = ev.target.closest('.bk-cb'); if (!cb) return;
+      const all = [...document.querySelectorAll('#taskTable .bk-cb:not(:disabled)')], i = all.indexOf(cb);
+      if (ev.shiftKey && this._bkLast != null && all[this._bkLast]) { const [a, b] = [this._bkLast, i].sort((x, y) => x - y); for (let k = a; k <= b; k++) all[k].checked = cb.checked; }
+      this._bkLast = i;
+    });
+    tt.addEventListener('change', ev => {
+      if (ev.target.closest('#bulkAll')) { document.querySelectorAll('#taskTable .bk-cb:not(:disabled)').forEach(c => { c.checked = ev.target.checked; }); this.bulkRead(); }
+      else if (ev.target.closest('.bk-cb')) this.bulkRead();
+    });
+    document.getElementById('bulkApply').onclick = () => this.bulkApply();
+    document.getElementById('bulkClear').onclick = () => { this.sel.clear(); document.querySelectorAll('#taskTable .bk-cb').forEach(c => { c.checked = false; }); this.bulkSync(); };
     document.querySelector('#taskTable tbody').addEventListener('click', ev => {
       // Bấm ô Trạng thái hoặc tên nhiệm vụ = xem chi tiết (máy tính: trừ khi đang bôi đen chữ trong ô tên để sao chép)
       const b = ev.target.closest('[data-act="detail"]') || (ev.target.closest('td.col-task') && !String(getSelection()).trim() ? ev.target : null); if (!b) return;

@@ -327,6 +327,18 @@ const recView = (r, td) => {
     pending: p.length ? { day: p[0], count: p.length } : null, next: nx,
     renew: r.kind === 'sub' && r.active ? dues(r, p.length ? p[p.length - 1] : (td > r.last_done ? addDays(td, -1) : r.last_done), '9999-12-31', 1)[0] || null : null };   // subscription: lần gia hạn kế tiếp (kể cả hôm nay, không giới hạn 60 ngày)
 };
+/** Lần 405: khoản chi vừa ghi ở mục "Subscription" → tạo subscription theo dõi gia hạn. Kỳ sau tính từ ngày giao dịch (last_done = ngày đó, nên kỳ này không bị ghi lần nữa).
+ *  Trùng tên với subscription đã có thì không tạo thêm (trả null). Chạy trong giao dịch SQL của khoản chi: lỗi → hủy cả khoản chi */
+function trackSub(uid, v, o) {
+  const c = own('fin_categories', v.category_id, uid); if (!c || c.special !== 'sub') return null;
+  if (!v.note) throw fail('Muốn theo dõi gia hạn, hãy ghi tên dịch vụ ở ô Tên khoản chi');
+  if (fdb.prepare("SELECT name FROM fin_recurring WHERE user_id = ? AND kind = 'sub'").all(uid).some(x => nameKey(x.name) === nameKey(v.note))) return null;
+  if (fdb.prepare('SELECT COUNT(*) AS c FROM fin_recurring WHERE user_id = ?').get(uid).c >= 40) throw fail('Tối đa 40 khoản định kỳ');
+  const r = cleanRec({ kind: 'sub', name: v.note, amount: v.amount, freq: o.freq, mode: o.mode, start_day: v.day, end_day: '', account_id: v.account_id }, uid);
+  fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(uid, r.kind, r.name, r.amount, r.account_id, r.category_id, r.place, r.freq, r.start_day, r.end_day, r.mode, r.active, v.day, Date.now());
+  return { name: r.name, freq: r.freq, next: dues(r, v.day, '9999-12-31', 1)[0] || null };
+}
 function cleanRec(d, uid, cur) {
   const g = k => (k in d ? d[k] : cur ? cur[k] : undefined);
   const kind = cur ? (cur.kind || 'bill') : pick(d.kind, ['bill', 'sub'], 'bill');   // loại không đổi sau khi tạo
@@ -531,14 +543,16 @@ async function handle(req, res, p, u, { readBody, send }) {
     return ok(200, { total, items: fdb.prepare(`SELECT * FROM fin_tx WHERE ${w.join(' AND ')} ORDER BY day DESC, tm DESC, id DESC LIMIT ? OFFSET ?`).all(...a, limit, offset).map(txView) });
   }
   if (p === '/api/fin/tx' && m === 'POST') {
-    const v = cleanTx(await readBody(req), uid), now = Date.now();
-    let id; fdb.exec('BEGIN');
+    const d0 = await readBody(req), v = cleanTx(d0, uid), now = Date.now();
+    let id, sub = null; fdb.exec('BEGIN');
     try {
       id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, big, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, now, now).lastInsertRowid;
-      syncBig(uid, +id, v); fdb.exec('COMMIT');
+      syncBig(uid, +id, v);
+      if (v.kind === 'out' && v.category_id && d0.sub && typeof d0.sub === 'object') sub = trackSub(uid, v, d0.sub);   // Lần 405: chọn mục Subscription → tự thêm vào trang Định kỳ
+      fdb.exec('COMMIT');
     } catch (e) { fdb.exec('ROLLBACK'); throw e; }
-    return ok(201, { ...txView(own('fin_tx', id, uid)), cap: v.kind === 'out' ? capNow(uid) : null, budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
+    return ok(201, { ...txView(own('fin_tx', id, uid)), sub, cap: v.kind === 'out' ? capNow(uid) : null, budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });
   }
   // Lần 108: top 5 thứ mua nhiều nhất = khoản chi cùng tên (ghi chú, không phân biệt hoa thường) xếp theo số lần mua; ?month=YYYY-MM hoặc cả thời gian
   if (p === '/api/fin/top' && m === 'GET') {

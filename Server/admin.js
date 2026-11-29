@@ -704,6 +704,8 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
       standby: await standbyInfo.info()
     });
   }
+  // ===== Kiểm tra server (Lần 400): khám máy server thật (Tailscale, SSH, màn hình xanh / tắt đột ngột, ổ đĩa, RAM, mạng, link công khai) — mất tới ~1 phút =====
+  if (p === '/api/admin/server-check' && m === 'POST') return ok(200, await require('./server-check').check());
   // ===== Hệ thống =====
   if (p === '/api/admin/system' && m === 'GET') {
     const c = (d, sql) => d.prepare(sql).get().c, meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));

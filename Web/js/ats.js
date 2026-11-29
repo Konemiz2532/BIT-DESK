@@ -1049,4 +1049,26 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
     if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ quản trị viên tổ chức để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
     buildNav(); header(); render();
   })();
+
+  // Nút xóa nhanh (×) cho mọi ô tìm kiếm: .as-search (trừ ô quét mã) và ô tìm ở thanh trên. Giao diện vẽ lại thường xuyên nên gắn nút bằng MutationObserver.
+  (() => {
+    const SEL = '.as-search:not(.as-scan), .fx-top .fx-search';
+    const sync = inp => { const b = inp.parentNode.querySelector('.as-clr'); if (b) b.hidden = !inp.value; };
+    const attach = () => document.querySelectorAll(SEL).forEach(lab => {
+      const inp = lab.querySelector('input'); if (!inp || lab.querySelector('.as-clr')) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'as-clr'; b.title = 'Xóa nội dung tìm kiếm'; b.setAttribute('aria-label', 'Xóa nội dung tìm kiếm');
+      b.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+      lab.appendChild(b); sync(inp);
+    });
+    document.addEventListener('input', ev => { if (ev.target.matches && ev.target.matches(SEL.split(',').map(s => s.trim() + ' input').join(','))) sync(ev.target); });
+    document.addEventListener('click', ev => {
+      const b = ev.target.closest && ev.target.closest('.as-clr'); if (!b) return;
+      ev.preventDefault();
+      const inp = b.parentNode.querySelector('input'); inp.value = '';
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); b.hidden = true;
+    });
+    new MutationObserver(attach).observe(document.body, { childList: true, subtree: true });
+    attach();
+  })();
 })();

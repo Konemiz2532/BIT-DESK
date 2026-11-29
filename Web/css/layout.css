@@ -1681,7 +1681,6 @@ main:focus { outline: none; }
   #kpiGrid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }   /* 7 ô nằm một hàng, không rớt ô "Trễ hạn" xuống dòng riêng */
   .app-sidebar nav a > i:first-child { width: 20px; flex: none; text-align: center; }   /* chữ menu thẳng hàng dù biểu tượng rộng hẹp khác nhau */
   #taskTable th:nth-child(7), #taskTable td:nth-child(7) { min-width: 230px; }
-  #taskTable th:nth-child(8), #taskTable td:nth-child(8) { min-width: 140px; }
 }
 @media (max-width: 860px) {
   .header-right { gap: 12px; }
@@ -2048,3 +2047,42 @@ html body[data-page="messages"] .m-fab-wrap.m-only, .m-fab-wrap.m-only.d-fab[hid
 
 /* Lần 298: điện thoại bỏ nút tìm kiếm toàn cục (kính lúp cạnh avatar); máy tính vẫn có thanh tìm và phím Ctrl+K */
 @media (max-width: 860px) { #btnSearch { display: none !important; } }
+
+
+/* Lần 413: sửa hàng loạt Ưu tiên / Danh mục (trang Nhiệm vụ) + bỏ cột Ghi chú */
+#taskTable .stk-l1 { min-width: 64px; width: 64px; white-space: nowrap; }
+#taskTable .bk { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -4px 2px -4px -4px; cursor: pointer; vertical-align: middle; }
+#taskTable .bk input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--pri); }
+#taskTable .bk input:disabled { cursor: not-allowed; opacity: .35; }
+#taskTable tbody tr:has(.bk-cb:checked) td { background: color-mix(in srgb, var(--pri) 12%, var(--sk-solid, transparent)); }
+.bulk-bar { position: fixed; width: max-content; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 60; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; max-width: calc(100vw - 32px); padding: 10px 16px; border: 1px solid var(--sk-line, var(--b-eef1f6)); border-radius: 16px; background: var(--sk-solid, var(--b-ffffff)); color: var(--sk-ink, inherit); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.bulk-bar[hidden], .bulk-undo[hidden] { display: none; }
+.bulk-bar label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sk-mut, inherit); }
+.bulk-bar select { min-height: 38px; }
+.bulk-bar .btn { min-height: 40px; }
+.bulk-undo { position: fixed; width: max-content; max-width: calc(100vw - 32px); left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 61; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border: 1px solid var(--sk-line, var(--b-eef1f6)); border-radius: 14px; background: var(--sk-solid, var(--b-ffffff)); color: var(--sk-ink, inherit); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); font-size: 14px; }
+.bulk-undo button { min-height: 36px; padding: 0 14px; border: 1px solid var(--pri); border-radius: 10px; background: none; color: var(--pri); font-weight: 700; cursor: pointer; }
+.bulk-undo button:hover { background: color-mix(in srgb, var(--pri) 14%, transparent); }
+@media (max-width: 860px) { #taskTable .bk, .bulk-bar { display: none !important; } #taskTable .bk-no { margin-left: 0; } }
+
+/* Lần 416: hộp thoại kết quả "Kiểm tra server" — thẻ ít thông tin xếp nhiều thẻ / hàng, thẻ nhiều thông tin chiếm cả hàng (mỗi ý một dòng con) */
+dialog.srv-dlg { width: min(1040px, 95vw); max-height: min(88vh, 900px); padding: 0; overflow: hidden; display: none; flex-direction: column; }
+dialog.srv-dlg[open] { display: flex; }
+.srv-head { display: flex; gap: 14px; align-items: center; padding: 18px 56px 16px 22px; background: var(--b-dcfce7); }
+.srv-head.warn { background: var(--b-fef3c7); } .srv-head.bad { background: var(--b-fdecea); }
+.srv-head > i { font-size: 30px; color: var(--t-15803d); flex: none; } .srv-head.warn > i { color: var(--t-b9770e); } .srv-head.bad > i { color: var(--t-c0392b); }
+.srv-head h3 { margin: 0 0 3px; padding: 0; font-size: 18px; }
+.srv-sub { font-size: 13px; color: var(--t-475569); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.srv-n { font-weight: 700; } .srv-n.ok { color: var(--t-15803d); } .srv-n.warn { color: var(--t-b9770e); } .srv-n.bad { color: var(--t-c0392b); }
+.srv-body { padding: 16px 22px; overflow-y: auto; flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; align-content: start; }
+.srv-card.long { grid-column: 1 / -1; }
+.srv-card { padding: 10px 14px; align-items: center; } .srv-card.long { align-items: flex-start; }
+.srv-card > i { width: 30px; height: 30px; font-size: 14px; }
+.srv-card > div { flex: 1; padding-right: 16px; } .srv-card b { margin-bottom: 1px; }
+.srv-card ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.srv-card li { position: relative; padding-left: 14px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; color: var(--t-475569); }
+.srv-card li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .45; }
+.srv-card.bad li:first-child, .srv-card.warn li:first-child { color: inherit; }
+.srv-acts { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--l-dfe4ea); }
+.srv-acts .btn { min-width: 110px; }
+@media (max-width: 860px) { .srv-head { padding: 14px 52px 12px 16px; } .srv-body { padding: 12px 14px; grid-template-columns: 1fr; } .srv-acts { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); } dialog.srv-dlg { max-height: 92vh; } }

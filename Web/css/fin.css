@@ -695,3 +695,12 @@ main:focus { outline: none; }
   .fx-cap h3 .fx-btn { min-height: 36px; }
 }
 @media (prefers-reduced-motion: no-preference) { .fx-cap-bar i { transition: width .35s ease; } }
+/* Lần 405: ô tiền trong hộp thoại bị skin.css (dialog input) vẽ thêm khung + nền bên trong khung .fx-amt → bỏ lại; hàng "Subscription" trong form giao dịch; tài khoản trừ tiền của subscription (không phải nút bấm) */
+dialog.fx-dlg .fx-amt input:not([type=checkbox]):not([type=radio]), dialog.fx-dlg .fx-qbox input:not([type=checkbox]):not([type=radio]) { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; min-height: 0; }
+.fx-subbank { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.fx-subbank > span { min-width: 0; } .fx-subbank b { display: block; font-size: 14px; color: var(--ink); } .fx-subbank small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--mute); white-space: normal; }
+.fx-subrow { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--pri); border-radius: 12px; background: var(--pri-l); }
+.fx-subrow .fx-big { margin-top: 0; padding: 0; border: 0; background: none; min-height: 0; }
+.fx-subrow .fx-lbl:first-of-type { margin-top: 12px; }
+.fx-subrow .fx-hint { margin-top: 8px !important; }
+.fx-subrow[hidden], .fx-subrow [hidden] { display: none !important; }

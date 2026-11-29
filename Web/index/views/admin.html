@@ -11,14 +11,11 @@
       <section id="page-admin" class="page active">
         <nav class="tabs" role="tablist">
           <button type="button" data-tab="users" class="on"><i class="fa-solid fa-users"></i> Tài khoản <span class="count" id="cUsers"></span></button>
-          <button type="button" data-tab="org"><i class="fa-solid fa-sitemap"></i> Cơ cấu tổ chức <span class="count" id="cOrg"></span></button>
+          <div class="tab-grp" data-grp="org"><button type="button" class="tab-grp-btn" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-sitemap"></i> Quyền tổ chức <i class="fa-solid fa-chevron-down tg-caret"></i></button><div class="tab-menu" role="menu"><button type="button" data-tab="org"><i class="fa-solid fa-sitemap"></i> Cơ cấu tổ chức <span class="count" id="cOrg"></span></button><button type="button" data-tab="features" class="need-full root-only"><i class="fa-solid fa-toggle-on"></i> Chức năng theo tổ chức</button></div></div>
           <button type="button" data-tab="duties"><i class="fa-solid fa-diagram-project"></i> Lĩnh vực <span class="count" id="cDuties"></span></button>
           <button type="button" data-tab="positions"><i class="fa-solid fa-id-badge"></i> Chức vụ <span class="count" id="cPos"></span></button>
-          <button type="button" data-tab="keys" class="need-full"><i class="fa-solid fa-user-shield"></i> admin_key <span class="count" id="cKeys"></span></button>
-          <button type="button" data-tab="tokens" class="need-full root-only"><i class="fa-solid fa-key"></i> Token <span class="count" id="cTok"></span></button>
-          <button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button>
-          <button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button>
-          <button type="button" data-tab="features" class="need-full root-only"><i class="fa-solid fa-toggle-on"></i> Chức năng theo tổ chức</button>
+          <div class="tab-grp" data-grp="sec"><button type="button" class="tab-grp-btn" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-shield-halved"></i> Security key <i class="fa-solid fa-chevron-down tg-caret"></i></button><div class="tab-menu" role="menu"><button type="button" data-tab="keys" class="need-full"><i class="fa-solid fa-user-shield"></i> admin_key <span class="count" id="cKeys"></span></button><button type="button" data-tab="tokens" class="need-full root-only"><i class="fa-solid fa-key"></i> Token <span class="count" id="cTok"></span></button></div></div>
+          <div class="tab-grp" data-grp="log"><button type="button" class="tab-grp-btn" aria-haspopup="true" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký <i class="fa-solid fa-chevron-down tg-caret"></i></button><div class="tab-menu" role="menu"><button type="button" data-tab="logins"><i class="fa-solid fa-right-to-bracket"></i> Nhật ký đăng nhập</button><button type="button" data-tab="audit"><i class="fa-solid fa-clock-rotate-left"></i> Nhật ký hoạt động</button></div></div>
           <button type="button" data-tab="orgcfg" class="need-full so-admin-only"><i class="fa-solid fa-gear"></i> Cấu hình tổ chức</button>
           <button type="button" data-tab="feedback" class="root-only"><i class="fa-solid fa-bullhorn"></i> Phản ánh <span class="count" id="cFb"></span></button>
           <button type="button" data-tab="system" class="root-only"><i class="fa-solid fa-server"></i> Hệ thống</button>
@@ -156,7 +153,7 @@
         </div>
 
         <div class="tab-pane" data-pane="system" hidden>
-          <div class="panel" id="sysHealthBox"><h2><i class="fa-solid fa-heart-pulse"></i> Sức khỏe hệ thống <button type="button" class="btn ghost small" id="sysHealthBtn" style="margin-left:auto"><i class="fa-solid fa-rotate"></i> Kiểm tra lại</button></h2><div id="sysHealth" class="health-grid"><div class="muted-s">Đang kiểm tra…</div></div></div>
+          <div class="panel" id="sysHealthBox"><h2><i class="fa-solid fa-heart-pulse"></i> Sức khỏe hệ thống <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn ghost small" id="sysSrvChkBtn" title="Khám máy server thật: Tailscale, SSH, tắt máy bất thường / màn hình xanh, ổ đĩa, RAM, mạng, link công khai"><i class="fa-solid fa-stethoscope"></i> Kiểm tra server</button><button type="button" class="btn ghost small" id="sysHealthBtn"><i class="fa-solid fa-rotate"></i> Kiểm tra lại</button></span></h2><div id="sysSrvChk" class="health-grid" hidden></div><div id="sysHealth" class="health-grid"><div class="muted-s">Đang kiểm tra…</div></div></div>
           <div class="stat-grid" id="sysStats"></div>
           <div class="panel-grid sys-grid">
             <div class="panel"><h2><i class="fa-solid fa-gears"></i> Cấu hình đang chạy</h2><dl class="kv" id="sysConfig"></dl>

@@ -22,11 +22,19 @@
           <button type="button" id="taskTpl" class="btn ghost"><i class="fa-solid fa-clone"></i> Mẫu &amp; lặp lại</button>
           <button type="button" id="taskAdd" class="btn" hidden><i class="fa-solid fa-plus"></i> Thêm nhiệm vụ</button>
         </div>
-        <p class="note" id="taskNote"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ghi chú, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
+        <p class="note" id="taskNote"><i class="fa-solid fa-circle-info"></i> Nội dung nhiệm vụ, căn cứ, kết quả, ngày và Done được cập nhật tự động. <b>Ưu tiên, Danh mục và Reject</b>: chọn trực tiếp trong bảng, tự lưu (ô cam là chưa chọn).</p>
         <div class="table-wrap"><table id="taskTable">
-          <thead><tr><th class="stk-l1">TT</th><th class="stk-l2">ND Nhiệm vụ/VB chỉ đạo</th><th class="lead-only">Chủ trì</th><th>Ưu tiên</th><th>Danh mục</th><th>Căn cứ</th><th>Kết quả</th><th>Ghi chú</th><th class="c">Reject</th><th>Kết thúc</th><th>Ngày còn lại</th><th class="c">Trạng thái</th></tr></thead>
+          <thead><tr><th class="stk-l1"><label class="bk" title="Chọn / bỏ chọn tất cả nhiệm vụ đang hiện"><input type="checkbox" id="bulkAll" aria-label="Chọn tất cả nhiệm vụ đang hiện" /></label>TT</th><th class="stk-l2">ND Nhiệm vụ/VB chỉ đạo</th><th class="lead-only">Chủ trì</th><th>Ưu tiên</th><th>Danh mục</th><th>Căn cứ</th><th>Kết quả</th><th class="c">Reject</th><th>Kết thúc</th><th>Ngày còn lại</th><th class="c">Trạng thái</th></tr></thead>
           <tbody></tbody></table></div>
         <div class="table-foot"><label class="page-size">Hiển thị <select class="size-sel" aria-label="Số dòng mỗi trang"><option>20</option><option>50</option><option>100</option></select> dòng</label><span class="total" id="taskTotal"></span><nav class="pager" id="taskPager" aria-label="Phân trang"></nav></div>
+        <div class="bulk-bar" id="bulkBar" role="region" aria-label="Sửa hàng loạt" hidden>
+          <b id="bulkN"></b>
+          <label>Ưu tiên <select id="bulkPri" aria-label="Ưu tiên mới"></select></label>
+          <label id="bulkFieldBox">Danh mục <select id="bulkField" aria-label="Danh mục mới"></select></label>
+          <button type="button" class="btn" id="bulkApply"><i class="fa-solid fa-check"></i> Áp dụng</button>
+          <button type="button" class="btn ghost" id="bulkClear">Bỏ chọn</button>
+        </div>
+        <div class="bulk-undo" id="bulkUndo" role="status" aria-live="polite" hidden><span id="bulkUndoMsg"></span><button type="button" id="bulkUndoBtn"><i class="fa-solid fa-rotate-left"></i> Hoàn tác</button></div>
         <dialog id="taskDialog"></dialog>
       </section>
     </main>

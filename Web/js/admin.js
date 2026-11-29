@@ -90,6 +90,7 @@ window.PageInit = api => {
     S.tab = tab;
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     tabSel.value = tab;
+    document.querySelectorAll('.tab-grp').forEach(g => { g.classList.toggle('on', !!g.querySelector('button.on')); g.classList.remove('open'); g.firstElementChild.setAttribute('aria-expanded', 'false'); });
     document.querySelectorAll('.tab-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
     history.replaceState(null, '', window.SET_BASE === 'admin' ? '#admin/' + tab : '#' + tab);
     LOADERS[tab]().catch(fail);
@@ -101,11 +102,24 @@ window.PageInit = api => {
   const syncTabSel = () => { tabSel.innerHTML = [...tabsNav.querySelectorAll('[data-tab]')].filter(b => !(document.body.classList.contains('tier-otp') && b.classList.contains('need-full')) && !(!isRoot() && b.classList.contains('root-only')) && !(!isRoot() && !document.body.classList.contains('is-so-admin') && b.classList.contains('so-admin-only'))).map(b => `<option value="${b.dataset.tab}">${e(b.textContent.trim().replace(/\s+(\d+)$/, ' ($1)'))}</option>`).join(''); tabSel.value = S.tab; };
   tabsNav.after(tabSel); syncTabSel();
   window.addEventListener('account-ready', () => { // biết quyền: vẽ lại theo phạm vi; quản trị viên phòng mở link #system / #tokens → về Tài khoản
-    syncTabSel(); if (!isRoot() && ['tokens', 'system', 'feedback'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
+    syncTabSel(); syncGroups(); if (!isRoot() && ['tokens', 'system', 'feedback'].includes(S.tab)) show('users'); else if (S.loaded.users) { renderUsers(); renderDuties(); renderDepartments(); renderPositions(); }
   });
   new MutationObserver(syncTabSel).observe(tabsNav, { subtree: true, childList: true, characterData: true });
   tabSel.addEventListener('change', () => show(tabSel.value));
   document.querySelector('.tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+  // Lần 417: thẻ gom nhóm thả xuống (Quyền tổ chức, Security key, Nhật ký). Nhóm chỉ còn 1 thẻ hiện ra (vd. quản trị viên phòng không thấy Token) → bấm thẳng vào thẻ đó; nhóm hết thẻ → ẩn
+  const grpVisible = g => [...g.querySelectorAll('[data-tab]')].filter(b => getComputedStyle(b).display !== 'none');
+  const syncGroups = () => document.querySelectorAll('.tab-grp').forEach(g => { g.hidden = !grpVisible(g).length; });
+  const closeGroups = except => document.querySelectorAll('.tab-grp.open').forEach(g => { if (g !== except) { g.classList.remove('open'); g.firstElementChild.setAttribute('aria-expanded', 'false'); } });
+  tabsNav.addEventListener('click', ev => {
+    const t = ev.target.closest('.tab-grp-btn'); if (!t) return;
+    const g = t.parentElement, vis = grpVisible(g);
+    if (vis.length === 1) { closeGroups(); show(vis[0].dataset.tab); return; }
+    closeGroups(g); const on = g.classList.toggle('open'); t.setAttribute('aria-expanded', on);
+  });
+  document.addEventListener('click', ev => { if (!ev.target.closest('.tab-grp')) closeGroups(); });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeGroups(); });
+  syncGroups(); new MutationObserver(syncGroups).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   (window.RefreshHooks ||= []).push(() => LOADERS[S.tab]()); // nút làm mới trên thanh trên (app.js: nút xoay + thông báo khi xong)
 
   // ===== Tài khoản =====
@@ -1069,6 +1083,45 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     } catch (err) { box.innerHTML = `<div class="muted-s">${e(err.message)}</div>`; }
   }
   if ($('sysHealthBtn')) $('sysHealthBtn').addEventListener('click', loadHealth);
+  // Lần 400: nút "Kiểm tra server" — khám máy server thật (xem Server/server-check.js); mất tới ~1 phút nên có dòng chờ
+  // Lần 416: kết quả hiện trong HỘP THOẠI (không chen vào trang): thẻ ít thông tin xếp nhiều thẻ / hàng, thẻ nhiều thông tin chiếm cả hàng, mỗi ý một dòng con; có nút xuất report
+  const SRV_ICO = { ok: 'fa-circle-check', warn: 'fa-triangle-exclamation', bad: 'fa-circle-xmark', info: 'fa-circle-info' }, SRV_TXT = { ok: '✔', warn: '⚠', bad: '✖', info: '•' };
+  const srvLines = i => i.lines && i.lines.length > 1 ? i.lines : String(i.text).length > 80 && /; /.test(i.text) ? String(i.text).split('; ') : [i.text];
+  const srvLong = i => srvLines(i).length > 1 || String(i.text).length > 90;
+  const srvReport = r => {
+    const t = ts => new Date(ts).toLocaleString('vi-VN', { hour12: false });
+    return `BÁO CÁO KIỂM TRA SERVER — ${r.summary}\nKiểm lúc ${t(r.checkedAt)} • chạy từ ${r.from === 'server' ? 'chính server' : 'laptop'}\n${'='.repeat(60)}\n\n`
+      + r.items.map(i => { const ls = srvLines(i); return `${SRV_TXT[i.status]} ${i.label}` + (ls.length > 1 ? '\n' + ls.map(x => '    - ' + x).join('\n') : ': ' + i.text); }).join('\n\n') + '\n';
+  };
+  function srvDialog(r) {
+    const d = document.createElement('dialog'); d.className = 'srv-dlg'; document.body.append(d);
+    d.addEventListener('close', () => d.remove());
+    const card = i => { const st = i.status === 'info' ? 'ok' : i.status, ls = srvLines(i), long = srvLong(i);
+      return `<div class="hl srv-card ${st}${long ? ' long' : ''}"><i class="fa-solid ${SRV_ICO[i.status]}"></i><div><b>${e(i.label)}</b>${ls.length > 1 ? `<ul>${ls.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : `<div>${e(ls[0])}</div>`}</div><span class="hl-dot"></span></div>`; };
+    // thẻ có vấn đề lên trước; trong cùng mức giữ thứ tự khám
+    const rank = { bad: 0, warn: 1, ok: 2, info: 2 }, items = r.items.map((x, k) => [x, k]).sort((p, q) => rank[p[0].status] - rank[q[0].status] || p[1] - q[1]).map(p => p[0]);
+    const cnt = k => items.filter(i => (i.status === 'info' ? 'ok' : i.status) === k).length;
+    d.innerHTML = `<button type="button" class="dialog-x" data-close aria-label="Đóng">&times;</button>
+      <div class="srv-head ${r.verdict}"><i class="fa-solid ${r.verdict === 'ok' ? 'fa-heart-circle-check' : r.verdict === 'warn' ? 'fa-heart-circle-exclamation' : 'fa-heart-crack'}"></i>
+        <div><h3>${e(r.summary)}</h3><div class="srv-sub">Kiểm lúc ${e(Fmt.time(r.checkedAt))} • chạy từ ${r.from === 'server' ? 'chính server' : 'laptop'} • <span class="srv-n bad">${cnt('bad')} lỗi</span> <span class="srv-n warn">${cnt('warn')} cần chú ý</span> <span class="srv-n ok">${cnt('ok')} tốt</span></div></div></div>
+      <div class="srv-body">${items.map(card).join('')}</div>
+      <div class="srv-acts"><button type="button" class="btn ghost" data-close>Đóng</button><button type="button" class="btn" id="srvRepBtn"><i class="fa-solid fa-file-arrow-down"></i> Xuất report</button></div>`;
+    d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close()));
+    d.querySelector('#srvRepBtn').addEventListener('click', () => {
+      const n = new Date(), p2 = x => String(x).padStart(2, '0'), name = `bao-cao-server-${n.getFullYear()}${p2(n.getMonth() + 1)}${p2(n.getDate())}-${p2(n.getHours())}${p2(n.getMinutes())}.txt`;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + srvReport(r).replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' })); a.download = name;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); Utils.toast('Đã xuất ' + name);
+    });
+    d.showModal();
+  }
+  async function checkServer() {
+    const btn = $('sysSrvChkBtn'); if (!btn) return;
+    const done = Utils.busy(btn, 'Đang khám server… (tới 1 phút)');
+    try { srvDialog(await api.req('POST', '/api/admin/server-check', {})); }
+    catch (err) { Dlg.alert(err.message, { title: 'Không kiểm tra được server' }); }
+    done();
+  }
+  if ($('sysSrvChkBtn')) $('sysSrvChkBtn').addEventListener('click', checkServer);
 
   async function loadSystem() {
     loadHealth();

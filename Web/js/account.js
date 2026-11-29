@@ -16,10 +16,8 @@ const Fmt = {
   }
 };
 
-/** Nhóm mục trên thanh bên (chỉ admin và lãnh đạo, xem Account.navGroups) */
+/** Nhóm mục trên thanh bên (chỉ admin và lãnh đạo, xem Account.navGroups). Lần 412: bỏ nhóm "Đấu thầu" (chỉ có 1 mục) — Gói thầu hiện thẳng ngoài thanh bên */
 const NAV_GROUPS = [
-  { key: 'cts', label: 'Chứng thư chữ ký số', icon: 'fa-certificate', duty: 'cts', pages: ['ca.html', 'certs.html', 'minutes.html'] },
-  { key: 'pkg', label: 'Đấu thầu', icon: 'fa-gavel', duty: 'pkg', pages: ['packages.html'] },
   { key: 'cat', label: 'Danh mục', icon: 'fa-folder-tree', pages: ['fields.html', 'units.html'] }   // nằm dưới tiêu đề "Danh mục" như cũ
 ];
 
@@ -147,9 +145,9 @@ const Account = {
         sel.addEventListener('change', async () => { try { await api.req('POST', '/api/org/active', { orgId: +sel.value }); location.reload(); } catch (e) { alert(e.message); } });
         wrap.append(sel); menu.insertBefore(wrap, menu.children[2] || null); // sau khối thông tin + đường kẻ
       }).catch(() => { });
-      // Thanh bên: thêm mục Quản trị cho admin
+      // Thanh bên: thêm mục Quản trị cho quản trị viên phòng. Lần 418: root KHÔNG thêm — nút to ở chân thanh bên (js/feedback.js) đã là "Quản trị" của root, tránh 2 nút trùng
       const nav = document.querySelector('.app-sidebar nav');
-      if (isAdminRole(u.role) && nav && !nav.querySelector('a[href="admin.html"]')) {
+      if (isAdminRole(u.role) && u.role !== 'root' && nav && !nav.querySelector('a[href="admin.html"]')) {
         const a = el('a', 'sidebar-link' + (page === 'admin.html' ? ' active' : '')); a.href = 'admin.html';
         a.innerHTML = '<i class="fa-solid fa-screwdriver-wrench"></i> '; a.append('Quản trị');
         nav.append(el('div', 'sidebar-sep', 'Hệ thống'), a);

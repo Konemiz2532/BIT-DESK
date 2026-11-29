@@ -96,3 +96,21 @@ tr.hr-tot > td { font-weight: 750; border-top: 2px solid var(--sk-line); }
 
 /* Lần 379: thẻ trên điện thoại cho phép xuống dòng (trước đây giá trị dài bị đẩy ra ngoài mép thẻ) */
 @media (max-width: 860px) { .as-scroll .as-table.as-cards th, .as-scroll .as-table.as-cards td { white-space: normal; overflow-wrap: anywhere; } .as-scroll .as-table.as-cards td[data-l]::before { max-width: 42%; } }
+/* Lần 407: QLNS — nhóm menu thanh bên thu gọn / xổ được (js/hr.js buildNav). Tiêu đề là nút (44px, bàn phím + trình đọc màn hình: aria-expanded); nội dung xổ bằng grid-template-rows (không đo chiều cao bằng JS) */
+.fx-nav .as-grp { display: block; }
+.fx-nav .as-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 0 20px 0 23px; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; font: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--sk-mut); transition: color .15s; }
+.fx-nav .as-toggle:hover { color: var(--sk-ink); }
+.fx-nav .as-toggle:focus-visible { outline: 2px solid var(--pri); outline-offset: -3px; border-radius: 10px; }
+.as-chev { flex: none; font-size: 10px; transition: transform .2s ease; }
+.as-grp.open > .as-toggle .as-chev { transform: rotate(180deg); }
+/* Lần 408: nhóm đang mở NỔI lên (nền sáng hơn + bóng), các mục bên trong CHÌM xuống (ô lõm: nền tối hơn + bóng trong). Rộng hết chiều ngang để vạch "đang chọn" (#fxNav::before) vẫn khớp lề */
+.as-grp { --as-sunk: rgba(15, 23, 42, .07); --as-sunk-edge: rgba(15, 23, 42, .16); --as-lift: rgba(15, 23, 42, .22); transition: background .2s, box-shadow .2s; }
+html[data-theme="dark"] .as-grp { --as-sunk: rgba(0, 0, 0, .30); --as-sunk-edge: rgba(0, 0, 0, .45); --as-lift: rgba(0, 0, 0, .45); }
+.as-grp.open { margin: 6px 0; background: var(--sk-acct); box-shadow: 0 8px 18px -10px var(--as-lift), 0 1px 0 var(--sk-line); }
+.as-grp.open > .as-toggle { color: var(--sk-ink); font-weight: 700; }
+.as-grp.open > .as-toggle .as-chev { color: var(--pri); }
+.as-grp.open > .as-items .as-inner { padding: 4px 0; background: var(--as-sunk); box-shadow: inset 0 3px 7px -3px var(--as-sunk-edge), inset 0 -2px 5px -3px var(--as-sunk-edge); }
+.as-items { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .22s ease, visibility 0s linear .22s; }
+.as-grp.open > .as-items { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; }
+.as-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { .as-items, .as-chev, .as-grp, .fx-nav .as-toggle { transition: none; } }

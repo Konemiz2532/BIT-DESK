@@ -348,3 +348,10 @@ dialog.fx-dlg.as-cd-dlg { scrollbar-width: none; } dialog.fx-dlg.as-cd-dlg::-web
 #rcTable th:nth-child(2), #rcTable td:nth-child(2) { white-space: nowrap; width: 48px; }   /* cột TT không xuống dòng ("10" không thành "1 / 0") */
 .as-mgr { flex: 0 1 260px; min-width: 200px; }   /* ô lọc đơn vị quản lý: gõ để lọc + chọn từ gợi ý */
 body.set-acct .hts-fab, body.set-acct .fx-fabm { display: none !important; }   /* Lần 342: trang Cài đặt tài khoản không có nút + nổi */
+
+/* Nút xóa nhanh trong ô tìm kiếm (Lần 410) */
+.as-clr { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; border: 0; border-radius: 50%; background: none; color: var(--sk-mut); cursor: pointer; transition: background .15s, color .15s; }
+.as-clr[hidden] { display: none; }
+.as-clr:hover { background: var(--sk-line); color: var(--sk-ink); }
+.as-clr:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+.fx-search:has(.as-clr) input { flex: 1; min-width: 0; }
