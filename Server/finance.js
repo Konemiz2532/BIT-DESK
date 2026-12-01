@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS fin_cap (id INTEGER PRIMARY KEY AUTOINCREMENT, user_i
 // Mục chi đặc biệt: fin_categories.special = 'sub' (mỗi người tối đa một). Lần đầu: mục tên "Subscription" có sẵn → đánh dấu, chỉ giữ 1 liên kết ngân hàng, khoản định kỳ thuộc mục đó → kind 'sub'.
 { const rc = fdb.prepare('PRAGMA table_info(fin_recurring)').all().map(c => c.name), cc = fdb.prepare('PRAGMA table_info(fin_categories)').all().map(c => c.name);
   if (!rc.includes('kind')) fdb.exec("ALTER TABLE fin_recurring ADD COLUMN kind TEXT NOT NULL DEFAULT 'bill'");
+  if (!rc.includes('big')) fdb.exec('ALTER TABLE fin_recurring ADD COLUMN big INTEGER NOT NULL DEFAULT 0');   // Lần 420: kỳ nào ghi ra cũng là khoản lớn
+  if (!rc.includes('goal_id')) fdb.exec('ALTER TABLE fin_recurring ADD COLUMN goal_id INTEGER');
   if (!cc.includes('special')) {
     fdb.exec("ALTER TABLE fin_categories ADD COLUMN special TEXT NOT NULL DEFAULT ''");
     fdb.exec('BEGIN');
@@ -308,14 +310,21 @@ function dues(r, after, upTo, cap = 60) {
   for (let n = 0; n < 6000 && out.length < cap; n++) { const d = nthDue(r, n); if (d > upTo || d > end) break; if (d > after) out.push(d); }
   return out;
 }
-const insTx = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, category_id, note, quantity, place, tm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)');
+const nowTm = () => { const t = new Date(); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
+const insTx = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, category_id, note, quantity, place, tm, big, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)');
+/** Lần 420: ghi một kỳ định kỳ / subscription thành khoản chi — có nơi mua, giờ (nếu kỳ là hôm nay; kỳ cũ bù thì để trống) và dấu khoản lớn (trừ tiết kiệm như khoản chi nhập tay) */
+function postRec(uid, r, day, amount) {
+  const now = Date.now(), big = r.big ? 1 : 0, tm = day === todayStr() ? nowTm() : '';
+  const id = insTx.run(uid, 'out', amount, day, r.account_id, r.category_id || null, r.name, r.place || '', tm, big, now, now).lastInsertRowid;
+  if (big) syncBig(uid, +id, { kind: 'out', big: 1, account_id: r.account_id, amount, day, note: r.name, goal_id: r.goal_id && own('fin_goals', r.goal_id, uid) ? r.goal_id : null });
+}
 /** Khoản "tự ghi": đến hạn thì tạo giao dịch chi (chạy mỗi khi mở tổng quan; ngày đến hạn là ngày của giao dịch) */
 function runRecurring(uid) {
   const td = todayStr();
   for (const r of fdb.prepare("SELECT * FROM fin_recurring WHERE user_id = ? AND active = 1 AND mode = 'auto'").all(uid)) {
     const list = dues(r, r.last_done, td, 24); if (!list.length || !own('fin_accounts', r.account_id, uid)) continue;
     const now = Date.now();
-    for (const d of list) insTx.run(uid, 'out', r.amount, d, r.account_id, r.category_id || null, r.name, r.place, '', now, now);
+    for (const d of list) postRec(uid, r, d, r.amount);
     fdb.prepare('UPDATE fin_recurring SET last_done = ? WHERE id = ?').run(list[list.length - 1], r.id);
   }
 }
@@ -323,7 +332,7 @@ function runRecurring(uid) {
 const recView = (r, td) => {
   const p = r.active && r.mode === 'confirm' ? dues(r, r.last_done, td, 12) : [];
   const nx = r.active ? dues(r, p.length ? p[p.length - 1] : (td > r.last_done ? td : r.last_done), addDays(td, 60), 1)[0] || null : null;
-  return { id: r.id, kind: r.kind || 'bill', name: r.name, amount: r.amount, accountId: r.account_id, categoryId: r.category_id || null, place: r.place, freq: r.freq, startDay: r.start_day, endDay: r.end_day, mode: r.mode, active: !!r.active,
+  return { id: r.id, kind: r.kind || 'bill', place: r.place || '', big: !!r.big, name: r.name, amount: r.amount, accountId: r.account_id, categoryId: r.category_id || null, place: r.place, freq: r.freq, startDay: r.start_day, endDay: r.end_day, mode: r.mode, active: !!r.active,
     pending: p.length ? { day: p[0], count: p.length } : null, next: nx,
     renew: r.kind === 'sub' && r.active ? dues(r, p.length ? p[p.length - 1] : (td > r.last_done ? addDays(td, -1) : r.last_done), '9999-12-31', 1)[0] || null : null };   // subscription: lần gia hạn kế tiếp (kể cả hôm nay, không giới hạn 60 ngày)
 };
@@ -334,16 +343,16 @@ function trackSub(uid, v, o) {
   if (!v.note) throw fail('Muốn theo dõi gia hạn, hãy ghi tên dịch vụ ở ô Tên khoản chi');
   if (fdb.prepare("SELECT name FROM fin_recurring WHERE user_id = ? AND kind = 'sub'").all(uid).some(x => nameKey(x.name) === nameKey(v.note))) return null;
   if (fdb.prepare('SELECT COUNT(*) AS c FROM fin_recurring WHERE user_id = ?').get(uid).c >= 40) throw fail('Tối đa 40 khoản định kỳ');
-  const r = cleanRec({ kind: 'sub', name: v.note, amount: v.amount, freq: o.freq, mode: o.mode, start_day: v.day, end_day: '', account_id: v.account_id }, uid);
-  fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(uid, r.kind, r.name, r.amount, r.account_id, r.category_id, r.place, r.freq, r.start_day, r.end_day, r.mode, r.active, v.day, Date.now());
+  const r = cleanRec({ kind: 'sub', name: v.note, amount: v.amount, freq: o.freq, mode: o.mode, start_day: v.day, end_day: '', account_id: v.account_id, place: v.place, big: v.big }, uid);
+  fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at, big, goal_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(uid, r.kind, r.name, r.amount, r.account_id, r.category_id, r.place, r.freq, r.start_day, r.end_day, r.mode, r.active, v.day, Date.now(), r.big, v.goal_id || null);
   return { name: r.name, freq: r.freq, next: dues(r, v.day, '9999-12-31', 1)[0] || null };
 }
 function cleanRec(d, uid, cur) {
   const g = k => (k in d ? d[k] : cur ? cur[k] : undefined);
   const kind = cur ? (cur.kind || 'bill') : pick(d.kind, ['bill', 'sub'], 'bill');   // loại không đổi sau khi tạo
   const v = { kind, name: clean(g('name'), 60), amount: money(g('amount')), place: clean(g('place'), 100), freq: pick(g('freq'), kind === 'sub' ? ['month', 'year'] : ['week', 'month', 'year'], null), mode: pick(g('mode'), ['confirm', 'auto'], 'confirm'),
-    start_day: String(g('start_day') || ''), end_day: String(g('end_day') || ''), active: 'active' in d ? (d.active ? 1 : 0) : cur ? cur.active : 1 };
+    start_day: String(g('start_day') || ''), end_day: String(g('end_day') || ''), active: 'active' in d ? (d.active ? 1 : 0) : cur ? cur.active : 1, big: 'big' in d ? (d.big ? 1 : 0) : cur ? (cur.big ? 1 : 0) : 0 };
   if (!v.name) throw fail(kind === 'sub' ? 'Hãy ghi tên dịch vụ' : 'Hãy ghi tên khoản chi');
   if (!v.freq) throw fail(kind === 'sub' ? 'Subscription chỉ gia hạn hằng tháng hoặc hằng năm' : 'Hãy chọn chu kỳ');
   if (!dayOk(v.start_day)) throw fail('Ngày bắt đầu không hợp lệ');
@@ -757,8 +766,8 @@ async function handle(req, res, p, u, { readBody, send }) {
   if (p === '/api/fin/recurring' && m === 'POST') {
     if (fdb.prepare('SELECT COUNT(*) AS c FROM fin_recurring WHERE user_id = ?').get(uid).c >= 40) return ok(400, { error: 'Tối đa 40 khoản định kỳ' });
     const v = cleanRec(await readBody(req), uid), before = dues(v, '', addDays(todayStr(), -1), 6000);   // ngày bắt đầu trong quá khứ: chỉ tính từ hôm nay, không đòi bù các kỳ đã qua
-    fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(uid, v.kind, v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, before.length ? before[before.length - 1] : '', Date.now());
+    fdb.prepare('INSERT INTO fin_recurring (user_id, kind, name, amount, account_id, category_id, place, freq, start_day, end_day, mode, active, last_done, created_at, big, goal_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(uid, v.kind, v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, before.length ? before[before.length - 1] : '', Date.now(), v.big, null);
     return ok(201, { ok: true });
   }
   const rcm = p.match(/^\/api\/fin\/recurring\/(\d+)(?:\/(confirm|skip))?$/);
@@ -769,7 +778,7 @@ async function handle(req, res, p, u, { readBody, send }) {
       if (rcm[2] === 'confirm') {
         if (!own('fin_accounts', r.account_id, uid)) return ok(400, { error: 'Tài khoản của khoản này không còn' });
         const amount = d.amount !== undefined && d.amount !== null && d.amount !== '' ? money(d.amount) : r.amount, now = Date.now();
-        insTx.run(uid, 'out', amount, day, r.account_id, r.category_id || null, r.name, r.place, '', now, now);
+        postRec(uid, r, day, amount);
       }
       fdb.prepare('UPDATE fin_recurring SET last_done = ? WHERE id = ? AND user_id = ?').run(day, r.id, uid);
       return ok(200, { day, cap: capNow(uid), budget: rcm[2] === 'confirm' ? budgetAlert(uid, r.category_id, day) : null });
@@ -777,8 +786,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (m === 'PATCH') {
       const v = cleanRec(await readBody(req), uid, r), moved = v.start_day !== r.start_day || v.freq !== r.freq;
       const b = moved ? dues(v, '', addDays(todayStr(), -1), 6000) : null, last = moved ? (b.length ? b[b.length - 1] : '') : r.last_done;
-      fdb.prepare('UPDATE fin_recurring SET name = ?, amount = ?, account_id = ?, category_id = ?, place = ?, freq = ?, start_day = ?, end_day = ?, mode = ?, active = ?, last_done = ? WHERE id = ? AND user_id = ?')
-        .run(v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, last, r.id, uid);
+      fdb.prepare('UPDATE fin_recurring SET name = ?, amount = ?, account_id = ?, category_id = ?, place = ?, freq = ?, start_day = ?, end_day = ?, mode = ?, active = ?, big = ?, last_done = ? WHERE id = ? AND user_id = ?')
+        .run(v.name, v.amount, v.account_id, v.category_id, v.place, v.freq, v.start_day, v.end_day, v.mode, v.active, v.big, last, r.id, uid);
       return ok(200, { id: r.id });
     }
     if (m === 'DELETE') { fdb.prepare('DELETE FROM fin_recurring WHERE id = ? AND user_id = ?').run(r.id, uid); return ok(200, { deleted: r.id }); }

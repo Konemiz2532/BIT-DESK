@@ -178,3 +178,24 @@ footer .ph{color:#9aa6c6}
 @media (max-width:900px){.top nav{display:none}.top .wrap{grid-template-columns:1fr auto}}
 @media (max-width:720px){.top .brand small{display:none}.top .btn.sm{padding:0 16px}.hero{padding-bottom:48px}section{padding:48px 0}.apps{grid-template-columns:1fr}.eight{grid-template-columns:1fr}.fg{grid-template-columns:1fr}.cta .btn{flex:1 1 100%}.f1{left:0}.f2{right:0}.mas{width:70px}.crumb{margin-bottom:20px}.brand{margin-right:auto}}
 @media (prefers-reduced-motion:reduce){.mas{animation:none}.card,.app,.btn{transition:none}html{scroll-behavior:auto}}
+
+/* ===== Lần 424: kính mờ (glass) — thẻ, thanh trên, khung minh họa trong suốt, có ánh màu phía sau để thấy hiệu ứng. Màu vẫn là biến: sáng ở :root, tối ở [data-theme="dark"]. ===== */
+:root{--glass-hl:rgba(255,255,255,.75);--glass-bd:rgba(255,255,255,.65);--glass-a:38%;--glass-sh:0 10px 34px #1a3a8a1f}
+[data-theme="dark"]{--glass-hl:rgba(255,255,255,.14);--glass-bd:rgba(255,255,255,.12);--glass-a:55%;--glass-sh:0 10px 34px #00000066}
+body{position:relative}
+body::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background-repeat:repeat-y;background-size:100% 1000px;background-image:
+  radial-gradient(30vw 24vw at 6% 18%,color-mix(in srgb,var(--pri) 38%,transparent),transparent 70%),
+  radial-gradient(28vw 24vw at 95% 46%,color-mix(in srgb,var(--g2a) 44%,transparent),transparent 70%),
+  radial-gradient(26vw 20vw at 22% 86%,color-mix(in srgb,var(--g6a) 38%,transparent),transparent 70%),
+  radial-gradient(24vw 18vw at 78% 92%,color-mix(in srgb,var(--g5a) 36%,transparent),transparent 70%)}
+.top{background:color-mix(in srgb,var(--page) 55%,transparent);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);border-bottom-color:var(--glass-bd)}
+.top nav,.win,.float,.card,.app,.why,.principles span,.tag,.hero .tag,.ic,.tabs button,.art .row{
+  background:linear-gradient(145deg,color-mix(in srgb,var(--card) 62%,transparent),color-mix(in srgb,var(--card) var(--glass-a),transparent) 55%,color-mix(in srgb,var(--card) 22%,transparent));
+  -webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);
+  border-color:var(--glass-bd);box-shadow:var(--glass-sh),inset 0 1px 0 var(--glass-hl)}
+.win .bar{background:color-mix(in srgb,var(--soft) 45%,transparent);border-bottom-color:var(--glass-bd)}
+.win .sd{border-right-color:var(--glass-bd)}
+.top nav a:hover{background:color-mix(in srgb,var(--card) 80%,transparent)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .top nav,.win,.float,.card,.app,.why,.principles span,.tag,.hero .tag,.ic,.tabs button,.art .row{background:color-mix(in srgb,var(--card) 92%,transparent)}}
+@media (max-width:720px){.top nav,.win,.float,.card,.app,.why,.principles span,.tag,.ic,.tabs button,.art .row{-webkit-backdrop-filter:blur(10px) saturate(1.4);backdrop-filter:blur(10px) saturate(1.4)}}

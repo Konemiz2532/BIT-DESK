@@ -65,3 +65,20 @@ label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
 .step2-switch a:hover{text-decoration:underline}
 #tokState{text-align:center;margin:0 0 14px}
 [hidden]{display:none!important} /* .row (display:flex) không được đè thuộc tính hidden — VD "Quay lại nhập mật khẩu" chỉ hiện ở bước 2 */
+
+/* Lần 425: thẻ đăng nhập kính mờ (glass tối) — nền mạng lưới xanh hiện mờ qua thẻ. Màu cục bộ trên .card (trang đăng nhập luôn nền tối, không phụ thuộc chế độ sáng / tối). */
+.card{--ink:#f8fafc;--navy:#ffffff;--muted:#d3dcec;--line:rgba(255,255,255,.30);--blue:#a9c8ff;--g-fill:rgba(255,255,255,.10);--g-fill-f:rgba(255,255,255,.17);--g-txt:#e2e8f0;
+ background:linear-gradient(150deg,rgba(255,255,255,.22),rgba(255,255,255,.07) 60%,rgba(255,255,255,.12));
+ -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);
+ border:1px solid rgba(255,255,255,.32);box-shadow:0 30px 80px rgba(0,10,40,.55),inset 0 1px 0 rgba(255,255,255,.38)}
+.card .field input{background:var(--g-fill);color:#fff;border-color:var(--line)}
+.card .field input::placeholder{color:rgba(255,255,255,.62)}
+.card .field input:focus{background:var(--g-fill-f);border-color:var(--blue);box-shadow:0 0 0 4px rgba(169,200,255,.25)}
+.card .field input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;box-shadow:0 0 0 60px rgba(40,70,120,.85) inset;transition:background-color 9999s}
+.card .row label,.card .step2-note{color:var(--g-txt)}
+.card .hello{color:#fff}
+.card .msg{color:#ffb4ab}.card .msg.ok{color:#86efac}.card .msg.info{color:#bfdbfe}
+.card .eye:hover svg{stroke:#fff}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card{background:rgba(16,42,100,.88)}}
+.card label,.card h2,.card .hint,.card .step2-hint{color:var(--ink)}.card .sub,.card .hint,.card .step2-hint{color:var(--muted)}
+.card h2{color:var(--navy)}

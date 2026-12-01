@@ -1,7 +1,7 @@
 {
-  "name": "Quản lý công việc – Sở Khoa học và Công nghệ",
-  "short_name": "QLCV",
-  "description": "Quản lý nhiệm vụ, phiếu đề nghị, lịch họp, chứng thư số",
+  "name": "BIT Desk",
+  "short_name": "BIT Desk",
+  "description": "Nền tảng quản lý tập trung cho cơ quan và doanh nghiệp: công việc, chi tiêu, tài sản, hệ thống thông tin, nhân sự trong một tài khoản.",
   "lang": "vi",
   "start_url": "../index.html",
   "scope": "../",

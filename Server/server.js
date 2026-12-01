@@ -1,6 +1,6 @@
 // server/server.js — chạy: node server.js  → mở http://localhost:3000
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
-const cfg = require('./config-server'), sheet = require('./sheet');
+const cfg = require('./config-server'), sheet = require('./sheet'), bitauto = require('./bitauto'), bitdx = require('./bitdx');
 const { db, FIELDS, tx, setMeta } = require('./db');
 const auth = require('./auth'), admin = require('./admin'), packages = require('./packages'), tier = require('./tier'), vgca = require('./vgca');
 const chat = require('./chat'), requests = require('./requests'), sheetWrite = require('./sheet-write'), attachments = require('./attachments'), proposals = require('./proposals'), reminders = require('./reminders'), meetings = require('./meetings'), push = require('./push'), finance = require('./finance');
@@ -719,6 +719,8 @@ function debugHeaders(req, p) {
 }
 
 http.createServer(async (req, res) => {
+  if (bitdx.isHost(req)) return bitdx.serve(req, res);   // Lần 423: trang chủ công ty bitdxstudio.com — HTML tĩnh, không đăng nhập
+  if (bitauto.isHost(req)) return bitauto.serve(req, res);   // Lần 422: tên miền phát bản cập nhật BIT Auto DLA — chỉ file tĩnh, không đụng phần còn lại
   const p = new URL(req.url, 'http://x').pathname;
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Content-Security-Policy', CSP);

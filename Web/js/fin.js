@@ -837,9 +837,11 @@
   /** Subscription (Lần 395): mục chi đặc biệt + ngân hàng duy nhất gắn với nó (trừ tiền ở đó) */
   const subCatOf = () => D.categories.find(c => c.special === 'sub') || null;
   const subBank = () => { const c = subCatOf(); return c ? D.accounts.find(a => a.kind !== 'cash' && c.accounts.includes(a.id)) || null : null; };
+const recBig = r => `<label class="fx-big"><input type="checkbox" name="big"${r && r.big ? ' checked' : ''}><span class="fx-big-t"><b>Khoản lớn</b><small>Mỗi kỳ ghi ra là khoản lớn: không tính vào mốc chi tiêu tháng, trừ vào tiết kiệm</small></span></label>`;
+  const recPlace = r => `<label class="fx-lbl">Nơi mua (tùy chọn)</label><input class="fx-in" name="place" maxlength="100" value="${esc(r ? r.place || '' : '')}" placeholder="Ví dụ: claude.ai, Canva, App Store">${recBig(r)}`;
   const recRow = r => `<div${r.active ? '' : ' style="opacity:.55"'}><span class="fx-cic" style="--c:${r.kind === 'sub' ? '#7C3AED' : '#64748B'}"><i class="fa-solid fa-${r.kind === 'sub' ? 'arrows-rotate' : 'rotate'}"></i></span><span class="t"><b>${esc(r.name)}${r.active ? '' : ' · tạm dừng'}</b><small>${r.kind === 'sub'
       ? `${FREQ[r.freq]}${r.renew ? ' · gia hạn tiếp ' + dmy(r.renew) : ''}${r.endDay ? ' · hết ' + dmy(r.endDay) : ''} · ${r.mode === 'auto' ? 'tự ghi' : 'nhắc xác nhận'}`
-      : `${FREQ[r.freq]} từ ${dmy(r.startDay)}${r.endDay ? ' đến ' + dmy(r.endDay) : ''} · ${esc((accOf(r.accountId) || {}).name || '')} · ${r.mode === 'auto' ? 'tự ghi' : 'nhắc xác nhận'}`}</small></span><span class="fx-ramt">${vnd(r.amount)}</span>
+      : `${FREQ[r.freq]} từ ${dmy(r.startDay)}${r.endDay ? ' đến ' + dmy(r.endDay) : ''} · ${esc((accOf(r.accountId) || {}).name || '')} · ${r.mode === 'auto' ? 'tự ghi' : 'nhắc xác nhận'}`}${r.place ? ' · ' + esc(r.place) : ''}${r.big ? ' · khoản lớn' : ''}</small></span><span class="fx-ramt">${vnd(r.amount)}</span>
       <span class="acts"><button type="button" class="fx-btn sm" data-edit-rec="${r.id}">Sửa</button><button type="button" class="fx-btn sm danger" data-del-rec="${r.id}">Xóa</button></span></div>`;
   const recSettings = d => {
     const rs = d.recurring || [], subs = rs.filter(r => r.kind === 'sub'), bills = rs.filter(r => r.kind !== 'sub'), sb = subBank(), sc = subCatOf();
@@ -866,7 +868,7 @@
       <label class="fx-lbl">Mục chi (tùy chọn)</label><div class="fx-chips" data-pick="category_id">${catChips(acc0, r ? r.categoryId : 0, true)}</div>
       <label class="fx-lbl">Lặp lại</label>${seg('freq', [['week', 'Hằng tuần'], ['month', 'Hằng tháng'], ['year', 'Hằng năm']], r ? r.freq : 'month')}
       <div class="fx-dt"><div><label class="fx-lbl">Ngày bắt đầu</label><input class="fx-in" type="date" name="start_day" value="${r ? r.startDay : today()}" required></div><div><label class="fx-lbl">Kết thúc (tùy chọn)</label><input class="fx-in" type="date" name="end_day" value="${r ? r.endDay : ''}"></div></div>
-      <label class="fx-lbl">Khi đến hạn</label>${seg('mode', [['confirm', 'Nhắc tôi xác nhận'], ['auto', 'Tự ghi giao dịch']], r ? r.mode : 'confirm')}<p class="fx-hint" data-hint>${HINT[r ? r.mode : 'confirm']}</p>
+      ${recPlace(r)}<label class="fx-lbl">Khi đến hạn</label>${seg('mode', [['confirm', 'Nhắc tôi xác nhận'], ['auto', 'Tự ghi giao dịch']], r ? r.mode : 'confirm')}<p class="fx-hint" data-hint>${HINT[r ? r.mode : 'confirm']}</p>
       ${r ? `<label class="fx-lbl">Trạng thái</label>${seg('active', [['1', 'Đang bật'], ['0', 'Tạm dừng']], r.active ? '1' : '0')}` : ''}
       <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${r ? 'Lưu' : 'Thêm khoản định kỳ'}</button></div>`);
     moneyIn(b.querySelector('[name="amount"]'));
@@ -882,7 +884,7 @@
     const val = n => (b.querySelector(`[data-seg="${n}"] .on`) || {}).dataset?.v;
     b.querySelector('[data-save]').onclick = async () => {
       const body = { name: b.querySelector('[name="name"]').value, amount: digits(b.querySelector('[name="amount"]').value), account_id: picked(b, 'account_id'), category_id: picked(b, 'category_id'),
-        freq: val('freq'), mode: val('mode'), start_day: b.querySelector('[name="start_day"]').value, end_day: b.querySelector('[name="end_day"]').value };
+        freq: val('freq'), mode: val('mode'), start_day: b.querySelector('[name="start_day"]').value, end_day: b.querySelector('[name="end_day"]').value, place: b.querySelector('[name="place"]').value, big: b.querySelector('[name="big"]').checked };
       if (r) body.active = val('active') === '1';
       try { await req(r ? 'PATCH' : 'POST', '/api/fin/recurring' + (r ? '/' + r.id : ''), body); toast(r ? 'Đã lưu khoản định kỳ' : 'Đã thêm khoản định kỳ'); dlg.close(); await reload(); }
       catch (e) { b.querySelector('[data-err]').textContent = e.message; }
@@ -901,7 +903,7 @@
       ${sb ? `<label class="fx-lbl">Trừ tiền ở</label><div class="fx-subbank">${bank(sb, true)}<span><b>${esc(sb.name)}</b><small>Tự động: tài khoản của mục chi “${esc(subCatOf().name)}”. Muốn đổi, vào Cài đặt → Mục chi → Sửa.</small></span></div>`
         : `<label class="fx-lbl">Trừ tiền ở tài khoản ngân hàng</label><div class="fx-pick" data-pick="account_id">${banks.map(a => `<button type="button" data-v="${a.id}"${a.id === acc0 ? ' class="on"' : ''}>${bank(a, true)}<span><b>${esc(a.name)}</b><small>${last4(a)}</small></span></button>`).join('')}</div>
           <p class="fx-hint">Chỉ một ngân hàng có mục chi "Subscription": mọi subscription đều trừ ở đó.</p>`}
-      <label class="fx-lbl">Khi đến hạn</label>${seg('mode', [['confirm', 'Nhắc tôi xác nhận'], ['auto', 'Tự ghi giao dịch']], r ? r.mode : 'confirm')}<p class="fx-hint" data-hint>${HINT[r ? r.mode : 'confirm']}</p>
+      ${recPlace(r)}<label class="fx-lbl">Khi đến hạn</label>${seg('mode', [['confirm', 'Nhắc tôi xác nhận'], ['auto', 'Tự ghi giao dịch']], r ? r.mode : 'confirm')}<p class="fx-hint" data-hint>${HINT[r ? r.mode : 'confirm']}</p>
       ${r ? `<label class="fx-lbl">Trạng thái</label>${seg('active', [['1', 'Đang dùng'], ['0', 'Tạm dừng']], r.active ? '1' : '0')}` : ''}
       <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${r ? 'Lưu' : 'Thêm subscription'}</button></div>`);
     moneyIn(b.querySelector('[name="amount"]'));
@@ -913,7 +915,7 @@
     const val = n => (b.querySelector(`[data-seg="${n}"] .on`) || {}).dataset?.v;
     b.querySelector('[data-save]').onclick = async () => {
       const body = { kind: 'sub', name: b.querySelector('[name="name"]').value, amount: digits(b.querySelector('[name="amount"]').value), freq: val('freq'), mode: val('mode'),
-        start_day: b.querySelector('[name="start_day"]').value, end_day: b.querySelector('[name="end_day"]').value };
+        start_day: b.querySelector('[name="start_day"]').value, end_day: b.querySelector('[name="end_day"]').value, place: b.querySelector('[name="place"]').value, big: b.querySelector('[name="big"]').checked };
       if (!sb) body.account_id = picked(b, 'account_id');
       if (r) body.active = val('active') === '1';
       try { await req(r ? 'PATCH' : 'POST', '/api/fin/recurring' + (r ? '/' + r.id : ''), body); toast(r ? 'Đã lưu subscription' : 'Đã thêm subscription'); dlg.close(); await reload(); }
