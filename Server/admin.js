@@ -706,6 +706,16 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
   }
   // ===== Kiểm tra server (Lần 400): khám máy server thật (Tailscale, SSH, màn hình xanh / tắt đột ngột, ổ đĩa, RAM, mạng, link công khai) — mất tới ~1 phút =====
   if (p === '/api/admin/server-check' && m === 'POST') return ok(200, await require('./server-check').check());
+  // ===== Bản thử (test-91 trên laptop): root bấm "Mở bản thử" → cấp VÉ ngắn hạn (120 giây, dùng một lần) ký HMAC bằng Data/test-bridge.key; bản thử kiểm vé rồi cấp phiên root. Không có khóa (hoặc đang là bản thử) → tắt =====
+  if (p === '/api/admin/test-ticket' && (m === 'GET' || m === 'POST')) {
+    if (!root) return ok(403, { error: 'Chỉ root mở được bản thử.' });
+    let key = ''; try { key = process.env.BITDESK_TEST ? '' : fs.readFileSync(path.join(cfg.DATA_DIR, 'test-bridge.key'), 'utf8').trim(); } catch { }
+    if (m === 'GET') return ok(200, { enabled: !!key });
+    if (!key) return ok(404, { error: 'Chưa bật bản thử trên máy này.' });
+    const body = Buffer.from(JSON.stringify({ u: 'root', n: crypto.randomBytes(12).toString('hex'), exp: Date.now() + 90000 })).toString('base64url');
+    A('test_ticket', 'Mở bản thử');
+    return ok(200, { url: (cfg.TEST_URL || 'https://bitdesktest.bitdxstudio.com') + '/test-bridge?t=' + body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url') });
+  }
   // ===== Hệ thống =====
   if (p === '/api/admin/system' && m === 'GET') {
     const c = (d, sql) => d.prepare(sql).get().c, meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));

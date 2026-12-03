@@ -1122,6 +1122,16 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     done();
   }
   if ($('sysSrvChkBtn')) $('sysSrvChkBtn').addEventListener('click', checkServer);
+  // Bản thử (dữ liệu giả, chạy trên laptop): nút chỉ hiện khi máy này có khóa vé (Data/test-bridge.key) — root bấm → mở tab mới, tự đăng nhập root bên đó
+  if ($('sysTestBtn')) {
+    api.req('GET', '/api/admin/test-ticket').then(r => { if (r && r.enabled) $('sysTestBtn').hidden = false; }).catch(() => { });
+    $('sysTestBtn').addEventListener('click', async () => {
+      const w = window.open('about:blank', '_blank'); const done = Utils.busy($('sysTestBtn'), 'Đang mở…');
+      try { const r = await api.req('POST', '/api/admin/test-ticket', {}); if (w) w.location.href = r.url; else location.href = r.url; }
+      catch (err) { if (w) w.close(); Dlg.alert(err.message, { title: 'Không mở được bản thử' }); }
+      done();
+    });
+  }
 
   async function loadSystem() {
     loadHealth();
