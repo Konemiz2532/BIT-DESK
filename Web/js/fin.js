@@ -67,7 +67,7 @@
     const look = { out: [c ? c.icon : 'receipt', c ? c.color : '#DC2626'], in: [s ? s.icon : 'coins', '#0D9488'], move: ['arrow-right-arrow-left', '#2563EB'], adjust: ['sliders', '#475569'] }[t.kind];
     const name = t.kind === 'out' ? (c ? c.name : 'Chưa phân loại') : t.kind === 'in' ? (s ? s.name : 'Thu nhập khác') : t.kind === 'move' ? 'Chuyển tiền' : 'Điều chỉnh số dư';
     const sub = t.kind === 'move' ? `${esc(a.name)} → ${esc((accOf(t.toAccountId) || { name: '?' }).name)}`
-      : [t.note ? esc(name) : '', t.kind === 'out' && t.place ? `<i class="fa-solid fa-location-dot fx-loc"></i>${esc(t.place)}` : '', t.kind === 'out' && t.quantity !== 1 ? `${qtyTxt(t.quantity)} × ${vnd(Math.round(t.amount / t.quantity))}` : '', esc(a.name), t.tm || '', t.invoiceId ? '<i class="fa-solid fa-receipt fx-loc"></i>Hóa đơn' : '', t.big ? '<span class="fx-bigtag"><i class="fa-solid fa-gem"></i>Khoản lớn</span>' : ''].filter(Boolean).join(' · ');
+      : [t.note ? esc(name) : '', t.kind === 'out' && t.place ? `<i class="fa-solid fa-location-dot fx-loc"></i>${esc(t.place)}` : '', t.kind === 'out' && t.quantity !== 1 ? `${qtyTxt(t.quantity)} × ${vnd(Math.round(t.amount / t.quantity))}` : '', esc(a.name), t.tm || '', t.invoiceId ? '<i class="fa-solid fa-receipt fx-loc"></i>Hóa đơn' : '', t.big ? (t.bigKind ? '<span class="fx-bigtag"><i class="fa-solid fa-bolt"></i>Chi đột xuất</span>' : '<span class="fx-bigtag"><i class="fa-solid fa-gem"></i>Khoản lớn</span>') : ''].filter(Boolean).join(' · ');
     const amt = t.kind === 'out' ? `<span class="a neg">-${vnd(t.amount)}</span>` : t.kind === 'in' ? `<span class="a pos">+${vnd(t.amount)}</span>`
       : t.kind === 'move' ? `<span class="a">${vnd(t.amount)}</span>` : `<span class="a mut">${t.amount > 0 ? '+' : ''}${vnd(t.amount)}</span>`;
     return `<div class="fx-tx" data-tx="${t.id}"><span class="fx-tic" style="--c:${look[1]}"><i class="fa-solid fa-${look[0]}"></i></span>
@@ -275,10 +275,10 @@
         <div class="fx-card"><div class="fx-stat-l">Mục tiêu</div><div class="fx-stat-v">${goals.length}</div><div class="fx-stat-s">${reached ? reached + ' đã đạt' : 'tùy chọn'}</div></div>
       </div>
       <section class="fx-panel" style="margin-top:20px"><h3>Theo tài khoản</h3><div class="fx-list">${d.accounts.map(a => `<div>${bank(a, true)}<span class="t"><b>${esc(a.name)}</b><small>Chi tiêu ${vnd(a.spendable)} · Tiết kiệm ${vnd(a.saved)}</small></span><span class="acts"><button type="button" class="fx-btn sm" data-save-acc="${a.id}"><i class="fa-solid fa-piggy-bank"></i> Gửi / rút</button></span></div>`).join('')}</div></section>
-      <p class="fx-hint" style="margin-top:12px !important">Gửi tiết kiệm không tính vào mốc chi tiêu tháng. Khoản chi đánh dấu “Khoản lớn” được trừ vào đây (tiết kiệm không đủ thì hiện số âm).</p>
+      <p class="fx-hint" style="margin-top:12px !important">Gửi tiết kiệm không tính vào mốc chi tiêu tháng. Khoản chi đánh dấu “Khoản lớn” hoặc “Chi đột xuất” được trừ vào đây (tiết kiệm không đủ thì hiện số âm).</p>
       <div style="margin-top:20px">${goalSection(d)}</div>
       ${moves.length ? `<section class="fx-panel" style="margin-top:12px"><h3>Lịch sử gần đây</h3><div class="fx-list">${moves.map(x => { const a = accOf(x.accountId), g = goals.find(y => y.id === x.goalId);
-        return `<div><span class="fx-cic" style="--c:${x.amount > 0 ? '#6366F1' : '#64748B'}"><i class="fa-solid fa-piggy-bank"></i></span><span class="t"><b>${x.txId ? 'Trừ do khoản lớn' : x.amount > 0 ? 'Gửi vào' : 'Rút về'} ${vnd(Math.abs(x.amount))}</b><small>${esc(a ? a.name : '')} · ${dmy(x.day)}${g ? ' · ' + esc(g.name) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span></div>`; }).join('')}</div></section>` : ''}`;
+        return `<div><span class="fx-cic" style="--c:${x.amount > 0 ? '#6366F1' : '#64748B'}"><i class="fa-solid fa-piggy-bank"></i></span><span class="t"><b>${x.txId ? (x.bigKind ? 'Trừ do chi đột xuất' : 'Trừ do khoản lớn') : x.amount > 0 ? 'Gửi vào' : 'Rút về'} ${vnd(Math.abs(x.amount))}</b><small>${esc(a ? a.name : '')} · ${dmy(x.day)}${g ? ' · ' + esc(g.name) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span></div>`; }).join('')}</div></section>` : ''}`;
   };
   V.loans = async () => {
     const d = await sum(), t = loanTotals(d);
@@ -320,8 +320,9 @@
   const accPick = (name, sel, disabledId) => `<div class="fx-pick" data-pick="${name}">${D.accounts.map(a => `<button type="button" data-v="${a.id}"${a.id === sel ? ' class="on"' : ''}${a.id === disabledId ? ' disabled' : ''}>${bank(a, true)}<span><b>${esc(a.name)}</b><small>Số dư ${vnd(a.balance)}</small></span></button>`).join('')}</div>`;
   const catChips = (accId, sel, noSub) => { const cs = D.categories.filter(c => (c.accounts.includes(accId) || c.id === sel) && !(noSub && c.special === 'sub')); /* mục đang chọn (giao dịch cũ) luôn hiện */ return cs.length ? cs.map(c => `<button type="button" data-v="${c.id}" style="--c:${c.color}"${c.id === sel ? ' class="on"' : ''}><i class="fa-solid fa-${c.icon}"></i>${esc(c.name)}</button>`).join('') : '<span class="none">Tài khoản này chưa dùng mục chi nào (thêm trong Cài đặt)</span>'; };
   /** Lần 389: ô "Khoản lớn" — không tính vào mốc chi tiêu tháng, trừ vào tiết kiệm (chọn mục tiêu nếu muốn; tiết kiệm không đủ thì hiện số âm) */
-  const bigField = t => { const goals = D.goals || [], on = !!(t && t.big);
-    return `<label class="fx-big"><input type="checkbox" name="big"${on ? ' checked' : ''}><span class="fx-big-t"><b>Khoản lớn</b><small>Không tính vào mốc chi tiêu tháng, được trừ vào tiết kiệm (tiết kiệm không đủ thì hiện số âm)</small></span></label>
+  const bigField = t => { const goals = D.goals || [], on = !!(t && t.big), sd = on && !!t.bigKind;
+    /* Lần 429: hai ô cạnh nhau, chức năng như nhau (không tính vào mốc, trừ vào tiết kiệm); chỉ khác tên để dễ phân biệt. Chọn một ô thì ô kia tự bỏ */
+    return `<div class="fx-bigpair"><label class="fx-big"><input type="checkbox" name="big"${on && !sd ? ' checked' : ''}><span class="fx-big-t"><b>Khoản lớn</b></span></label><label class="fx-big"><input type="checkbox" name="sudden"${sd ? ' checked' : ''}><span class="fx-big-t"><b>Chi đột xuất</b></span></label></div>
       <div class="fx-chips fx-big-goals" data-pick="goal_id"${on && goals.length ? '' : ' hidden'} aria-label="Trừ từ mục tiêu tiết kiệm">${goals.length ? goals.map(g => `<button type="button" data-v="${g.id}"${t && t.bigGoalId === g.id ? ' class="on"' : ''}><i class="fa-solid fa-bullseye"></i>${esc(g.name)}</button>`).join('') : ''}</div>`; };
   /** Lần 405: chọn mục "Subscription" khi thêm khoản chi → xổ thêm hàng: theo dõi gia hạn hằng tháng / hằng năm + việc làm khi đến hạn kỳ sau (server tạo subscription, kỳ sau tính từ ngày giao dịch) */
   const SUB_HINT = { confirm: 'Đến hạn kỳ sau, khoản này hiện ở Tổng quan để bạn xác nhận (sửa được số tiền nếu kỳ đó khác).', auto: 'Đến hạn kỳ sau, phần mềm tự ghi một khoản chi đúng số tiền này.' };
@@ -376,7 +377,7 @@
     const v = { kind, amount: (neg ? -1 : 1) * digits(raw), day: f.elements.day.value, tm: f.elements.tm.value, note: f.elements.note.value.trim(), account_id: picked(f, 'account_id'),
       to_account_id: picked(f, 'to_account_id'), category_id: picked(f, 'category_id'), source_id: picked(f, 'source_id') };
     if (f.elements.quantity) { v.quantity = parseQty(f.elements.quantity.value); v.place = f.elements.place.value.trim(); }
-    if (f.elements.big) { v.big = f.elements.big.checked ? 1 : 0; v.goal_id = v.big ? picked(f, 'goal_id') : null; }
+    if (f.elements.big) { v.big = f.elements.big.checked || f.elements.sudden.checked ? 1 : 0; v.big_kind = v.big && f.elements.sudden.checked ? 1 : 0; v.goal_id = v.big ? picked(f, 'goal_id') : null; }
     const sr = f.querySelector('[data-subrow]'); if (sr && !sr.hidden && !sr.querySelector('[data-sub-have]') && f.elements.track.checked) { const g = n => (sr.querySelector(`[data-seg="${n}"] .on`) || {}).dataset.v; v.sub = { freq: g('sfreq'), mode: g('smode') }; }
     return v;
   }
@@ -400,7 +401,7 @@
       a.value = num(l.a); f._auto = a.value; f.elements.quantity.value = qtyTxt(l.q); preview(f);
       const box = a.closest('.fx-amt'); box.classList.remove('fx-flash'); void box.offsetWidth; box.classList.add('fx-flash');
     };
-    f.addEventListener('change', ev => { if (ev.target.name === 'note') { autoFill(); syncSub(f); } if (ev.target.name === 'track') syncSub(f); if (ev.target.name === 'big') { const gb = f.querySelector('.fx-big-goals'); if (gb) gb.hidden = !ev.target.checked || !gb.children.length; } });
+    f.addEventListener('change', ev => { if (ev.target.name === 'note') { autoFill(); syncSub(f); } if (ev.target.name === 'track') syncSub(f); if (ev.target.name === 'big' || ev.target.name === 'sudden') { const other = f.elements[ev.target.name === 'big' ? 'sudden' : 'big']; if (ev.target.checked && other) other.checked = false; const gb = f.querySelector('.fx-big-goals'); if (gb) gb.hidden = !ev.target.checked || !gb.children.length; } });
     f.addEventListener('click', ev => {
       const sg = ev.target.closest('[data-subrow] [data-seg] button'); if (sg) { const g = sg.closest('[data-seg]'); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === sg)); if (g.dataset.seg === 'smode') f.querySelector('[data-sub-hint]').textContent = SUB_HINT[sg.dataset.v]; return; }
       const b = ev.target.closest('[data-pick] button'); if (b && !b.disabled) {
@@ -746,7 +747,7 @@
     const c = d.cap, head = `<h3>Mốc chi tiêu tháng · ${esc(mLabel(d.month))} <button type="button" class="fx-btn sm" data-act="cap"><i class="fa-solid fa-bullseye"></i> ${c ? 'Sửa mốc' : 'Đặt mốc'}</button></h3>`;
     if (!c) return `<section class="fx-panel fx-cap">${head}<div class="fx-empty"><i class="fa-solid fa-bullseye"></i>Chưa đặt mốc chi tiêu. Đặt một số tiền cho cả tháng, phần mềm sẽ chia đều cho các ngày còn lại để bạn biết hôm nay còn được tiêu bao nhiêu.</div></section>`;
     const cls = capCls(c), pc = Math.max(0, Math.min(100, Math.round(c.spent / c.amount * 100))), pcRaw = Math.round(c.spent / c.amount * 100);
-    const bigLine = c.big ? `<div class="fx-cap-note"><i class="fa-solid fa-gem"></i>Khoản lớn tháng này ${vnd(c.big)} · không tính vào mốc</div>` : '';
+    const bigLine = c.big ? `<div class="fx-cap-note"><i class="fa-solid fa-gem"></i>Khoản lớn / chi đột xuất tháng này ${vnd(c.big)} · không tính vào mốc</div>` : '';
     const bar = `<div class="fx-bar fx-cap-bar" role="img" aria-label="Đã chi ${pcRaw}% mốc tháng"><i style="width:${pc}%"></i></div><div class="fx-cap-sub"><span>Đã chi ${vnd(c.spent)} / ${vnd(c.amount)}</span><span>${pcRaw}%</span></div>`;
     let main;
     if (c.state === 'current') {
@@ -960,7 +961,7 @@ const recBig = r => `<label class="fx-big"><input type="checkbox" name="big"${r 
       ${goals.length ? `<label class="fx-lbl">Mục tiêu (tùy chọn)</label><div class="fx-chips" data-pick="goal_id">${goals.map(g => `<button type="button" data-v="${g.id}"${g.id === goalId ? ' class="on"' : ''}><i class="fa-solid fa-bullseye"></i>${esc(g.name)}</button>`).join('')}</div>` : ''}
       <label class="fx-lbl">Ghi chú (tùy chọn)</label><input class="fx-in" name="note" maxlength="200" placeholder="Ví dụ: Để dành tháng 11">
       <div class="fx-err" data-err></div><div class="fx-form-acts"><button type="button" class="fx-btn pri big" data-save>${mode === 'in' ? 'Gửi vào tiết kiệm' : 'Rút về chi tiêu'}</button></div>
-      ${moves.length ? `<div class="fx-lbl" style="margin-top:20px">Gần đây</div><div class="fx-list">${moves.map(x => `<div><span class="fx-cic" style="--c:${x.amount > 0 ? '#6366F1' : '#64748B'}"><i class="fa-solid fa-piggy-bank"></i></span><span class="t"><b>${x.amount > 0 ? 'Gửi vào' : 'Rút về'} ${vnd(Math.abs(x.amount))}</b><small>${x.txId ? 'Khoản lớn · ' : ''}${dmy(x.day)}${x.goalId && goals.find(g => g.id === x.goalId) ? ' · ' + esc(goals.find(g => g.id === x.goalId).name) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span>${x.txId ? '' : `<span class="acts"><button type="button" class="fx-btn sm" data-undo="${x.id}">Hoàn tác</button></span>`}</div>`).join('')}</div>` : ''}`);
+      ${moves.length ? `<div class="fx-lbl" style="margin-top:20px">Gần đây</div><div class="fx-list">${moves.map(x => `<div><span class="fx-cic" style="--c:${x.amount > 0 ? '#6366F1' : '#64748B'}"><i class="fa-solid fa-piggy-bank"></i></span><span class="t"><b>${x.amount > 0 ? 'Gửi vào' : 'Rút về'} ${vnd(Math.abs(x.amount))}</b><small>${x.txId ? (x.bigKind ? 'Chi đột xuất' : 'Khoản lớn') + ' · ' : ''}${dmy(x.day)}${x.goalId && goals.find(g => g.id === x.goalId) ? ' · ' + esc(goals.find(g => g.id === x.goalId).name) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></span>${x.txId ? '' : `<span class="acts"><button type="button" class="fx-btn sm" data-undo="${x.id}">Hoàn tác</button></span>`}</div>`).join('')}</div>` : ''}`);
     const amt = b.querySelector('[name="amount"]'); moneyIn(amt); setTimeout(() => amt.focus());
     let cur = mode; const val = () => cur;
     b.addEventListener('click', async ev => {

@@ -82,3 +82,43 @@ label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card{background:rgba(16,42,100,.88)}}
 .card label,.card h2,.card .hint,.card .step2-hint{color:var(--ink)}.card .sub,.card .hint,.card .step2-hint{color:var(--muted)}
 .card h2{color:var(--navy)}
+
+/* ===== Lần 426: nút passkey có hoạt ảnh quét vân tay — mẫu Lucian UX/UI #407 (MIT, (c) 2026 Seokwoooo, https://lucianlabs.dev/uxui-prompt/#407).
+   Hình khối, thời lượng, đường cong, độ trễ giữ nguyên mẫu; màu ánh xạ sang bảng màu thẻ đăng nhập kính tối (clay = màu thương hiệu, mint = xanh thành công). Mọi luật nằm trong lớp .u407. ===== */
+.u407{--ux-surface:rgba(255,255,255,.14);--ux-ink-3:rgba(255,255,255,.85);--ux-line-2:rgba(255,255,255,.34);--ux-accent:var(--clay-l);--ux-mint:#7EE8C0;--ux-ok-ink:#0B2A1F;--ux-shadow-strong:rgba(0,10,40,.7);--ux-ease:cubic-bezier(.2,.8,.2,1);--ux-spring:cubic-bezier(.34,1.45,.64,1);
+ position:relative;width:100%;height:124px;display:grid;place-items:center;-webkit-tap-highlight-color:transparent}
+.u407 *,.u407 *::before,.u407 *::after{box-sizing:border-box}
+.u407-b{position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:clip;width:100%;height:52px;padding:0;border:0;border-radius:26px;background:var(--clay);color:#fff;font:inherit;font-size:16.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 22px rgba(207,101,66,.35);transition:width .6s var(--ux-spring),height .6s var(--ux-spring),border-radius .5s var(--ux-ease),background .35s,color .35s,box-shadow .35s,transform .4s var(--ux-spring)}
+.u407:not(.is-scan) .u407-b:hover{transform:translateY(-1px)}
+.u407:not(.is-scan) .u407-b:active{transform:scale(.97,.94);transition-duration:.6s,.6s,.5s,.35s,.35s,.35s,.1s}
+.u407 .u407-b:focus-visible{outline:2px solid var(--ux-accent);outline-offset:3px}
+.u407-b>*{grid-area:1/1}
+.u407-t{padding-left:42px;white-space:nowrap;transition:opacity .2s,transform .45s var(--ux-spring),filter .2s}
+.u407-fp{width:64px;height:64px;overflow:visible;transform:translate(var(--fx,-60px),1.5px) scale(.38);transition:transform .6s var(--ux-spring),opacity .25s}
+.u407-fp path{fill:none;stroke:currentColor;stroke-width:3.3;stroke-linecap:round;stroke-dasharray:1;transition:stroke-width .5s}
+.u407-fp .ac path{stroke:var(--ux-accent)}
+.u407-fp .cr{transform:translateY(-66px)}
+.u407-fp .sl{opacity:0}
+.u407-fp .sl rect:last-child{fill:var(--ux-accent)}
+.u407-fp stop{stop-color:var(--ux-accent)}
+.u407.is-scan .u407-b{width:120px;height:120px;border-radius:36px;background:var(--ux-surface);color:color-mix(in srgb,var(--ux-ink-3) 55%,transparent);box-shadow:inset 0 0 0 1px var(--ux-line-2),0 18px 40px -22px var(--ux-shadow-strong);cursor:default}
+.u407.is-scan .u407-t{opacity:0;transform:scale(.9);filter:blur(2px)}
+.u407.is-scan .u407-fp{transform:none}
+.u407.is-scan .u407-fp path{stroke-width:2.6;animation:u407-draw .6s var(--ux-ease) backwards;animation-delay:calc(.15s + var(--i) * 70ms)}
+.u407.is-scan .u407-fp .cr{animation:u407-sweep 1.2s cubic-bezier(.45,0,.4,1) .75s forwards}
+.u407.is-scan .u407-fp .sl{animation:u407-line 1.2s cubic-bezier(.45,0,.4,1) .75s forwards}
+@keyframes u407-draw{from{stroke-dashoffset:1}}
+@keyframes u407-sweep{to{transform:translateY(0)}}
+@keyframes u407-line{0%{opacity:0;transform:translateY(2px)}12%{opacity:1}88%{opacity:1}100%{opacity:0;transform:translateY(56px)}}
+.u407-ck{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;opacity:0;transform:scale(.4);transition:opacity .2s,transform .5s var(--ux-spring)}
+.u407-ck path{stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .4s var(--ux-ease) .18s}
+.u407.is-scan.is-ok .u407-b{width:72px;height:72px;border-radius:36px;background:var(--ux-mint);color:var(--ux-ok-ink);box-shadow:0 14px 30px -18px var(--ux-mint)}
+.u407.is-ok .u407-fp{opacity:0;transform:scale(.5)}
+.u407.is-ok .u407-ck{opacity:1;transform:none}
+.u407.is-ok .u407-ck path{stroke-dashoffset:0}
+.u407-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
+@media (prefers-reduced-motion:reduce){
+ .u407,.u407 *,.u407 *::before,.u407 *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+ .u407.is-scan .u407-fp path{animation-duration:.01s;animation-delay:0s}
+ .u407.is-scan .u407-fp .cr,.u407.is-scan .u407-fp .sl{animation-duration:.5s;animation-delay:.1s}}
+@media (max-width:420px){.u407-b{font-size:15.5px}}

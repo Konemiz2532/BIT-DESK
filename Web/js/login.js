@@ -30,11 +30,12 @@ function setMode(m){
   $('toPk').hidden=!(m!=='passkey'&&methods.includes('passkey')&&Passkey.supported());
   $('toOtp').hidden=!(m!=='otp'&&methods.includes('otp'));
   $('submit').textContent=btnText();$('submit').disabled=false;
+  $('submit').hidden=m==='passkey';   // Lần 426: ở chế độ passkey, nút #pkBtn (có hoạt ảnh quét vân tay) thay nút chung
   if(m==='otp'){$('otp').value='';$('otp').focus()}
-  if(m==='passkey')$('pkState').textContent='';
+  if(m==='passkey'){$('pkState').textContent='';pkUi(false);pkPlace()}
 }
 async function toStep(n){
-  step=n;$('step1').hidden=n!==1;$('step2').hidden=n!==2;$('step2Back').hidden=n!==2;
+  step=n;$('step1').hidden=n!==1;$('step2').hidden=n!==2;$('step2Back').hidden=n!==2;$('submit').hidden=false;pkUi(false);
   $('submit').textContent=btnText();$('submit').disabled=false;
   if(n!==2){$('pass').value='';$('pass').focus();return}
   $('step2User').textContent=$('user').value.trim();
@@ -73,24 +74,42 @@ async function tokenLogin(b){
   }
 }
 
+/** Hoạt ảnh nút passkey (Lần 426, mẫu Lucian UX/UI #407): bấm → nút thành khay vuông, vân tay vẽ dần, tia quét tô màu; xong → dấu tích trong vòng tròn xanh */
+const pkRm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let pkT0=0;
+function pkPlace(){const b=$('pkBtn'),t=b&&b.querySelector('.u407-t');if(t&&t.offsetWidth)b.style.setProperty('--fx',(12-t.offsetWidth/2)+'px')}   // đặt icon vân tay bên trái chữ (cần đo khi khung đã hiện)
+function pkUi(on){
+  const r=$('pkRoot'),b=$('pkBtn');if(!r)return;
+  if(on){r.classList.add('is-scan');b.setAttribute('aria-busy','true');$('pkLive').textContent='Đang xác thực bằng thiết bị…';pkT0=Date.now()}
+  else{r.classList.remove('is-scan','is-ok');b.removeAttribute('aria-busy');$('pkLive').textContent=''}
+}
+/** Đợi tia quét chạy xong (~1,95 giây) rồi hiện dấu tích, chờ dấu tích vẽ xong mới chuyển trang */
+async function pkOk(){
+  const rm=pkRm();await wait(Math.max(0,(rm?600:1950)-(Date.now()-pkT0)));
+  $('pkRoot').classList.add('is-ok');$('pkBtn').removeAttribute('aria-busy');$('pkLive').textContent='Đã xác thực';
+  await wait(rm?500:1000);
+}
+$('pkBtn').onclick=()=>$('form').requestSubmit();   // đi chung đường với Enter / nút gửi form
+
 /** Xác thực bằng passkey (Face ID / vân tay / Windows Hello của chính máy) */
 async function passkeyLogin(b){
-  b.disabled=true;b.textContent='Đang xác thực…';$('pkState').textContent='';
+  if($('pkRoot').classList.contains('is-scan'))return;
+  pkUi(true);$('pkState').textContent='';
+  const bad=(msg,expired)=>{pkUi(false);fail(msg,b);if(expired)toStep(1)};
   const c=await api('/api/auth/2fa/passkey-challenge',{});
-  if(!c.ok){fail(c.d.error||'Lỗi '+c.status,b);if(c.d.code==='PENDING_EXPIRED')toStep(1);return}
-  let asn;try{asn=await Passkey.get(c.d.challenge,c.d.rpId,c.d.allow)}catch(e){return fail(e.message,b)}
-  b.textContent='Đang kiểm tra…';
+  if(!c.ok)return bad(c.d.error||'Lỗi '+c.status,c.d.code==='PENDING_EXPIRED');
+  let asn;try{asn=await Passkey.get(c.d.challenge,c.d.rpId,c.d.allow)}catch(e){return bad(e.message)}
   const r=await api('/api/auth/2fa/passkey',asn);
-  if(r.ok)return done(r.d);
-  if(r.d.code==='PENDING_EXPIRED'){fail(r.d.error,b);return toStep(1)}
-  fail(r.d.error||'Lỗi '+r.status,b);
+  if(r.ok){await pkOk();return done(r.d)}
+  bad(r.d.error||'Lỗi '+r.status,r.d.code==='PENDING_EXPIRED');
 }
 
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();
   const b=$('submit');
   if(step===2&&mode==='token'){try{await tokenLogin(b)}catch{fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
-  if(step===2&&mode==='passkey'){try{await passkeyLogin(b)}catch{fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
+  if(step===2&&mode==='passkey'){try{await passkeyLogin(b)}catch{pkUi(false);fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
   if(step===2){
     const code=$('otp').value.trim();
     if(!code){show('Vui lòng nhập mã xác thực.');shake();return}

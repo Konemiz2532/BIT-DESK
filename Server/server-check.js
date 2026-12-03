@@ -8,7 +8,7 @@ const health = require('./server-health');
 const SERVER_IP = process.env.BITDESK_SERVER_IP || '100.126.98.6';
 const PUBLIC = process.env.BITDESK_PUBLIC || 'https://bitdesk.bitdxstudio.com';
 const KEY = process.env.BITDESK_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519_bitserver');
-const SRV_NODE = 'C:\\Program Files\\nodejs\\node.exe', SRV_SCRIPT = 'D:/Project/Production/Server/server-health.js';
+const SRV_NODE = 'C:\\Program Files\\nodejs\\node.exe', SRV_SCRIPT = 'D:/BIT-Sites/project-91/Production/Server/server-health.js';
 const TS = ['C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale'].find(p => fs.existsSync(p)) || 'tailscale';
 const short = n => String(n || '').split('.')[0].toLowerCase();
 const GB = n => (n / 1073741824).toFixed(1) + ' GB';

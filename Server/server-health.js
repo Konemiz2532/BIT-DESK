@@ -3,7 +3,7 @@
 //   node server-health.js        → in JSON (server-check.js gọi qua SSH để khám server từ laptop)
 // Dùng được như module: require('./server-health').collect()
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net'), http = require('http'), { execFile } = require('child_process');
-const ROOT = path.resolve(__dirname, '..', '..');   // D:\Project
+const ROOT = path.resolve(__dirname, '..', '..');   // D:\BIT-Sites\project-91
 const PROD = path.join(ROOT, 'Production');
 const run = (cmd, args, ms = 8000) => new Promise(res => execFile(cmd, args, { timeout: ms, windowsHide: true, maxBuffer: 4e6, encoding: 'utf8' }, (err, out) => res(err ? null : String(out))));
 const TS = ['C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale'].find(p => fs.existsSync(p)) || 'tailscale';

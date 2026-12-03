@@ -76,7 +76,9 @@ CREATE TABLE IF NOT EXISTS fin_cap (id INTEGER PRIMARY KEY AUTOINCREMENT, user_i
   if (!cols.includes('invoice_id')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN invoice_id INTEGER');
   fdb.exec('CREATE INDEX IF NOT EXISTS fin_tx_inv ON fin_tx (invoice_id)');
   // Lần 389: khoản chi LỚN (không tính vào mốc chi tiêu tháng, trừ vào tiết kiệm)
-  if (!cols.includes('big')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN big INTEGER NOT NULL DEFAULT 0'); }
+  if (!cols.includes('big')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN big INTEGER NOT NULL DEFAULT 0');
+  // Lần 429: nhãn của khoản chi lớn — 0 = "Khoản lớn", 1 = "Chi đột xuất" (chức năng như nhau, chỉ khác tên để người dùng phân biệt)
+  if (!cols.includes('big_kind')) fdb.exec('ALTER TABLE fin_tx ADD COLUMN big_kind INTEGER NOT NULL DEFAULT 0'); }
 { const sc = fdb.prepare('PRAGMA table_info(fin_save)').all().map(c => c.name);   // Lần 389: dòng rút tiết kiệm do khoản chi lớn tạo ra trỏ về khoản chi đó
   if (!sc.includes('tx_id')) fdb.exec('ALTER TABLE fin_save ADD COLUMN tx_id INTEGER'); }
 // Lần 395: khoản định kỳ chia 2 loại — kind 'bill' (chi tiêu định kỳ) | 'sub' (subscription: hằng tháng / hằng năm, mục chi "Subscription", trừ ở ĐÚNG MỘT tài khoản ngân hàng gắn với mục đó).
@@ -221,7 +223,7 @@ function balances(uid) {
 }
 const monthOf = (y, mo) => `${y}-${String(mo).padStart(2, '0')}`;
 const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return monthOf(d.getFullYear(), d.getMonth() + 1); };
-const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, quantity: t.quantity, place: t.place, tm: t.tm, invoiceId: t.invoice_id || null, big: t.big ? 1 : 0, bigGoalId: t.big ? ((fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(t.id) || {}).goal_id || null) : null, createdAt: t.created_at });
+const txView = t => ({ id: t.id, kind: t.kind, amount: t.amount, day: t.day, accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id, sourceId: t.source_id, note: t.note, quantity: t.quantity, place: t.place, tm: t.tm, invoiceId: t.invoice_id || null, big: t.big ? 1 : 0, bigKind: t.big && t.big_kind ? 1 : 0, bigGoalId: t.big ? ((fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(t.id) || {}).goal_id || null) : null, createdAt: t.created_at });
 /** Nơi mua đã dùng của người dùng (gợi ý khi gõ): gộp cùng tên không phân biệt hoa thường, mới dùng gần đây nhất lên đầu */
 function placeList(uid, col = 'place') { // col = 'note': tên khoản chi đã ghi (Lần 108, gợi ý ô ghi chú — chỉ khoản chi)
   const m = new Map(), c = col === 'note' ? 'note' : 'place';
@@ -255,7 +257,7 @@ function spendWarn(uid, accId) {
   const left = (balances(uid).get(accId) || 0) - sv; if (left >= 0) return null;
   return { account: (own('fin_accounts', accId, uid) || {}).name || '', spendable: left };
 }
-const saveView = r => ({ id: r.id, accountId: r.account_id, goalId: r.goal_id || null, amount: r.amount, day: r.day, note: r.note, txId: r.tx_id || null });
+const saveView = r => ({ id: r.id, accountId: r.account_id, goalId: r.goal_id || null, amount: r.amount, day: r.day, note: r.note, txId: r.tx_id || null, bigKind: r.tx_id ? ((fdb.prepare('SELECT big_kind FROM fin_tx WHERE id = ? AND big = 1').get(r.tx_id) || {}).big_kind ? 1 : 0) : 0 });
 // ===== Mốc chi tiêu tháng (Lần 389) =====
 /** Mốc của một tháng: mức riêng của tháng đó, không có thì mức chung; null = chưa đặt */
 const capOf = (uid, month) => {
@@ -418,9 +420,9 @@ function cleanTx(d, uid, cur) {
   if (!dayOk(v.day)) throw fail('Ngày không hợp lệ');
   v.tm = String(g('tm') || ''); if (v.tm && !TM_RE.test(v.tm)) throw fail('Giờ không hợp lệ');
   const acc = own('fin_accounts', g('account_id'), uid); if (!acc) throw fail('Hãy chọn tài khoản');
-  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null; v.quantity = 1; v.place = ''; v.big = 0; v.goal_id = null;
+  v.account_id = acc.id; v.to_account_id = null; v.category_id = null; v.source_id = null; v.quantity = 1; v.place = ''; v.big = 0; v.big_kind = 0; v.goal_id = null;
   if (kind === 'out' && g('big')) { // Lần 389: khoản lớn — không tính vào mốc tháng, trừ vào tiết kiệm (được phép làm tiết kiệm âm)
-    v.big = 1; const gid = 'goal_id' in d ? d.goal_id : cur ? (fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(cur.id) || {}).goal_id : null;
+    v.big = 1; v.big_kind = g('big_kind') ? 1 : 0; const gid = 'goal_id' in d ? d.goal_id : cur ? (fdb.prepare('SELECT goal_id FROM fin_save WHERE tx_id = ?').get(cur.id) || {}).goal_id : null;
     if (gid) { const gl = own('fin_goals', gid, uid); if (!gl) throw fail('Mục tiêu không hợp lệ'); v.goal_id = gl.id; }
   }
   if (kind === 'out') { // số lượng (mặc định 1) + nơi mua: chỉ khoản chi
@@ -439,7 +441,7 @@ function cleanTx(d, uid, cur) {
 /** Lần 389: khoản chi lớn ↔ một dòng rút tiết kiệm (âm) cùng số tiền, cùng tài khoản, trỏ về khoản chi qua tx_id. Gọi sau khi ghi / sửa khoản chi: xóa dòng cũ rồi ghi lại theo trạng thái mới (bỏ dấu lớn / đổi loại → chỉ xóa = hoàn lại hũ) */
 function syncBig(uid, txId, v) {
   fdb.prepare('DELETE FROM fin_save WHERE tx_id = ? AND user_id = ?').run(txId, uid);
-  if (v.kind === 'out' && v.big) fdb.prepare('INSERT INTO fin_save (user_id, account_id, goal_id, amount, day, note, tx_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(uid, v.account_id, v.goal_id || null, -v.amount, v.day, ('Khoản lớn' + (v.note ? ': ' + v.note : '')).slice(0, 200), txId, Date.now());
+  if (v.kind === 'out' && v.big) fdb.prepare('INSERT INTO fin_save (user_id, account_id, goal_id, amount, day, note, tx_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(uid, v.account_id, v.goal_id || null, -v.amount, v.day, ((v.big_kind ? 'Chi đột xuất' : 'Khoản lớn') + (v.note ? ': ' + v.note : '')).slice(0, 200), txId, Date.now());
 }
 const pick = (v, list, def) => list.includes(v) ? v : def;
 /** Danh sách id tài khoản hợp lệ của chính người dùng (bỏ id lạ / của người khác) */
@@ -555,8 +557,8 @@ async function handle(req, res, p, u, { readBody, send }) {
     const d0 = await readBody(req), v = cleanTx(d0, uid), now = Date.now();
     let id, sub = null; fdb.exec('BEGIN');
     try {
-      id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, big, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-        .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, now, now).lastInsertRowid;
+      id = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, big, big_kind, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, v.big_kind, now, now).lastInsertRowid;
       syncBig(uid, +id, v);
       if (v.kind === 'out' && v.category_id && d0.sub && typeof d0.sub === 'object') sub = trackSub(uid, v, d0.sub);   // Lần 405: chọn mục Subscription → tự thêm vào trang Định kỳ
       fdb.exec('COMMIT');
@@ -634,8 +636,8 @@ async function handle(req, res, p, u, { readBody, send }) {
       const v = cleanTx(await readBody(req), uid, cur);
       fdb.exec('BEGIN');
       try {
-        fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, quantity = ?, place = ?, tm = ?, big = ?, updated_at = ? WHERE id = ? AND user_id = ?')
-          .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, Date.now(), cur.id, uid);
+        fdb.prepare('UPDATE fin_tx SET kind = ?, amount = ?, day = ?, account_id = ?, to_account_id = ?, category_id = ?, source_id = ?, note = ?, quantity = ?, place = ?, tm = ?, big = ?, big_kind = ?, updated_at = ? WHERE id = ? AND user_id = ?')
+          .run(v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, v.big, v.big_kind, Date.now(), cur.id, uid);
         syncBig(uid, cur.id, v); fdb.exec('COMMIT');
       } catch (e) { fdb.exec('ROLLBACK'); throw e; }
       return ok(200, { ...txView(own('fin_tx', cur.id, uid)), cap: v.kind === 'out' ? capNow(uid) : null, budget: v.kind === 'out' ? budgetAlert(uid, v.category_id, v.day) : null, spend: v.kind === 'out' || v.kind === 'move' ? spendWarn(uid, v.account_id) : null });

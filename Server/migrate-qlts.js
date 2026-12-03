@@ -1,6 +1,6 @@
 // server/migrate-qlts.js — QLTS (Lần 195, đợt A bước 2): bảng tài sản + chuyển chứng thư số từ bảng cts sang assets / asset_cks MỘT lần.
 // Thiết kế: project note/DESIGN-qlts.md mục 3, 9, 13c. Chỉ chạy khi cfg.QLTS bật (assets.js gọi lúc khởi động). Chạy tay trên bản sao:
-//   set DATA_DIR=D:\Project\TestDB\<bản sao> && node migrate-qlts.js        (in số dòng; chạy lại không sinh trùng)
+//   set DATA_DIR=D:\BIT-Sites\project-91\TestDB\<bản sao> && node migrate-qlts.js        (in số dòng; chạy lại không sinh trùng)
 // Nguyên tắc: (1) MỘT giao dịch — lỗi giữa chừng thì không đổi gì; (2) giữ nguyên id (assets.id = cts.id) và mọi giá trị; (3) chữ ký số KHÔNG được cấp mã tài sản
 // (assets.code = mã thiết bị do Cục Chứng thực số cấp, có thể trống); (4) bảng cts đổi tên thành cts_legacy (chỉ đọc, không code nào dùng) — giữ tới khi người dùng xác nhận;
 // (5) mỗi chứng thư một sự kiện "nhập từ dữ liệu cũ"; (6) phân nhóm "cks" một lần cho người đang dùng chức năng chứng thư (lĩnh vực CTS + quản trị viên có lĩnh vực đó trong phạm vi).

@@ -207,6 +207,10 @@ dialog.fx-dlg { overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: n
 .fx-toast.show { opacity: 1; transform: translateX(-50%); }
 .fx-loading { padding: 60px; text-align: center; color: var(--mute); }
 
+@media (max-width: 1180px) {   /* laptop nhỏ / máy tính bảng ngang: cụm nút bên phải không được đẩy tràn ngang */
+  .fx-top > div:first-child { min-width: 0; } .fx-top h1 { white-space: nowrap; } .fx-top small { display: none; }
+  .fx-search { width: 130px; } .fx-top-r { gap: 8px; min-width: 0; } .fx-top .account-btn .acc-btn-name { display: none; } .fx-top .account-btn { padding: 4px !important; }
+}
 @media (max-width: 1280px) {
   .fx-top { padding: 0 26px; } .fx-body { padding: 26px 26px 34px; }
   .fx-accpage { grid-template-columns: minmax(0, 1fr); } .fx-sidepanel { position: static; margin: 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--r); }
@@ -688,6 +692,7 @@ main:focus { outline: none; }
 .fx-big input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--pri); cursor: pointer; }
 .fx-big-t b { display: block; font-size: 14px; color: var(--ink); } .fx-big-t small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
 .fx-big:has(input:checked) { border-color: var(--pri); background: var(--pri-l); } .fx-big:has(input:focus-visible) { outline: 2px solid var(--pri); outline-offset: 2px; }
+.fx-bigpair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; } .fx-bigpair .fx-big { margin-top: 0; align-items: center; }
 .fx-big-goals { margin-top: 10px; }
 .fx-bigtag { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 99px; background: var(--pri-l); color: var(--pri-ink); font-size: 11.5px; font-weight: 700; line-height: 18px; } .fx-bigtag i { font-size: 10px; }
 @media (max-width: 860px) {

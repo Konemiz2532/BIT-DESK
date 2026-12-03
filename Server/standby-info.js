@@ -1,9 +1,9 @@
 // Server/standby-info.js — Lần 392: cho trang Quản trị (tab Hệ thống) biết Production đang chạy ở đâu (server hay laptop dự phòng)
 // và, khi đang chạy trên laptop, tình trạng server (mất liên lạc / đã online, chờ đến giờ lấy lại tên / đang trả tên).
-// Nguồn: `tailscale status --json` (tên máy, máy kia online không) + D:\Project\Backups\Standby\status.json (chỉ có trên laptop, do
+// Nguồn: `tailscale status --json` (tên máy, máy kia online không) + D:\BIT-Sites\project-91\Backups\Standby\status.json (chỉ có trên laptop, do
 // Deploy\standby\standby-*.ps1 ghi). Xem project note/DESIGN-may-chu-du-phong.md. Không có Tailscale / không phải máy thật → { where: 'unknown' }.
 const fs = require('fs'), path = require('path'), os = require('os'), { execFile } = require('child_process');
-const ROOT = path.resolve(__dirname, '..', '..');                         // D:\Project (Production\Server → ..\..)
+const ROOT = path.resolve(__dirname, '..', '..');                         // D:\BIT-Sites\project-91 (Production\Server → ..\..)
 const STATUS = path.join(ROOT, 'Backups', 'Standby', 'status.json');
 const DBB = path.join(ROOT, 'Backups', 'DB-backups');
 const TS = ['C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale'].find(p => fs.existsSync(p)) || 'tailscale';

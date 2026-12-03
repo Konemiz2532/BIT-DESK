@@ -63,6 +63,34 @@
       <div id="pkPane" hidden>
         <p class="step2-note">Bấm <b>Xác thực bằng thiết bị</b> rồi dùng <b>Face ID / vân tay / mã PIN</b> của chính máy này.</p>
         <p class="step2-hint" id="pkState"></p>
+        <!-- Lần 426: nút passkey có hoạt ảnh quét vân tay (mẫu Lucian UX/UI #407, MIT). Thay nút chung #submit trong chế độ passkey; logic gọi máy chủ vẫn ở js/login.js -->
+        <div class="u407" id="pkRoot">
+          <button type="button" class="u407-b" id="pkBtn">
+            <span class="u407-t">Xác thực bằng thiết bị</span>
+            <svg class="u407-fp" viewBox="0 0 64 64" aria-hidden="true">
+              <defs><clipPath id="pk-cp"><rect class="cr" x="0" y="0" width="64" height="66"/></clipPath><linearGradient id="pk-lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity=".24"/></linearGradient></defs>
+              <g class="bs">
+                <path style="--i:0" pathLength="1" d="M28 37v-6a4 4 0 0 1 8 0v3.5c0 3-.6 5.8-1.8 8.3"/>
+                <path style="--i:1" pathLength="1" d="M22 46V31a10 10 0 0 1 20 0v2.5c0 5.6-1.1 10.6-3.2 15"/>
+                <path style="--i:2" pathLength="1" d="M16 41V31a16 16 0 0 1 32 0v1.5"/>
+                <path style="--i:3" pathLength="1" d="M47.8 38.5c-.4 4.6-1.5 8.8-3.2 12.6"/>
+                <path style="--i:4" pathLength="1" d="M10 36v-5a22 22 0 0 1 36.6-16.4"/>
+                <path style="--i:5" pathLength="1" d="M51.2 20.4A22 22 0 0 1 54 31v5"/>
+              </g>
+              <g class="ac" clip-path="url(#pk-cp)">
+                <path style="--i:0" pathLength="1" d="M28 37v-6a4 4 0 0 1 8 0v3.5c0 3-.6 5.8-1.8 8.3"/>
+                <path style="--i:1" pathLength="1" d="M22 46V31a10 10 0 0 1 20 0v2.5c0 5.6-1.1 10.6-3.2 15"/>
+                <path style="--i:2" pathLength="1" d="M16 41V31a16 16 0 0 1 32 0v1.5"/>
+                <path style="--i:3" pathLength="1" d="M47.8 38.5c-.4 4.6-1.5 8.8-3.2 12.6"/>
+                <path style="--i:4" pathLength="1" d="M10 36v-5a22 22 0 0 1 36.6-16.4"/>
+                <path style="--i:5" pathLength="1" d="M51.2 20.4A22 22 0 0 1 54 31v5"/>
+              </g>
+              <g class="sl"><rect x="4" y="-14" width="56" height="14" fill="url(#pk-lg)"/><rect x="4" y="-1" width="56" height="2" rx="1"/></g>
+            </svg>
+            <svg class="u407-ck" viewBox="0 0 30 30" aria-hidden="true"><path d="M7.5 15.5l5 5L22.5 10"/></svg>
+          </button>
+          <p class="u407-live" id="pkLive" role="status"></p>
+        </div>
       </div>
       <div id="otpPane">
       <p class="step2-note">Mở ứng dụng <b>Google Authenticator</b> trên điện thoại và nhập mã 6 số của <b id="step2User"></b>.</p>
