@@ -1,64 +1,26 @@
-/* css/notfound.css — trang 404 (Lần 330). Màu là biến --nf-*: bản sáng ở :root, bản tối ở html[data-theme="dark"] (theme.js đặt). */
-:root {
-  --nf-page: #efe9dd; --nf-ink: #1c1917; --nf-mut: #57534e; --nf-acc: #bd5d3a; --nf-accd: #a34c2e; --nf-on: #fff8f3; --nf-line: #cfc7b8;
-  --nf-r1: #e6dfd0; --nf-r2: #ebe4d6; --nf-r3: #efe9dd; --nf-r4: #f2ede2; --nf-r5: #f5f0e7; --nf-r6: #f8f4ec; --nf-r7: #fbf8f2;
-  --nf-star: #a8a090; --nf-star2: #8c8474; --nf-pl1: #d9cfbd; --nf-pl2: #d3c8b4; --nf-crb: #e5dccb; --nf-crl: #c4b9a3; --nf-cloud: #d8cfbd;
-  --nf-metal: #8e919a; --nf-metal-d: #6b6e78; --nf-metal-l: #d5d7dc; --nf-fin: #bd5d3a; --nf-fire: #d97757; --nf-orb: #8e919a;
-  --nf-suit: #f3f1ec; --nf-suit-s: #a9aab2; --nf-bit: #d97757; --nf-bit-f: #faf9f5; --nf-glass: #ffffff;
-  --nf-cv: #1e3a8a; --nf-ts: #8a4125; --nf-ht: #4c3a9c; --nf-ct: #0f6b5e; --nf-shadow: #1c191733;
+/* css/notfound.css — trang 404 theo bản vẽ Figma "Lost in space — 404" (850×566). Trang luôn tối (tranh vẽ sẵn), không đổi theo giao diện sáng/tối. */
+.nf {
+  --nf-page: #15161c; --nf-ink: #e4e5e6; --nf-mut: #a9abb3;
+  --nf-btn1: #ad4928; --nf-btn2: #b2322c; --nf-on: #ffffff; --nf-focus: #f0a37f;
 }
-html[data-theme="dark"] {
-  --nf-page: #0b0b0d; --nf-ink: #ececee; --nf-mut: #a9abb3; --nf-acc: #a94f2e; --nf-accd: #c4623c; --nf-on: #faf9f5; --nf-line: #3a3c44;
-  --nf-r1: #25262b; --nf-r2: #212227; --nf-r3: #1d1e22; --nf-r4: #18191c; --nf-r5: #141517; --nf-r6: #111214; --nf-r7: #0d0d0f;
-  --nf-star: #8a8d96; --nf-star2: #c9cbd1; --nf-pl1: #2b2e37; --nf-pl2: #262932; --nf-crb: #1b1d23; --nf-crl: #3e424e; --nf-cloud: #34363e;
-  --nf-shadow: #0000008c; --nf-suit: #e6e7ea;
-  --nf-cv: #1e2f6b; --nf-ts: #6b3524; --nf-ht: #43338f; --nf-ct: #0f6b5e;
-}
-html, body.nf { margin: 0; min-height: 100%; background: var(--nf-page); color: var(--nf-ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, system-ui, sans-serif; }
-.nf-scene { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px 56px; box-sizing: border-box; }
-.nf-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.nf-bg .ring.r1 { fill: var(--nf-r1) } .nf-bg .ring.r2 { fill: var(--nf-r2) } .nf-bg .ring.r3 { fill: var(--nf-r3) } .nf-bg .ring.r4 { fill: var(--nf-r4) }
-.nf-bg .ring.r5 { fill: var(--nf-r5) } .nf-bg .ring.r6 { fill: var(--nf-r6) } .nf-bg .ring.r7 { fill: var(--nf-r7) }
-.nf-bg .star { fill: var(--nf-star) } .nf-bg .star2 { fill: var(--nf-star2) }
-.nf-bg .planet.p1 { fill: var(--nf-pl1) } .nf-bg .planet.p2 { fill: var(--nf-pl2) }
-.nf-bg .crater { fill: var(--nf-crb); stroke: var(--nf-crl); stroke-width: 3 }
-.nf-bg .cloud { fill: var(--nf-cloud) }
-.nf-bg .orb-a { fill: none; stroke: var(--nf-metal); stroke-width: 6 } .nf-bg .orb-b { fill: var(--nf-metal-d) } .nf-bg .orb-c { fill: none; stroke: var(--nf-metal); stroke-width: 5; opacity: .6 }
-.nf-bg .orb-d { fill: none; stroke: var(--nf-metal-l); stroke-width: 6; stroke-dasharray: 70 400; stroke-dashoffset: -110 }
-.nf-bg .moon-r { fill: none; stroke: var(--nf-metal); stroke-width: 4 } .nf-bg .moon { fill: var(--nf-metal-d) }
-.nf-bg .c-fin { fill: var(--nf-fin); opacity: .8 } .nf-bg .c-body { fill: var(--nf-metal-l) } .nf-bg .c-tip { fill: var(--nf-metal) } .nf-bg .c-win { fill: var(--nf-metal-d); stroke: var(--nf-metal); stroke-width: 3 } .nf-bg .c-fire { fill: var(--nf-fire) }
-.nf-bg .sat-p { fill: var(--nf-metal-d) } .nf-bg .sat-b { fill: var(--nf-metal) } .nf-bg .sat-l { stroke: var(--nf-metal); stroke-width: 3 }
-.twinkle { animation: nfTw 3.5s ease-in-out infinite } .twinkle.d2 { animation-delay: 1.5s }
-.drift { animation: nfDrift 9s ease-in-out infinite }
-.bitfloat { animation: nfFloat 6s ease-in-out infinite; transform-origin: 50% 60% }
-@keyframes nfTw { 0%, 100% { opacity: 1 } 50% { opacity: .3 } }
-@keyframes nfDrift { 0%, 100% { transform: translateX(0) } 50% { transform: translateX(18px) } }
-@keyframes nfFloat { 0%, 100% { transform: translateY(0) rotate(-4deg) } 50% { transform: translateY(-16px) rotate(3deg) } }
-
-.nf-body { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; max-width: 720px; }
-.nf-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 24px; }
-.nf-bit { width: 210px; height: auto; max-width: 52vw }
-.nf-bit .a-pack { fill: var(--nf-metal-d) } .nf-bit .a-suit-l { fill: none; stroke: var(--nf-suit); stroke-width: 18; stroke-linecap: round } .nf-bit .a-glove { fill: var(--nf-metal) }
-.nf-bit .a-cord { fill: none; stroke: var(--nf-metal); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round } .nf-bit .a-suit { fill: var(--nf-suit) } .nf-bit .a-chest { fill: var(--nf-bit) }
-.nf-bit .a-head { fill: var(--nf-bit) } .nf-bit .a-eye { fill: var(--nf-bit-f) } .nf-bit .a-mouth { fill: none; stroke: var(--nf-bit-f); stroke-width: 6; stroke-linecap: round }
-.nf-bit .a-helm { fill: var(--nf-glass); fill-opacity: .12; stroke: var(--nf-metal-l); stroke-width: 6 } .nf-bit .a-shine { fill: none; stroke: #fff; stroke-opacity: .7; stroke-width: 5; stroke-linecap: round }
-.nf-bit .a-ring { fill: var(--nf-metal) } .nf-bit .a-spark { fill: var(--nf-bit) }
-.nf-code { margin: 0; font-size: clamp(84px, 22vw, 132px); line-height: 1; font-weight: 800; color: var(--nf-ink); letter-spacing: -.02em; text-shadow: 0 10px 30px var(--nf-shadow); }
-.nf-t { margin: 0; font-size: clamp(20px, 5vw, 26px); font-weight: 600; color: var(--nf-ink) }
-.nf-p { margin: 0; font-size: 16px; line-height: 1.6; color: var(--nf-mut); max-width: 500px }
-.nf-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 6px }
-.nf-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 30px; border-radius: 999px; border: 1.5px solid transparent; background: var(--nf-acc); color: var(--nf-on); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background .15s, transform .15s; }
-.nf-btn:hover { background: var(--nf-accd) } .nf-btn:active { transform: scale(.97) }
-.nf-btn.ghost { background: transparent; border-color: var(--nf-line); color: var(--nf-ink) } .nf-btn.ghost:hover { background: var(--nf-line) }
-.nf-btn[hidden] { display: none }
-.nf-q { margin: 10px 0 0; font-size: 13px; color: var(--nf-mut) }
-.nf-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px }
-.nf-l { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 20px; border-radius: 14px; border: 1px solid #ffffff29; color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; transition: filter .15s, transform .15s; }
-.nf-l:hover { filter: brightness(1.15) } .nf-l:active { transform: scale(.97) }
-.nf-l svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none }
-.nf-l.cv { background: var(--nf-cv) } .nf-l.ts { background: var(--nf-ts) } .nf-l.ht { background: var(--nf-ht) } .nf-l.ct { background: var(--nf-ct) }
-.nf-btn:focus-visible, .nf-l:focus-visible { outline: 3px solid var(--nf-accd); outline-offset: 3px }
-.nf-foot { position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 1; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--nf-mut) }
-.nf-foot .ver { font-family: ui-monospace, Menlo, Consolas, monospace }
-@media (max-width: 560px) { .nf-l { flex: 1 1 100%; justify-content: center } .nf-act .nf-btn { flex: 1 1 100% } .nf-foot { flex-direction: column; align-items: center; gap: 2px; position: static; margin-top: 28px } .nf-scene { justify-content: flex-start; padding-top: 28px } }
-@media (prefers-reduced-motion: reduce) { .bitfloat, .twinkle, .drift { animation: none } .nf-btn, .nf-l { transition: none } }
+html, body.nf { margin: 0; min-height: 100%; background: var(--nf-page); color: var(--nf-ink); font-family: Roboto, "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.nf-scene { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 24px 20px 56px; box-sizing: border-box; }
+/* Khung tranh giữ tỉ lệ 850:566, phủ kín màn hình (như background-size: cover), căn giữa */
+.nf-stage { position: absolute; left: 50%; top: 50%; width: max(100vw, calc(100dvh * 850 / 566)); aspect-ratio: 850 / 566; transform: translate(-50%, -50%); pointer-events: none; }
+.nf-stage .l { position: absolute; }
+.nf-stage img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; }
+.nf-body { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.nf-code { margin: 0; font-family: Lato, Roboto, "Segoe UI", system-ui, sans-serif; font-weight: 900; font-size: clamp(88px, 12vw, 176px); line-height: 1.1; letter-spacing: .043em; color: var(--nf-ink); }
+.nf-t { margin: 0 0 8px; font-weight: 500; font-size: clamp(16px, 1.7vw, 24px); line-height: 1.6; color: var(--nf-ink); }
+.nf-p { margin: 0; max-width: 34em; font-size: clamp(14px, 1.3vw, 18px); line-height: 1.6; color: var(--nf-mut); }
+.nf-p + .nf-p { margin-bottom: 0; }
+.nf-p:last-of-type { margin-bottom: clamp(28px, 4vw, 48px); }
+.nf-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 32px; border-radius: 999px; background: linear-gradient(90deg, var(--nf-btn1), var(--nf-btn2)); color: var(--nf-on); font: 700 13px/1 Roboto, "Segoe UI", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; text-decoration: none; transition: filter .15s ease, transform .15s ease; }
+.nf-btn:hover { filter: brightness(1.1); }
+.nf-btn:active { transform: scale(.97); }
+.nf-back { margin-top: 14px; padding: 10px 14px; background: none; border: 0; color: var(--nf-mut); font-size: 14px; line-height: 1.2; font-family: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 8px; }
+.nf-back:hover { color: var(--nf-ink); }
+.nf-back[hidden] { display: none; }
+.nf-btn:focus-visible, .nf-back:focus-visible { outline: 2px solid var(--nf-focus); outline-offset: 3px; }
+.nf-foot { position: absolute; left: 0; right: 0; bottom: 14px; z-index: 1; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; padding: 0 16px; font-size: 12px; color: #c4c6cc; text-shadow: 0 1px 3px #000a; }
+@media (prefers-reduced-motion: reduce) { .nf-btn { transition: none; } }

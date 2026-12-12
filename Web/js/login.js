@@ -21,8 +21,8 @@ $('forgot').onclick=e=>{e.preventDefault();show('Vui lòng liên hệ quản tr�
 //  - token VGCA (máy có phần mềm ký số — dò thật bằng kết nối wss://127.0.0.1:8987, không đoán theo thiết bị) → phiên TOÀN QUYỀN
 //  - passkey (Face ID / vân tay / Windows Hello của CHÍNH thiết bị — Lần 215, dùng khi máy không cắm được token, ví dụ điện thoại) → cũng TOÀN QUYỀN
 //  - mã Google Authenticator / mã dự phòng → phiên HẠN CHẾ. Luôn có đường chuyển qua lại (token / passkey hỏng vẫn vào được bằng mã)
-let step=1,mode='otp',methods=[];
-const btnText=()=>step===1?'Đăng nhập':mode==='token'?'Đăng nhập bằng token':mode==='passkey'?'Xác thực bằng thiết bị':'Xác nhận';
+let step=1,mode='otp',methods=[],setup=false,bkNext=null;
+const btnText=()=>step===1?'Đăng nhập':setup&&mode==='otp'?'Hoàn tất':mode==='token'?'Đăng nhập bằng token':mode==='passkey'?'Xác thực bằng thiết bị':'Xác nhận';
 function setMode(m){
   mode=m;$('tokPane').hidden=m!=='token';$('pkPane').hidden=m!=='passkey';$('otpPane').hidden=m!=='otp';
   // mỗi mục chuyển "đường khác" chỉ hiện khi đang KHÔNG ở mục đó và tài khoản có mục đó
@@ -34,11 +34,20 @@ function setMode(m){
   if(m==='otp'){$('otp').value='';$('otp').focus()}
   if(m==='passkey'){$('pkState').textContent='';pkUi(false);pkPlace()}
 }
+async function startSetup(){
+  setMode('otp');$('setupBox').hidden=false;$('otpLost').hidden=true;$('otpNote').hidden=true;$('submit').textContent='Hoàn tất';$('submit').disabled=true;
+  const r=await api('/api/auth/2fa/first-setup/start',{});
+  if(!r.ok){show(r.d.error||'Không thiết lập được (lỗi '+r.status+').');if(r.d.code==='PENDING_EXPIRED')return toStep(1);return}
+  const q=qrcode(0,'M');q.addData(r.d.uri);q.make();$('setupQr').innerHTML=q.createSvgTag(5,2);
+  $('setupKey').textContent='Không quét được? Chọn "Nhập khóa thiết lập", khóa: '+r.d.b32.match(/.{1,4}/g).join(' ');
+  $('submit').disabled=false;$('otp').focus();
+}
 async function toStep(n){
   step=n;$('step1').hidden=n!==1;$('step2').hidden=n!==2;$('step2Back').hidden=n!==2;$('submit').hidden=false;pkUi(false);
   $('submit').textContent=btnText();$('submit').disabled=false;
-  if(n!==2){$('pass').value='';$('pass').focus();return}
+  if(n!==2){setup=false;$('setupBox').hidden=true;$('otpLost').hidden=false;$('otpNote').hidden=false;$('pass').value='';$('pass').focus();return}
   $('step2User').textContent=$('user').value.trim();
+  if(setup)return startSetup();
   if(methods.includes('token')){
     setMode('token');$('submit').disabled=true;$('tokState').textContent='Đang tìm phần mềm ký số trên máy…';
     const ok=await VGCA.available();
@@ -108,6 +117,7 @@ async function passkeyLogin(b){
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();
   const b=$('submit');
+  if(bkNext)return done(bkNext);
   if(step===2&&mode==='token'){try{await tokenLogin(b)}catch{fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
   if(step===2&&mode==='passkey'){try{await passkeyLogin(b)}catch{pkUi(false);fail('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.',b)}return}
   if(step===2){
@@ -115,8 +125,8 @@ $('form').addEventListener('submit',async e=>{
     if(!code){show('Vui lòng nhập mã xác thực.');shake();return}
     show('');b.disabled=true;b.textContent='Đang kiểm tra…';
     try{
-      const r=await api('/api/auth/2fa/otp',{code});
-      if(r.ok)return done(r.d);
+      const r=await api(setup?'/api/auth/2fa/first-setup/confirm':'/api/auth/2fa/otp',{code});
+      if(r.ok){if(setup&&r.d.backups){$('otpPane').hidden=true;document.querySelector('.step2-switch').hidden=true;$('step2Back').hidden=true;$('bkPane').hidden=false;$('bkCodes').textContent=r.d.backups.join('\n');b.disabled=false;b.textContent='Đã lưu, tiếp tục';bkNext=r.d;return}return done(r.d)}
       show(r.d.error||'Không xác thực được (lỗi '+r.status+').');shake();
       if(r.d.code==='PENDING_EXPIRED'){toStep(1);return}
       $('otp').value='';$('otp').focus();b.disabled=false;b.textContent=btnText();
@@ -132,7 +142,7 @@ $('form').addEventListener('submit',async e=>{
       show(r.d.error||'Không đăng nhập được (lỗi '+r.status+').');shake();
       $('pass').value='';$('pass').focus();b.disabled=false;b.textContent=btnText();return;
     }
-    if(r.d.twofa){show('');methods=r.d.methods||['otp'];toStep(2);return}
+    if(r.d.twofa){show('');methods=r.d.methods||['otp'];setup=!!r.d.setup;toStep(2);return}
     done(r.d);
   }catch{
     show('Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.');shake();b.disabled=false;b.textContent=btnText();

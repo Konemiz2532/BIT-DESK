@@ -809,6 +809,7 @@ const twofaStatus = r => ({ totp: !!r.totp_secret, totpAt: r.totp_at || null, ba
 });
 // Đăng ký lại trong phiên token: khóa / mã thử thách chờ xác nhận, giữ trong bộ nhớ theo phiên (vài phút)
 const SETUP_MS = 10 * 60e3, setups = new Map();
+const firstSetup = new Map();   // pend.id → { secret, at }: khóa TOTP đang chờ xác nhận khi quản trị viên mới đăng nhập lần đầu; mất khi khởi động lại (làm lại từ đầu)
 const setupOf = sid => { for (const [k, v] of setups) if (Date.now() - v.at > SETUP_MS) setups.delete(k); if (!setups.has(sid)) setups.set(sid, { at: Date.now() }); return setups.get(sid); };
 // Mã QR thêm thiết bị bằng tay (Lần 216): cầu nối cho thiết bị KHÔNG đang mở trang này (vd điện thoại, lúc trình duyệt/hệ điều hành không tự hiện được lựa
 // chọn "Dùng thiết bị khác" của WebAuthn — hay gặp trên Windows + Chrome chưa bật/không hỗ trợ). Tạo CHỈ trong phiên token thật, dùng ĐÚNG MỘT LẦN, hết hạn
@@ -848,14 +849,15 @@ async function handle(req, res, p, readBody, send) {
     if (isAdmin(u)) {
       // token: toàn quyền (máy tính có VGCA SignService); passkey: toàn quyền (Face ID / vân tay của CHÍNH thiết bị, Lần 215 — ẩn, không quảng cáo trên trang đăng nhập); otp: hạn chế
       const methods = [...(tokensOf(u.id, true).length ? ['token'] : []), ...(passkeysOf(u.id, true).length ? ['passkey'] : []), ...(u.totp_secret ? ['otp'] : [])];
-      if (!methods.length) { note(key, ip, 2, 'no_2fa'); return send(res, 403, { code: 'NO_2FA', error: (u.role === 'root' ? 'Tài khoản quản trị chưa đăng ký xác thực 2 lớp nên chưa đăng nhập được. Trên máy chủ, mở cửa sổ lệnh trong thư mục Server và chạy: node users.js totp ' + u.username
+      // Quản trị viên phòng / đơn vị (KHÔNG phải root) chưa có bước 2: cho đăng ký Google Authenticator ngay lượt đăng nhập đầu (/api/auth/2fa/first-setup/*). Root vẫn phải thiết lập trên máy chủ.
+      if (!methods.length && u.role === 'root') { note(key, ip, 2, 'no_2fa'); return send(res, 403, { code: 'NO_2FA', error: (u.role === 'root' ? 'Tài khoản quản trị chưa đăng ký xác thực 2 lớp nên chưa đăng nhập được. Trên máy chủ, mở cửa sổ lệnh trong thư mục Server và chạy: node users.js totp ' + u.username
         : 'Tài khoản quản trị viên phòng / đơn vị phải đăng nhập 2 lớp nhưng chưa đăng ký. Nhờ quản trị hệ thống thêm chứng thư token VGCA của bạn (Quản trị → Token), hoặc đăng ký Google Authenticator trên máy chủ: node users.js totp ' + u.username) }), true; }
       note(key, ip, 1, 'password'); // đúng mật khẩu → đếm lại số lần sai mật khẩu; bước 2 đếm riêng (khóa '2fa:<tên>')
       const pre = crypto.randomBytes(32).toString('base64url'), now = Date.now();
       adb.prepare('DELETE FROM login_pending WHERE user_id = ? OR expires_at < ?').run(u.id, now); // mỗi tài khoản một lượt đăng nhập dở
       adb.prepare('INSERT INTO login_pending (token_hash, user_id, created_at, expires_at, ip) VALUES (?,?,?,?,?)').run(sha(pre), u.id, now, now + cfg.TWOFA_PENDING_MIN * 60e3, ip);
       setCookie(req, res, pre, cfg.TWOFA_PENDING_MIN * 60, PRE_COOKIE, PRE_PATH);
-      return send(res, 200, { twofa: true, methods, minutes: cfg.TWOFA_PENDING_MIN }), true;
+      return send(res, 200, { twofa: true, methods, setup: !methods.length, minutes: cfg.TWOFA_PENDING_MIN }), true;
     }
     note(key, ip, 1, 'login'); // lần đúng → lockState đếm lại từ đầu (giữ các lần sai trong nhật ký cho quản trị xem)
     adb.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(Date.now(), u.id);
@@ -884,7 +886,7 @@ async function handle(req, res, p, readBody, send) {
     return send(res, 400, { error: msg }), true;
   };
   // Qua bước 2: bỏ lượt dở, tạo phiên theo hạng (otp | token) — phiên quản trị viên không giới hạn thời gian
-  const step2Done = (s, tier, how, detail, tokenId = null, passkeyId = null) => {
+  const step2Done = (s, tier, how, detail, tokenId = null, passkeyId = null, extra = null) => {
     adb.prepare('DELETE FROM login_pending WHERE id = ?').run(s.pend.id);
     setCookie(req, res, '', 0, PRE_COOKIE, PRE_PATH);
     note(s.lk, s.ip, 1, how); note(s.key, s.ip, 1, 'login_' + tier);
@@ -892,8 +894,32 @@ async function handle(req, res, p, readBody, send) {
     createSession(s.u, req, res, false, tier, tokenId, passkeyId);
     audit({ ...s.u, tier }, 'login_2fa', detail, req);
     log(`Đăng nhập: ${s.u.username} (${s.u.role}, ${tier === 'token' ? 'token VGCA' : 'OTP'}${how === 'backup' ? ' – mã dự phòng' : ''}) từ ${s.ip}`);
-    return send(res, 200, { user: publicUser(s.u), mustChange: !!s.u.must_change_password, tier }), true;
+    return send(res, 200, { user: publicUser(s.u), mustChange: !!s.u.must_change_password, tier, ...(extra || {}) }), true;
   };
+
+  // ----- Lần đầu của quản trị viên phòng / đơn vị: chưa có token / passkey / OTP → tự đăng ký Google Authenticator ngay trong lượt đăng nhập dở (đã đúng mật khẩu). Chỉ khi tài khoản CHƯA có bước 2 nào; root không dùng đường này -----
+  const firstOk = s => s.u.role !== 'root' && !s.u.totp_secret && !tokensOf(s.u.id, true).length && !passkeysOf(s.u.id, true).length;
+  if (p === '/api/auth/2fa/first-setup/start' && m === 'POST') {
+    const s = step2(); if (!s) return true;
+    if (!firstOk(s)) return send(res, 403, { error: 'Tài khoản này không dùng được thiết lập lần đầu.' }), true;
+    for (const [k, v] of firstSetup) if (Date.now() - v.at > SETUP_MS) firstSetup.delete(k);
+    const x = twofa.newSecret(s.u.username); firstSetup.set(s.pend.id, { secret: x.secret, at: Date.now() });
+    return send(res, 200, { b32: x.b32, uri: x.uri }), true;
+  }
+  if (p === '/api/auth/2fa/first-setup/confirm' && m === 'POST') {
+    const d = await readBody(req), s = step2(); if (!s) return true;
+    if (!firstOk(s)) return send(res, 403, { error: 'Tài khoản này không dùng được thiết lập lần đầu.' }), true;
+    const f = firstSetup.get(s.pend.id);
+    if (!f || Date.now() - f.at > SETUP_MS) return send(res, 400, { error: 'Hết thời gian, hãy bấm đăng ký lại.' }), true;
+    if (twofa.checkCode(f.secret, String(d.code || '').replace(/\s/g, '')) < 0) return step2Fail(s, 'bad_otp', 'Mã không đúng. Nhập mã đang hiện trong Google Authenticator (mục vừa thêm).');
+    firstSetup.delete(s.pend.id);
+    const backups = twofa.newBackups(), r = twofa.enrollRow(f.secret, backups);
+    const w = adb.prepare('UPDATE users SET totp_secret = ?, totp_at = ?, totp_last = ?, totp_backup = ?, updated_at = ? WHERE id = ? AND totp_secret IS NULL').run(r.totp_secret, r.totp_at, r.totp_last, r.totp_backup, Date.now(), s.u.id);
+    if (!w.changes) return send(res, 409, { error: 'Tài khoản vừa được thiết lập ở nơi khác. Đăng nhập lại.' }), true;
+    audit({ ...s.u, tier: 'otp' }, 'totp_enroll', 'Quản trị viên tự đăng ký Google Authenticator lần đầu (đăng nhập bằng mật khẩu)', req);
+    twofaNotify(`Quản trị viên ${s.u.username} vừa tự đăng ký Google Authenticator lần đầu.`);
+    return step2Done(s, 'otp', 'otp', 'Đăng nhập lần đầu: mật khẩu + đăng ký Google Authenticator', null, null, { backups });
+  }
 
   if (p === '/api/auth/2fa/otp' && m === 'POST') {
     const d = await readBody(req), s = step2(); if (!s) return true;
@@ -1070,7 +1096,7 @@ async function handle(req, res, p, readBody, send) {
   if (p.startsWith('/api/auth/2fa/') && isAdmin(user)) {
     const row = adb.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     if (p === '/api/auth/2fa/status' && m === 'GET') return send(res, 200, twofaStatus(row)), true;
-    if (user.tier !== 'token') return send(res, 403, { code: 'NEED_TOKEN', error: 'Việc này cần đăng nhập bằng token trên máy tính (phiên đăng nhập bằng mã OTP chỉ có quyền hạn chế).' }), true;
+    if (user.role === 'root' && user.tier !== 'token') return send(res, 403, { code: 'NEED_TOKEN', error: 'Việc này cần đăng nhập bằng token trên máy tính (phiên đăng nhập bằng mã OTP chỉ có quyền hạn chế).' }), true;
     const mine = setupOf(user.sid);
     if (p === '/api/auth/2fa/totp/start' && m === 'POST') { // khóa mới chờ xác nhận (chưa lưu): quét QR rồi nhập mã
       const x = twofa.newSecret(user.username); mine.totp = { secret: x.secret, at: Date.now() };

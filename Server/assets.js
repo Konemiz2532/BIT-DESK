@@ -55,18 +55,20 @@ const sees = (u, a, row) => !!row && org.ok(u, row) && !!a[row.group_key] && (!a
 const scopeSql = (a, g, col = 'a.dept_id') => a.scope[g] ? (a.scope[g].length ? ` AND ${col} IN (${a.scope[g].map(Number).join(',')})` : ' AND 0') : '';
 
 // ===== Chứng thư chữ ký số: giữ đúng hình dạng dòng của API /api/cts cũ (giao diện CTS hiện tại dùng lại) =====
-const CKS_SELECT = `SELECT a.id, a.name, a.code AS device, c.code, c.password, c.issuer, c.doc, c.received, c.handover, c.manager, c.type, c.state, c.hstate,
+const CKS_SELECT = `SELECT a.id, a.name, a.code AS device, c.code, c.password, c.issuer, c.doc, c.doc_date, c.received, c.handover, c.manager, c.type, c.state, c.hstate,
   a.note, c.legacy_minutes, a.created_at, a.updated_at, a.org_id, a.group_key, a.dept_id FROM assets a JOIN asset_cks c ON c.asset_id = a.id WHERE a.group_key = 'cks'`;
 const getCks = id => db.prepare(CKS_SELECT + ' AND a.id = ?').get(id);
 const mask = (r, u) => { const { group_key, dept_id, ...x } = r; return secretOk(u) ? x : { ...x, password: '', hasPassword: !!r.password }; };
-const cleanCks = d => Object.fromEntries(FIELDS.filter(k => k in d).map(k => { const v = String(d[k] ?? '').trim(); return [k, k === 'manager' ? v.replace(/\s+/g, ' ') : v]; }));
-const CKS_LABEL = { name: 'Tên', device: 'Mã thiết bị', code: 'Mã CTS', password: 'Mật khẩu', issuer: 'Đơn vị cấp', doc: 'Số văn bản đề nghị', received: 'Thời gian nhận', handover: 'Thời gian bàn giao',
+const cleanCks = d => Object.fromEntries([...FIELDS, 'doc_date'].filter(k => k in d).map(k => { const v = String(d[k] ?? '').trim(); return [k, k === 'manager' ? v.replace(/\s+/g, ' ') : v]; }));
+const CKS_LABEL = { name: 'Tên', device: 'Mã thiết bị', code: 'Mã CTS', password: 'Mật khẩu', issuer: 'Đơn vị cấp', doc: 'Số văn bản đề nghị', doc_date: 'Ngày văn bản đề nghị', received: 'Thời gian nhận', handover: 'Thời gian bàn giao',
   manager: 'Cơ quan quản lý trực tiếp', type: 'Loại thiết bị', state: 'Tình trạng', hstate: 'Thay đổi về bàn giao', note: 'Ghi chú' };
 /** Ghi một chứng thư (đã kiểm quyền): chia trường vào assets / asset_cks, đồng bộ status, ghi sự kiện (mật khẩu: chỉ ghi "đổi", không ghi giá trị) */
+const SIM_PW = '123456', isSim = t => /SIMPKI/i.test(String(t || ''));   // SIMPKI luôn có mật khẩu ban đầu 123456 (đúng cột "Mật khẩu ban đầu" của biên bản)
 function saveCks(u, id, set, kind = 'update') {
   const old = getCks(id), ks = Object.keys(set).filter(k => (set[k] ?? '') !== (old[k] ?? ''));
   if (!ks.length) return;
   const nx = { ...old, ...set }, A = {}, C = {};
+  if (isSim(nx.type) && !nx.password) { set = { ...set, password: SIM_PW }; if (!ks.includes('password')) ks.push('password'); nx.password = SIM_PW; }   // SIMPKI: mật khẩu trống → tự đặt 123456
   for (const k of ks) { if (k === 'device') A.code = set[k]; else if (k === 'name' || k === 'note') A[k] = set[k]; else C[k] = set[k]; }
   A.status = nx.hstate || nx.state || ''; A.updated_at = sqlNow();
   try { db.prepare(`UPDATE assets SET ${Object.keys(A).map(k => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...A, id }); }
@@ -81,11 +83,13 @@ function createCks(u, d, orgId) {
   let id;
   try { id = Number(db.prepare("INSERT INTO assets (group_key, org_id, code, name, status, note, created_at, updated_at, created_by) VALUES ('cks', ?, ?, ?, ?, ?, ?, ?, ?)").run(orgId, d.device || '', d.name, st, d.note || '', now, now, u.id).lastInsertRowid); }
   catch (e) { if (/UNIQUE/.test(e.message)) throw err(`Mã thiết bị "${d.device}" đã có ở chứng thư khác của tổ chức.`, 409); throw e; }
+  if (isSim(d.type) && !d.password) d.password = SIM_PW;
   const C = mig.CKS_COLS.filter(k => k !== 'legacy_minutes');
   db.prepare(`INSERT INTO asset_cks (asset_id, ${C.join(', ')}) VALUES (?, ${C.map(() => '?').join(', ')})`).run(id, ...C.map(k => d[k] || ''));
   db.prepare("INSERT INTO asset_events (asset_id, org_id, at, kind, to_text, by_user, note) VALUES (?, ?, ?, 'create', ?, ?, 'Thêm chứng thư')").run(id, orgId, Date.now(), st, u.id);
   return id;
 }
+try { const n = db.prepare("UPDATE asset_cks SET password = ? WHERE (password IS NULL OR password = '') AND UPPER(COALESCE(type, '')) LIKE '%SIMPKI%'").run(SIM_PW).changes; if (n) console.log(`[QLTS] SIMPKI: đặt mật khẩu ban đầu ${SIM_PW} cho ${n} chứng thư đang để trống`); } catch { /* bảng chưa có (chưa chuyển QLTS) */ }
 /** Đơn vị quản lý gõ tự do: chưa có trong danh mục của tổ chức thì tự thêm */
 const ensureUnit = (name, orgId) => {
   if (name && !db.prepare('SELECT name FROM units WHERE org_id IS ?').all(orgId).some(x => nkey(x.name) === nkey(name))) { try { db.prepare('INSERT INTO units (name, org_id) VALUES (?, ?)').run(name, orgId); } catch { /* trùng */ } }
@@ -669,9 +673,9 @@ async function handle(req, res, p, u, { readBody, readRaw, send }) {
   // ---- Excel: tải mẫu, xuất danh sách, import (xem trước → ghi)
   if (p === '/api/assets/import-template' && m === 'GET' && q.get('group') === 'cks') {   // Lần 334: file mẫu import chứng thư chờ cấp phát (đúng các cột cts-import.js đọc; không có cột Số định danh)
     if (!a.cks) return no(403, 'Nhóm Chứng thư chữ ký số chỉ dành cho người được phân nhóm này.');
-    sendXlsx(res, 'Mau-import-chung-thu-so.xlsx', writeXlsx({ name: 'Chứng thư số', head: ['Tên chứng thư chữ ký số', 'Tổ chức', 'Số hiệu CTCKS', 'Số hiệu thiết bị', 'Mật khẩu thiết bị', 'Loại thiết bị', 'Đơn vị cấp', 'Số văn bản đề nghị', 'Thời gian nhận', 'Thời gian bàn giao', 'Tình trạng', 'Thay đổi về bàn giao', 'Ghi chú'],
-      widths: [34, 34, 22, 22, 20, 22, 36, 22, 16, 16, 16, 22, 28],
-      rows: [['Nguyễn Văn A (ví dụ — xóa dòng này)', 'Ủy ban nhân dân phường ...', 'BIT2600000', 'TK2600000', 'Mật khẩu thiết bị', 'CTS TỔ CHỨC', '', '123/ĐN-VP', '', '', '', '', '']] })); return true;
+    sendXlsx(res, 'Mau-import-chung-thu-so.xlsx', writeXlsx({ name: 'Chứng thư số', head: ['Tên chứng thư chữ ký số', 'Tổ chức', 'Số hiệu CTCKS', 'Số hiệu thiết bị', 'Mật khẩu thiết bị', 'Loại thiết bị', 'Đơn vị cấp', 'Số văn bản đề nghị', 'Ngày văn bản đề nghị', 'Thời gian nhận', 'Thời gian bàn giao', 'Tình trạng', 'Thay đổi về bàn giao', 'Ghi chú'],
+      widths: [34, 34, 22, 22, 20, 22, 36, 22, 18, 16, 16, 16, 22, 28],
+      rows: [['Nguyễn Văn A (ví dụ — xóa dòng này)', 'Ủy ban nhân dân phường ...', 'BIT2600000', 'TK2600000', 'Mật khẩu thiết bị', 'CTS TỔ CHỨC', '', '123/ĐN-VP', '', '', '', '', '', '']] })); return true;
   }
   if (p === '/api/assets/import-template' && m === 'GET') {
     const g = q.get('group'); if (!DETAIL[g]) return no(400, 'Nhóm tài sản không hợp lệ.'); if (!a[g]) return no(403, `Bạn không quản lý nhóm ${LABEL[g]}.`);

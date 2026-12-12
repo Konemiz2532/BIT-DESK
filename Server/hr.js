@@ -37,7 +37,7 @@ const FIXED_HOLIDAYS = [['01-01', 'Tết Dương lịch'], ['04-30', 'Ngày Gi�
 const fail = (msg, code = 400) => Object.assign(new Error(msg), { expose: true, code });
 const txt = (v, max = 200) => String(v ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim().slice(0, max);
 const DAY = /^\d{4}-\d{2}-\d{2}$/, day = v => DAY.test(String(v || '')) ? String(v) : '', MONTH = /^\d{4}-\d{2}$/, month = v => MONTH.test(String(v || '')) ? String(v) : '';
-const todayIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const todayIso = () => { if (/^\d{4}-\d\d-\d\d$/.test(process.env.HR_TODAY || '')) return process.env.HR_TODAY; /* chỉ cổng kiểm tra đặt: cố định 'hôm nay' cho các bài test gắn ngày */ const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); const p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 // ===== Cây tổ chức → "ngăn" (cơ quan pháp nhân) =====

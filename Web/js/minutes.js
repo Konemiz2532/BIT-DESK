@@ -76,7 +76,7 @@ const Minutes = (() => {
     if (!list.length) throw new Error('Không có chứng thư nào để xuất');
     const g = { code, rows: list, manager: list[0].manager, date: list.map(r => r.handover).find(Boolean) || '' };
     const [y, m, d] = (g.date || '').split('-'), when = g.date ? `ngày ${+d} tháng ${+m} năm ${y}` : 'ngày ..... tháng ..... năm .......';
-    const docs = [...new Set(g.rows.map(r => T(r.doc)).filter(Boolean))].join('; ');
+    const docs = [...new Set(g.rows.map(r => [T(r.doc), /^(\d{4})-(\d{2})-(\d{2})$/.test(r.doc_date || '') ? 'ngày ' + r.doc_date.split('-').reverse().join('/') : ''].filter(Boolean).join(' ')).filter(Boolean))].join('; ');
     const body = g.rows.map((r, i) => `<tr><td align="center">${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.device)}</td><td>${esc(r.type)}</td><td>${esc(r.note)}</td></tr>`).join('');
     return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>Biên bản ${esc(code)}</title>
 <style>@page{size:21cm 29.7cm;margin:2cm 2cm 2cm 3cm}body{font-family:"Times New Roman",serif;font-size:13pt;line-height:1.4}

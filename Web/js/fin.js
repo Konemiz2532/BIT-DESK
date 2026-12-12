@@ -501,11 +501,14 @@
     <input type="file" accept="image/*" capture="environment" hidden data-scan-in="cam"><input type="file" accept="image/*" hidden data-scan-in="pick">
     <div class="fx-scan-bar" data-scan-bar hidden><i></i></div><p class="fx-scan-s" data-scan-s role="status" aria-live="polite">Máy tự đọc nơi mua, ngày giờ và các món — ảnh được đọc ngay trên máy này, không gửi đi đâu và không lưu lại.</p></div>`;
   const billBody = acc => `${window.FinScan && FinScan.supported() ? scanBox() : ''}<label class="fx-lbl">Chi từ tài khoản</label>${accPick('account_id', acc)}<label class="fx-lbl">Mục chi tiêu</label><div class="fx-chips" data-pick="category_id">${catChips(acc, 0)}</div>
-    <label class="fx-lbl">Nơi mua (tùy chọn)</label><div class="fx-combo"><input class="fx-in" name="place" maxlength="100" autocomplete="off" placeholder="Ví dụ: Nhà thuốc Long Châu" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div>
+    ${bigField(null)}<label class="fx-lbl">Nơi mua (tùy chọn)</label><div class="fx-combo"><input class="fx-in" name="place" maxlength="100" autocomplete="off" placeholder="Ví dụ: Nhà thuốc Long Châu" role="combobox" aria-autocomplete="list" aria-expanded="false"><div class="fx-combo-m" role="listbox" hidden></div></div>
     ${dateTime(today(), nowHM())}<label class="fx-lbl">Sản phẩm trong hóa đơn</label><div class="fx-bill" data-bill>${billRow()}</div>
     <button type="button" class="fx-btn fx-addi" data-act="add-item"><i class="fa-solid fa-plus"></i> Thêm sản phẩm</button>
     <div class="fx-preview fx-btotal" data-total></div><div class="fx-err" data-err></div><div class="fx-form-acts"><button class="fx-btn pri big">Lưu hóa đơn</button></div>`;
+  /** Hóa đơn: ô Khoản lớn / Chi đột xuất áp cho mọi món của hóa đơn (như khi thêm chi tiêu) */
+  const bigOf = f => { const on = f.elements.big.checked || f.elements.sudden.checked; return { big: on ? 1 : 0, big_kind: on && f.elements.sudden.checked ? 1 : 0, goal_id: on ? picked(f, 'goal_id') : null }; };
   function bindBill(f, done) {
+    f.addEventListener('change', ev => { if (ev.target.name === 'big' || ev.target.name === 'sudden') { const other = f.elements[ev.target.name === 'big' ? 'sudden' : 'big']; if (ev.target.checked && other) other.checked = false; const gb = f.querySelector('.fx-big-goals'); if (gb) gb.hidden = !(f.elements.big.checked || f.elements.sudden.checked) || !gb.children.length; } });
     const box = f.querySelector('[data-bill]'), items = () => [...box.querySelectorAll('.fx-brow')].map(r => ({ name: r.querySelector('[name="iname"]').value.trim(), amount: digits(r.querySelector('[name="iprice"]').value), qty: parseQty(r.querySelector('[name="iqty"]').value), row: r }));
     const total = () => { f.querySelector('[data-err]').textContent = ''; const it = items().filter(x => x.amount), sum = it.reduce((s, x) => s + Math.round(x.amount * (x.qty || 0)), 0); f.querySelector('[data-total]').innerHTML = `<div><span>Tổng hóa đơn${it.length ? ` · ${it.length} sản phẩm` : ''}</span><b>${vnd(sum)}</b></div>`; };
     const sync = () => box.classList.toggle('one', box.children.length === 1); // còn một món thì ẩn nút bỏ
@@ -587,7 +590,7 @@
       if (bad >= 0) { err.textContent = `Sản phẩm ${bad + 1} chưa đủ ${!its[bad].name ? 'tên' : !its[bad].amount ? 'đơn giá' : 'số lượng (phải lớn hơn 0)'}`; its[bad].row.querySelector(!its[bad].name ? '[name="iname"]' : !its[bad].amount ? '[name="iprice"]' : '[name="iqty"]').focus(); return; }
       btn.disabled = true;
       try {
-        const r = await req('POST', '/api/fin/invoice', { account_id: picked(f, 'account_id'), category_id: picked(f, 'category_id'), place: f.elements.place.value.trim(), day: f.elements.day.value, tm: f.elements.tm.value, items: its.map(x => ({ name: x.name, amount: Math.round(x.amount * x.qty), quantity: x.qty })) });   // amount = thành tiền của món (đơn giá × số lượng), như khoản chi thường
+        const r = await req('POST', '/api/fin/invoice', { account_id: picked(f, 'account_id'), category_id: picked(f, 'category_id'), place: f.elements.place.value.trim(), day: f.elements.day.value, tm: f.elements.tm.value, ...bigOf(f), items: its.map(x => ({ name: x.name, amount: Math.round(x.amount * x.qty), quantity: x.qty })) });   // amount = thành tiền của món (đơn giá × số lượng), như khoản chi thường
         S.invOpen.add(r.id); toast(`Đã lưu hóa đơn · ${r.count} khoản chi · ${vnd(r.total)}` + budNote(r), r.budget || r.spend || r.cap ? 5200 : 0); await reload(); done && done();
       } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; }
     });

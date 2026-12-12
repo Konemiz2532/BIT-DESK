@@ -122,3 +122,7 @@ label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
  .u407.is-scan .u407-fp path{animation-duration:.01s;animation-delay:0s}
  .u407.is-scan .u407-fp .cr,.u407.is-scan .u407-fp .sl{animation-duration:.5s;animation-delay:.1s}}
 @media (max-width:420px){.u407-b{font-size:15.5px}}
+
+/* Thiết lập Google Authenticator lần đầu (quản trị viên mới) */
+.setup-qr{display:flex;justify-content:center;margin:4px 0 10px}.setup-qr svg{width:168px;height:168px;background:#fff;padding:6px;border-radius:10px}
+.bk-codes{font:600 15px/1.7 ui-monospace,Consolas,monospace;text-align:center;margin:0 0 14px;padding:10px;border-radius:10px;background:var(--b-f4f7fc);user-select:all}

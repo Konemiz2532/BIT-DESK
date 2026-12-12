@@ -10,7 +10,26 @@ const adb = auth.adb;
 
 const GROUPS = [['cks', 'Chứng thư chữ ký số', 1, 1], ['device', 'Thiết bị điện tử', 2, 0], ['other', 'Tài sản khác', 3, 0]];   // [khóa, tên, thứ tự, nhạy cảm]
 /** Cột riêng của chứng thư (ngoài các cột chung ở assets: tên, mã thiết bị = assets.code, ghi chú, tổ chức, ngày tạo / sửa) */
-const CKS_COLS = ['code', 'password', 'issuer', 'doc', 'received', 'handover', 'manager', 'type', 'state', 'hstate', 'legacy_minutes'];
+const CKS_COLS = ['code', 'password', 'issuer', 'doc', 'doc_date', 'received', 'handover', 'manager', 'type', 'state', 'hstate', 'legacy_minutes'];
+
+/** Tách "<số> ngày d/m/yyyy" trong asset_cks.doc thành doc + doc_date (chỉ dòng chưa có doc_date; ngày không hợp lệ thì để nguyên) */
+function splitDocDates(log = console.log) {
+  const re = /^(.*?)[\s,;–-]*ngày\s+(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4})\s*$/i;
+  const rows = db.prepare("SELECT asset_id, doc FROM asset_cks WHERE doc_date = '' AND doc <> ''").all(), up = db.prepare('UPDATE asset_cks SET doc = ?, doc_date = ? WHERE asset_id = ?');
+  let n = 0;
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const m = re.exec(r.doc.normalize('NFC').trim()); if (!m || !m[1].trim()) continue;
+      const y = +m[4], mo = +m[3], d = +m[2], t = new Date(Date.UTC(y, mo - 1, d));
+      if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) continue;
+      up.run(m[1].trim(), `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, r.asset_id); n++;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  if (n) log(`QLTS: đã tách ngày văn bản đề nghị ra cột riêng ở ${n} chứng thư`);
+  return n;
+}
 
 function ensureTables() {
   db.exec(`
@@ -24,7 +43,7 @@ function ensureTables() {
   CREATE INDEX IF NOT EXISTS idx_assets_org_group ON assets(org_id, group_key);
   CREATE UNIQUE INDEX IF NOT EXISTS ux_assets_org_code ON assets(org_id, code) WHERE code <> '';
   CREATE TABLE IF NOT EXISTS asset_cks (
-    asset_id INTEGER PRIMARY KEY, cts_id INTEGER, code TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '', issuer TEXT NOT NULL DEFAULT '', doc TEXT NOT NULL DEFAULT '',
+    asset_id INTEGER PRIMARY KEY, cts_id INTEGER, code TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '', issuer TEXT NOT NULL DEFAULT '', doc TEXT NOT NULL DEFAULT '', doc_date TEXT NOT NULL DEFAULT '',
     received TEXT NOT NULL DEFAULT '', handover TEXT NOT NULL DEFAULT '', manager TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '',
     hstate TEXT NOT NULL DEFAULT '', legacy_minutes TEXT);
   CREATE INDEX IF NOT EXISTS idx_asset_cks_manager ON asset_cks(manager);
@@ -63,6 +82,9 @@ function ensureTables() {
   const addCol = (t, c, ddl) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${ddl}`); };
   addCol('asset_device', 'price', 'INTEGER'); addCol('asset_device', 'in_use_from', "TEXT NOT NULL DEFAULT ''"); addCol('asset_device', 'dep_years', 'INTEGER'); addCol('asset_device', 'salvage', 'INTEGER');
   addCol('asset_other', 'dep_years', 'INTEGER'); addCol('asset_other', 'salvage', 'INTEGER');
+  // Lần 440: ngày của văn bản đề nghị tách khỏi số văn bản (trước đây gõ chung "1231/SKHCN-CĐS ngày 05/05/2026"). doc = chỉ số; doc_date = YYYY-MM-DD. Chạy lại không đổi gì thêm.
+  addCol('asset_cks', 'doc_date', "TEXT NOT NULL DEFAULT ''");
+  splitDocDates();
   const g = db.prepare('INSERT OR IGNORE INTO asset_groups (key, name, sort, sensitive) VALUES (?, ?, ?, ?)');
   GROUPS.forEach(x => g.run(...x));
   // Phân nhóm tài sản (accounts.db, cạnh duties): ai được xem + quản lý nhóm nào. granted_by NULL = hệ thống chuyển đổi

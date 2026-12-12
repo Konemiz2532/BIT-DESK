@@ -219,9 +219,11 @@ window.UI = (() => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.hidden = true; if (accept) inp.accept = accept; zone.append(inp);
     zone.querySelector('[data-choose]').onclick = () => inp.click();
     inp.onchange = () => { if (inp.files[0]) onFile(inp.files[0]); inp.value = ''; };
-    ['dragenter', 'dragover'].forEach(n => zone.addEventListener(n, ev => { ev.preventDefault(); zone.classList.add('over'); }));
-    ['dragleave', 'drop'].forEach(n => zone.addEventListener(n, ev => { ev.preventDefault(); zone.classList.remove('over'); }));
-    zone.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) onFile(f); });
+    let depth = 0; const hasFiles = ev => [...(ev.dataTransfer?.types || [])].includes('Files');   // đếm vào/ra các phần tử con để vùng không nhấp nháy
+    zone.addEventListener('dragenter', ev => { if (!hasFiles(ev)) return; ev.preventDefault(); depth++; zone.classList.add('over'); });
+    zone.addEventListener('dragover', ev => { if (!hasFiles(ev)) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; zone.classList.add('over'); });
+    zone.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) zone.classList.remove('over'); });
+    zone.addEventListener('drop', ev => { ev.preventDefault(); depth = 0; zone.classList.remove('over'); const f = ev.dataTransfer.files[0]; if (f) onFile(f); });
     return inp;
   }
 

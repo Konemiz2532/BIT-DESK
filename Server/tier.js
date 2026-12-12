@@ -4,7 +4,7 @@
 // Người không phải admin không bị ảnh hưởng (quyền theo vai trò như cũ).
 
 /** Phiên quản trị viên hạng hạn chế (không phải token) */
-const restricted = u => !!u && (u.role === 'root' || u.role === 'admin') && u.tier !== 'token'; // root + quản trị viên phòng / đơn vị
+const restricted = u => !!u && u.role === 'root' && u.tier !== 'token'; // CHỈ root. Quản trị viên phòng / đơn vị chỉ có mã OTP (không token / passkey) → phiên OTP là phiên đầy đủ của họ (quyền đã giới hạn theo vai trò + phạm vi, admin.js)
 const NEED_TOKEN = { code: 'NEED_TOKEN', error: 'Việc này cần đăng nhập bằng token trên máy tính (phiên đăng nhập bằng mã OTP chỉ có quyền hạn chế).' };
 const RECENT_MS = 10 * 60e3; // đính kèm file: chỉ cho nhiệm vụ / phiếu chính mình vừa tạo (form thêm mới tải file lên ngay sau khi tạo)
 

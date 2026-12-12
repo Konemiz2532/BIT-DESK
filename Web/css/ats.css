@@ -190,7 +190,12 @@ body.ats .fx-in:focus { border-color: var(--pri); box-shadow: 0 0 0 3px color-mi
 
 /* Import: vùng thả tệp, thẻ tệp, khối thu gọn tự vẽ */
 .as-sub { margin: -4px 0 12px; color: var(--sk-mut); }
-.as-drop { border: 2px dashed var(--pri); background: var(--sk-acct); border-radius: 16px; padding: 28px 20px; text-align: center; } .as-drop.over { background: var(--pri-l); }
+.as-drop { border: 2px dashed var(--pri); background: var(--sk-acct); border-radius: 16px; padding: 28px 20px; text-align: center; } .as-drop { position: relative; transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
+.as-drop > * { pointer-events: none; } .as-drop .fx-btn { pointer-events: auto; }
+.as-drop.over { border-style: solid; background: var(--pri-l); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pri) 28%, transparent), inset 0 0 0 1px var(--pri); transform: scale(1.015); }
+.as-drop.over .cloud { background: var(--pri); color: var(--sk-solid); transform: translateY(-4px); transition: transform .2s, background .15s, color .15s; }
+.as-drop.over h4::after { content: " — thả để nhập"; color: var(--pri-ink); }
+@media (prefers-reduced-motion: reduce) { .as-drop, .as-drop.over, .as-drop.over .cloud { transition: none; transform: none; } }
 .as-drop .cloud { width: 56px; height: 56px; border-radius: 50%; background: var(--sk-solid); color: var(--pri); font-size: 24px; display: inline-grid; place-items: center; }
 .as-drop h4 { margin: 12px 0 2px; font-size: 16px; } .as-drop p { margin: 0 0 14px; color: var(--sk-mut); font-size: 13px; } .as-drop small { display: block; margin-top: 12px; color: var(--sk-mut); font-size: 12px; }
 .as-how { padding: 16px 0 4px; } .as-how h5 { margin: 0 0 8px; font-size: 13px; } .as-how > div { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--sk-mut); margin-bottom: 8px; }

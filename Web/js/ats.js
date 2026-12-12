@@ -12,12 +12,13 @@
     other: { label: 'Tài sản khác', full: 'Tài sản khác', icon: 'fa-chair' }
   };
   const TITLES = { overview: 'Tổng quan', cks: 'Chữ ký số', device: 'Thiết bị điện tử', other: 'Tài sản khác', stock: 'Kiểm kê', depr: 'Khấu hao', import: 'Nhập từ Excel', units: 'Cơ quan quản lý trực tiếp', access: 'Phân quyền nhóm', account: 'Cài đặt' };
-  const CKS_FORM = [['name', 'Tên chứng thư số *', 'text'], ['device', 'Mã thiết bị', 'text'], ['code', 'Mã CTS', 'text'], ['issuer', 'Đơn vị cấp', 'select'], ['doc', 'Số văn bản đề nghị', 'text'],
+  const CKS_FORM = [['name', 'Tên chứng thư số *', 'text'], ['device', 'Mã thiết bị', 'text'], ['code', 'Mã CTS', 'text'], ['issuer', 'Đơn vị cấp', 'select'], ['doc', 'Số văn bản đề nghị', 'text'], ['doc_date', 'Ngày văn bản đề nghị', 'date'],
     ['received', 'Thời gian nhận', 'date'], ['handover', 'Thời gian bàn giao', 'date'], ['manager', 'Cơ quan quản lý trực tiếp', 'manager'], ['type', 'Loại thiết bị', 'select'],
     ['state', 'Tình trạng', 'select'], ['hstate', 'Thay đổi về bàn giao', 'select'], ['password', 'Mật khẩu thiết bị', 'password'], ['note', 'Ghi chú', 'textarea']];
   let ME = null, A = null;   // tài khoản; quyền QLTS (/api/assets/me)
   const groups = () => ['cks', 'device', 'other'].filter(g => A.groups[g]);
   const fd = s => vn(s);
+  const docText = x => [x.doc, x.doc_date ? 'ngày ' + fd(x.doc_date) : ''].filter(Boolean).join(' ');   // "<số> ngày <dd/mm/yyyy>" — một cột văn bản đề nghị ở danh sách
 
   // ============ Khung: menu, tiêu đề, đầu trang ============
   function buildNav() {
@@ -134,12 +135,12 @@
       <div class="as-two"><div class="fx-card"><h3 class="as-h3">Tình trạng bàn giao</h3><div class="as-donutwrap"><div class="as-donut" style="background:conic-gradient(${stops || 'var(--as-grey) 0 100%'})" role="img" aria-label="Biểu đồ tình trạng bàn giao"></div>
         <ul class="as-lg">${Object.entries(h).map(([k, v]) => `<li><i style="background:${colour(k)}"></i>${e(k)} · ${num(v)}</li>`).join('')}</ul></div></div>
         <div class="fx-card"><h3 class="as-h3">10 cơ quan quản lý trực tiếp nhiều CTS nhất</h3><ul class="as-hb">${top.map(([k, v]) => `<li><span title="${e(k)}">${e(k)}</span><div class="fx-bar"><i style="width:${Math.round(v / max * 100)}%"></i></div><b>${v}</b></li>`).join('') || '<li class="mut">Chưa có dữ liệu</li>'}</ul></div></div>
-      <h2 class="as-sh">II. Danh mục chứng thư chờ thu hồi</h2>${list(r.filter(x => x.hstate === 'CHỜ THU HỒI'), [['Tên chứng thư số', x => x.name], ['Mã thiết bị', x => x.device], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => x.doc], ['Ngày nhận', x => fd(x.received)]]) || '<p class="mut">Không có chứng thư chờ thu hồi.</p>'}
-      <h2 class="as-sh">III. Danh mục chứng thư chờ cấp phát</h2>${list(r.filter(x => x.state === 'CHỜ CẤP PHÁT'), [['Tên chứng thư số', x => x.name], ['Đơn vị yêu cầu', x => x.manager], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => x.doc], ['Đơn vị cấp phát', x => x.issuer]]) || '<p class="mut">Không có chứng thư chờ cấp phát.</p>'}`;
+      <h2 class="as-sh">II. Danh mục chứng thư chờ thu hồi</h2>${list(r.filter(x => x.hstate === 'CHỜ THU HỒI'), [['Tên chứng thư số', x => x.name], ['Mã thiết bị', x => x.device], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => docText(x)], ['Ngày nhận', x => fd(x.received)]]) || '<p class="mut">Không có chứng thư chờ thu hồi.</p>'}
+      <h2 class="as-sh">III. Danh mục chứng thư chờ cấp phát</h2>${list(r.filter(x => x.state === 'CHỜ CẤP PHÁT'), [['Tên chứng thư số', x => x.name], ['Đơn vị yêu cầu', x => x.manager], ['Loại TB', x => x.type], ['Văn bản đề nghị', x => docText(x)], ['Đơn vị cấp phát', x => x.issuer]]) || '<p class="mut">Không có chứng thư chờ cấp phát.</p>'}`;
   }
   const filterRows = () => {
     const q = C.q.toLowerCase().trim();
-    return C.rows.filter(x => (!q || [x.name, x.device, x.code, x.doc, x.minutes, x.manager].some(s => (s || '').toLowerCase().includes(q))) && (!C.state || x.state === C.state) && (!C.hstate || x.hstate === C.hstate)
+    return C.rows.filter(x => (!q || [x.name, x.device, x.code, docText(x), x.minutes, x.manager].some(s => (s || '').toLowerCase().includes(q))) && (!C.state || x.state === C.state) && (!C.hstate || x.hstate === C.hstate)
       && (!C.type || x.type === C.type) && (!C.manager.trim() || fold(x.manager).includes(fold(C.manager.trim())))).sort((a, b) => b.id - a.id);
   };
   const uniq = fn => [...new Set(C.rows.map(fn).filter(Boolean))].sort();
@@ -165,7 +166,7 @@
       const on = C.sel.has(x.id), pw = x.password ? `<td class="as-pw" data-l="Mật khẩu">${e(x.password)}</td>` : `<td class="as-pw masked" data-l="Mật khẩu">${x.hasPassword ? '******' : ''}</td>`;
       return `<tr data-id="${x.id}"${on ? ' class="sel"' : ''}><td class="as-c"><input type="checkbox" class="as-cb row-cb" aria-label="Chọn chứng thư"${on ? ' checked' : ''}${x.minutes ? '' : ' disabled title="Chưa có mã biên bản (thiếu số văn bản, cơ quan quản lý trực tiếp, loại thiết bị, hoặc thiết bị đang chờ / đã thu hồi)"'}></td>
         <td data-l="TT">${C.noOf.get(x.id)}</td><td class="as-name" data-l="Tên" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.name)}</td><td data-l="Mã TB" class="as-code">${e(x.device)}</td><td data-l="Loại">${cell('type', x.type, D.type)}</td>
-        <td data-l="Đơn vị" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.manager)}</td><td data-l="Văn bản" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.doc)}</td><td data-l="Ngày nhận">${fd(x.received)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td>
+        <td data-l="Đơn vị" data-open tabindex="0" role="button" title="Xem chi tiết">${e(x.manager)}</td><td data-l="Văn bản" data-open tabindex="0" role="button" title="Xem chi tiết">${e(docText(x))}</td><td data-l="Ngày nhận">${fd(x.received)}</td><td data-l="Ngày bàn giao">${fd(x.handover)}</td>
         <td data-l="Mã biên bản"${x.pending ? ' class="pend" title="Mã tạm theo ngày hôm nay: chưa có ngày bàn giao, sẽ tự điền khi xuất biên bản"' : ''}>${e(x.minutes)}</td>${pw}
         <td data-l="Tình trạng">${cell('state', x.state, D.state)}</td><td data-l="Bàn giao">${cell('hstate', x.hstate, D.hstate)}</td>
         <td class="as-acts" data-l=""><button type="button" class="as-ia" data-act="edit" title="Sửa" aria-label="Sửa"><i class="fa-solid fa-pen"></i></button><button type="button" class="as-ia d" data-act="del" title="Xóa" aria-label="Xóa"><i class="fa-solid fa-trash"></i></button></td></tr>`;
@@ -235,7 +236,7 @@
     const b = openDlg(row.name, `<div class="as-cd-g">
         ${sec('Định danh', f('Mã CTS', row.code) + f('Mã thiết bị', row.device) + f('Loại thiết bị', row.type))}
         ${sec('Đơn vị', f('Đơn vị cấp', row.issuer) + f('Cơ quan quản lý trực tiếp', row.manager))}
-        ${sec('Văn bản &amp; biên bản', f('Số văn bản đề nghị', row.doc) + f('Mã biên bản', row.minutes))}
+        ${sec('Văn bản &amp; biên bản', f('Số văn bản đề nghị', row.doc) + f('Ngày văn bản đề nghị', fd(row.doc_date)) + f('Mã biên bản', row.minutes))}
         ${sec('Bàn giao', f('Thời gian nhận', fd(row.received)) + f('Thời gian bàn giao', fd(row.handover)) + f('Thay đổi về bàn giao', row.hstate ? { html: pill(row.hstate) } : '') + f('Mật khẩu thiết bị', pw))}
         ${sec('Ghi chú', f('Nội dung ghi chú', row.note), ' full')}
       </div><div class="fx-form-acts"><button type="button" class="fx-btn big" data-close>Đóng</button><button type="button" class="fx-btn big pri" data-edit><i class="fa-solid fa-pen"></i> Sửa</button></div>`, { wide: true, cls: 'as-cd-dlg' });
@@ -290,7 +291,7 @@
   const rcRows = () => C.rows.filter(x => String(x.hstate || '').toUpperCase() !== RECALLED);
   const rcFilter = () => {
     const q = fold(R.q.trim()).replace(/\s+/g, ' ');   // bỏ dấu + hoa thường: gõ "chau son" vẫn ra "CHÂU SƠN"
-    return rcRows().filter(x => (!q || [x.name, x.device, x.code, x.doc, x.manager].some(s => fold(s || '').includes(q))) && (!R.h || x.hstate === R.h) && (!R.t || x.type === R.t) && (!R.m.trim() || fold(x.manager).includes(fold(R.m.trim())))).sort((a, b) => b.id - a.id);
+    return rcRows().filter(x => (!q || [x.name, x.device, x.code, docText(x), x.manager].some(s => fold(s || '').includes(q))) && (!R.h || x.hstate === R.h) && (!R.t || x.type === R.t) && (!R.m.trim() || fold(x.manager).includes(fold(R.m.trim())))).sort((a, b) => b.id - a.id);
   };
   async function loadRecall() {
     const [reasons, log] = await Promise.all([req('GET', '/api/assets/cks/recall-reasons').catch(() => []), req('GET', '/api/assets/cks/recalls').catch(() => [])]);
@@ -1044,7 +1045,7 @@ Tài sản này KHÔNG nằm trong danh sách của đợt kiểm kê. Ghi nhậ
 
   (async () => {
     try {
-      ME = (await req('GET', '/api/auth/me')).user; A = await req('GET', '/api/assets/me'); A.restricted = !!(ME.tier && ME.tier !== 'token' && ME.role === 'admin'); Gate.sync(ME.unlockMs || 0);
+      ME = (await req('GET', '/api/auth/me')).user; A = await req('GET', '/api/assets/me'); A.restricted = false; // quản trị viên phòng chỉ có OTP → phiên đầy đủ; hạn chế chỉ áp cho root Gate.sync(ME.unlockMs || 0);
     } catch (e) { view.innerHTML = guardErr(e); return; }
     if (!groups().length) { view.innerHTML = empty('lock', 'Bạn chưa được phân nhóm tài sản nào', 'Liên hệ quản trị viên tổ chức để được phân nhóm.'); $('fxNav').innerHTML = ''; return; }
     buildNav(); header(); render();

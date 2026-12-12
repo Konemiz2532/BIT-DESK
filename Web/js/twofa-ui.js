@@ -11,11 +11,11 @@ const TwofaUI = {
     try { this.render(await Account.api.req('GET', '/api/auth/2fa/status')); } catch (e) { Utils.showError(e.message); }
   },
   render(st) {
-    const full = this.u.tier === 'token', el = document.getElementById('tfaBody'), esc = Utils.escape || (s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]));
+    const full = this.u.tier === 'token' || this.u.role !== 'root', el = document.getElementById('tfaBody'), esc = Utils.escape || (s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]));
     const day = t => t ? new Date(t).toLocaleDateString('vi-VN') : '—', cn = s => (String(s || '').split(', ').find(x => x.startsWith('CN=')) || '').slice(3) || s;
     const live = st.tokens.filter(t => t.until > Date.now() && !t.revoked), soon = live.length && live.every(t => t.until - Date.now() < 30 * 864e5);
     el.innerHTML = `
-      <div class="tfa-tier">Phiên này: ${Account.tierBadge(this.u.tier).outerHTML} ${full ? '' : '<span class="muted-s">Đổi các mục dưới đây cần đăng nhập bằng <b>token</b> trên máy tính có phần mềm ký số VGCA.</span>'}</div>
+      <div class="tfa-tier">${this.u.role === 'root' ? 'Phiên này: ' + Account.tierBadge(this.u.tier).outerHTML : ''} ${full ? '' : '<span class="muted-s">Đổi các mục dưới đây cần đăng nhập bằng <b>token</b> trên máy tính có phần mềm ký số VGCA.</span>'}</div>
       <div class="key-box">
         <div class="grow"><b><i class="fa-solid fa-key"></i> Token VGCA</b> ${live.length ? `<span class="badge ${live.length > 1 ? 's-ok' : 's-warn'}">${live.length} token còn hạn</span>` : '<span class="badge s-warn">Chưa có</span>'}
           <div class="muted-s">${st.tokens.length ? st.tokens.map(t => `${esc(cn(t.subject))} (serial ${esc(t.serial)}) — ${t.revoked ? `<b style="color:#dc2626">bị thu hồi ${day(t.revoked)}</b>` : `hạn ${t.until > Date.now() ? 'đến' : '<b style="color:#dc2626">đã hết</b>'} ${day(t.until)}`}`).join('<br>')

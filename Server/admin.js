@@ -716,6 +716,18 @@ async function handle(req, res, p, me0, { readBody, readRaw, send, db, syncTasks
     A('test_ticket', 'Mở bản thử');
     return ok(200, { url: (cfg.TEST_URL || 'https://bitdesktest.bitdxstudio.com') + '/test-bridge?t=' + body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url') });
   }
+  // ===== Trang root (rootbit.bitdxstudio.com): root bấm "Mở trang root" → VÉ 60 giây, dùng một lần, ký HMAC bằng Data/root-bridge.key (tự tạo lần đầu).
+  // rootbit kiểm vé rồi tự cấp phiên riêng (cookie gắn với rootbit) → không phải đăng nhập lại. Phiên OTP không gọi được (ngoài tier.js ALLOW) =====
+  if (p === '/api/admin/root-ticket' && (m === 'GET' || m === 'POST')) {
+    if (!root) return ok(403, { error: 'Chỉ root mở được trang root.' });
+    if (m === 'GET') return ok(200, { enabled: true });
+    const kf = path.join(cfg.DATA_DIR, 'root-bridge.key');
+    let key = ''; try { key = fs.readFileSync(kf, 'utf8').trim(); } catch { }
+    if (key.length < 32) { key = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(kf, key, { mode: 0o600 }); }
+    const body = Buffer.from(JSON.stringify({ k: 'ticket', u: 'root', n: crypto.randomBytes(12).toString('hex'), exp: Date.now() + 60000 })).toString('base64url');
+    A('root_ticket', 'Mở trang root');
+    return ok(200, { url: (process.env.ROOTBIT_URL || 'https://rootbit.bitdxstudio.com') + '/bridge?t=' + body + '.' + crypto.createHmac('sha256', key).update(body).digest('base64url') });
+  }
   // ===== Hệ thống =====
   if (p === '/api/admin/system' && m === 'GET') {
     const c = (d, sql) => d.prepare(sql).get().c, meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map(r => [r.key, r.value]));

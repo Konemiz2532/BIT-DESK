@@ -24,7 +24,7 @@ const NAV_GROUPS = [
 const Account = {
   user: null,
   /** Quản trị viên phiên hạn chế (đăng nhập bằng mã OTP, chưa phải token). Chỉ để ẩn nút — server tự chặn (tier.js) */
-  limited: u => !!u && isAdminRole(u.role) && !!u.tier && u.tier !== 'token',
+  limited: u => !!u && u.role === 'root' && !!u.tier && u.tier !== 'token', // chỉ root; quản trị viên phòng / đơn vị chỉ có mã OTP nên phiên OTP là phiên đầy đủ
   /** Nhãn hạng phiên: token = toàn quyền, otp = hạn chế (đọc từ hạng server lưu, không đoán theo thiết bị) */
   tierBadge(t) {
     const b = document.createElement('span');
@@ -127,7 +127,7 @@ const Account = {
       };
       const head = el('div', 'acc-head'), info = el('div', 'acc-info');
       info.append(el('div', 'acc-name', u.fullName), el('div', 'muted', u.username + ' • ' + Role.title(u)));
-      if (isAdminRole(u.role)) info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
+      if (u.role === 'root') info.append(Account.tierBadge(u.tier)); // hạng phiên quản trị viên (xác thực 2 lớp)
       head.append(this.avatar(u, 40), info);
       menu.replaceChildren(head, el('hr', 'acc-sep'),
         item('fa-id-card', 'Trang cá nhân', 'profile.html'),

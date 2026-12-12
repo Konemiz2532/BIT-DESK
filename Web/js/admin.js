@@ -1133,6 +1133,18 @@ File chứa mật khẩu: chỉ gửi qua kênh an toàn, xóa sau khi dùng.`,
     });
   }
 
+  // Trang root (rootbit.bitdxstudio.com): root bấm → mở tab mới, tự đăng nhập bằng vé 60 giây. rootbit chưa có phiên sẽ chuyển về đây với #mo-root → tự mở luôn
+  if ($('sysRootBtn')) {
+    const openRoot = async (auto) => {
+      const w = auto ? null : window.open('about:blank', '_blank'); const done = Utils.busy($('sysRootBtn'), 'Đang mở…');
+      try { const r = await api.req('POST', '/api/admin/root-ticket', {}); if (w) w.location.href = r.url; else location.replace(r.url); }
+      catch (err) { if (w) w.close(); Dlg.alert(err.message, { title: 'Không mở được trang root' }); }
+      done();
+    };
+    api.req('GET', '/api/admin/root-ticket').then(r => { if (r && r.enabled) { $('sysRootBtn').hidden = false; if (location.hash === '#mo-root') openRoot(true); } }).catch(() => { });
+    $('sysRootBtn').addEventListener('click', () => openRoot(false));
+  }
+
   async function loadSystem() {
     loadHealth();
     const s = await api.req('GET', '/api/admin/system'), c = s.counts, cf = s.config;

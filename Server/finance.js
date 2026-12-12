@@ -596,15 +596,15 @@ async function handle(req, res, p, u, { readBody, send }) {
     if (!items.length) return ok(400, { error: 'Hóa đơn cần ít nhất một sản phẩm' });
     if (items.length > MAX_BILL) return ok(400, { error: `Một hóa đơn tối đa ${MAX_BILL} sản phẩm` });
     const rows = items.map((it, i) => { // mỗi món đi qua đúng bộ kiểm tra của một khoản chi thường
-      try { return cleanTx({ kind: 'out', amount: it && it.amount, quantity: it && it.quantity, note: it && it.name, day: d.day, tm: d.tm, account_id: d.account_id, category_id: d.category_id, place: d.place }, uid); }
+      try { return cleanTx({ kind: 'out', amount: it && it.amount, quantity: it && it.quantity, note: it && it.name, day: d.day, tm: d.tm, account_id: d.account_id, category_id: d.category_id, place: d.place, big: d.big, big_kind: d.big_kind, goal_id: d.goal_id }, uid); }
       catch (e) { throw fail(`Sản phẩm ${i + 1}: ${e.message}`); }
     });
-    const now = Date.now(), ins = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, invoice_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), ids = [];
+    const now = Date.now(), ins = fdb.prepare('INSERT INTO fin_tx (user_id, kind, amount, day, account_id, to_account_id, category_id, source_id, note, quantity, place, tm, invoice_id, big, big_kind, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), ids = [];
     let invId = 0;
     fdb.exec('BEGIN');
     try {
       invId = +fdb.prepare('INSERT INTO fin_invoices (user_id, place, day, tm, created_at) VALUES (?,?,?,?,?)').run(uid, rows[0].place, rows[0].day, rows[0].tm, now).lastInsertRowid;
-      for (const v of rows) ids.push(ins.run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, invId, now, now).lastInsertRowid);
+      for (const v of rows) { const tid = +ins.run(uid, v.kind, v.amount, v.day, v.account_id, v.to_account_id, v.category_id, v.source_id, v.note, v.quantity, v.place, v.tm, invId, v.big, v.big_kind, now, now).lastInsertRowid; ids.push(tid); syncBig(uid, tid, v); }   // khoản lớn / chi đột xuất: mỗi món trừ vào tiết kiệm như một khoản chi thường
       fdb.exec('COMMIT');
     } catch (e) { fdb.exec('ROLLBACK'); throw e; }
     return ok(201, { id: invId, cap: capNow(uid), count: ids.length, total: rows.reduce((a, v) => a + v.amount, 0), budget: budgetAlert(uid, rows[0].category_id, rows[0].day), spend: spendWarn(uid, rows[0].account_id), items: ids.map(id => txView(own('fin_tx', id, uid))) });
@@ -625,6 +625,7 @@ async function handle(req, res, p, u, { readBody, send }) {
   const im = p.match(/^\/api\/fin\/invoices\/(\d+)$/);
   if (im && m === 'DELETE') { // xóa hóa đơn = xóa luôn các giao dịch của nó (số dư tự tính lại)
     const inv = own('fin_invoices', im[1], uid); if (!inv) return ok(404, { error: 'Không tìm thấy hóa đơn' });
+    fdb.prepare('DELETE FROM fin_save WHERE user_id = ? AND tx_id IN (SELECT id FROM fin_tx WHERE user_id = ? AND invoice_id = ?)').run(uid, uid, inv.id);   // trả lại phần đã trừ tiết kiệm của các món khoản lớn
     const n = fdb.prepare('DELETE FROM fin_tx WHERE user_id = ? AND invoice_id = ?').run(uid, inv.id).changes;
     fdb.prepare('DELETE FROM fin_invoices WHERE id = ? AND user_id = ?').run(inv.id, uid);
     return ok(200, { deleted: inv.id, count: n });

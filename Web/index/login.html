@@ -93,13 +93,24 @@
         </div>
       </div>
       <div id="otpPane">
-      <p class="step2-note">Mở ứng dụng <b>Google Authenticator</b> trên điện thoại và nhập mã 6 số của <b id="step2User"></b>.</p>
+      <div id="setupBox" hidden>
+        <p class="step2-note"><b>Lần đăng nhập đầu tiên:</b> hãy đăng ký Google Authenticator để bảo vệ tài khoản.</p>
+        <p class="step2-hint">1. Mở Google Authenticator → dấu <b>+</b> → <b>Quét mã QR</b>.</p>
+        <div id="setupQr" class="setup-qr"></div>
+        <p class="step2-hint" id="setupKey"></p>
+        <p class="step2-hint">2. Nhập mã 6 số vừa hiện trong ứng dụng vào ô bên dưới.</p>
+      </div>
+      <p class="step2-note" id="otpNote">Mở ứng dụng <b>Google Authenticator</b> trên điện thoại và nhập mã 6 số của <b id="step2User"></b>.</p>
       <div class="field">
         <label for="otp">Mã xác thực</label>
         <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 chữ số" maxlength="9" spellcheck="false" autocapitalize="characters">
         <svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg>
       </div>
-      <p class="step2-hint">Mất điện thoại? Nhập một <b>mã dự phòng</b> (dạng XXXX-XXXX). Đăng nhập bằng mã chỉ có <b>quyền hạn chế</b>.</p>
+      <p class="step2-hint" id="otpLost">Mất điện thoại? Nhập một <b>mã dự phòng</b> (dạng XXXX-XXXX). Đăng nhập bằng mã chỉ có <b>quyền hạn chế</b>.</p>
+      </div>
+      <div id="bkPane" hidden>
+        <p class="step2-note"><b>Đã đăng ký xong.</b> Chép hoặc in 10 mã dự phòng này và cất kỹ. Mỗi mã dùng một lần khi mất điện thoại, và chỉ hiện lần này.</p>
+        <pre id="bkCodes" class="bk-codes"></pre>
       </div>
       <div class="step2-switch">
         <a href="#" id="toOtp" hidden>Đăng nhập bằng mã OTP (quyền hạn chế)</a>
@@ -117,6 +128,7 @@
 
 <script src="js/auth-bg.js"></script>
 <script src="js/config-web.js"></script>
+<script src="js/qrcode.js"></script>
 <script src="js/vgca.js"></script>
 <script src="js/webauthn.js"></script>
 <script src="js/login.js"></script>
